@@ -495,7 +495,7 @@ internal sealed class OverlayManager : IDisposable
                         AppPerformanceMetricIds.OverlayPitServiceApplyUi,
                         AppPerformanceMetricIds.OverlayPitServiceRows,
                         AppPerformanceMetricIds.OverlayPitServicePaint),
-                    PitServiceOverlayViewModel.CreateBuilder(settings),
+                    PitServiceOverlayViewModel.CreateBuilder(settings, LookupFuelSizingHistory, _fuelV2OverlayOptions.Enabled),
                     SaveSettings)),
             1070,
             320),

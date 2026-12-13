@@ -1024,8 +1024,12 @@ internal sealed record LivePitServiceRequest(
         RequestedTireCount > 0
         || Fuel
         || Tearoff
-        || FastRepair
-        || FuelLiters is > 0d;
+        || FastRepair;
+
+    // PitSvFuel may retain a value after the fuel box is unchecked.
+    public double? SelectedFuelLiters => Fuel && FuelLiters is { } liters && double.IsFinite(liters) && liters >= 0d
+        ? liters
+        : null;
 
     public static LivePitServiceRequest Empty { get; } = new(
         LeftFrontTire: false,

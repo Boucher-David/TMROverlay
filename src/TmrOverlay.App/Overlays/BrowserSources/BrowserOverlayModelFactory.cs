@@ -211,7 +211,8 @@ internal sealed class BrowserOverlayModelFactory
         else if (string.Equals(overlayId, PitServiceOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase))
         {
             var overlay = FindOverlay(settings, PitServiceOverlayDefinition.Definition.Id);
-            var viewModel = _pitServiceBuilder.Build(modelSnapshot, now, unitSystem, overlay);
+            var fuelComparison = PitServiceFuelComparison.From(modelSnapshot, now, LookupHistory, _fuelV2OverlayOptions.Enabled);
+            var viewModel = _pitServiceBuilder.Build(modelSnapshot, now, unitSystem, overlay, fuelComparison);
             var headerItems = HeaderItems(overlay, modelSnapshot, PitServiceOverlayViewModel.HeaderStatus(viewModel.Status), SimpleChromeTone(viewModel.Tone));
             var shouldRender = overlay is null
                 || OverlayContentSizing.HasRenderableContent(PitServiceOverlayDefinition.Definition, overlay, sessionKind);
@@ -221,7 +222,10 @@ internal sealed class BrowserOverlayModelFactory
                 viewModel,
                 headerItems,
                 SourceText(overlay, modelSnapshot, viewModel.Source),
-                shouldRender);
+                shouldRender) with
+            {
+                PitServiceFuelComparison = fuelComparison
+            };
         }
         else if (string.Equals(overlayId, InputStateOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase))
         {
@@ -3378,10 +3382,7 @@ internal sealed class BrowserOverlayModelFactory
 
     private static bool HasTrustedFuelStrategy(FuelStrategySnapshot strategy)
     {
-        return strategy.FuelPerLapLiters is not null
-            && string.Equals(strategy.FuelPerLapSource, "measured green lap", StringComparison.OrdinalIgnoreCase)
-            && strategy.RaceLapsRemaining is not null
-            && strategy.AdditionalFuelNeededLiters is not null;
+        return FuelStrategyCalculator.HasMeasuredRaceFuelNeed(strategy);
     }
 
     private static int FuelBrowserSourceHeight(BrowserOverlayDisplayModel model, int fallbackHeight)
@@ -4281,6 +4282,9 @@ internal sealed record BrowserOverlayDisplayModel(
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<OverlayTimingChromeItem>? FooterItems { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PitServiceFuelComparison? PitServiceFuelComparison { get; init; }
 
     public static BrowserOverlayDisplayModel Table(
         string overlayId,

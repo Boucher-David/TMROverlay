@@ -624,7 +624,12 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             DesignV2LiveOverlayKind.Relative => BuildRelativeModel(snapshot, now),
             DesignV2LiveOverlayKind.FuelCalculator => BuildFuelModel(snapshot, now),
             DesignV2LiveOverlayKind.SessionWeather => SimpleModelFrom(_sessionWeatherBuilder.Build(snapshot, now, _unitSystem, _settings)),
-            DesignV2LiveOverlayKind.PitService => SimpleModelFrom(_pitServiceBuilder.Build(snapshot, now, _unitSystem, _settings)),
+            DesignV2LiveOverlayKind.PitService => SimpleModelFrom(_pitServiceBuilder.Build(
+                snapshot,
+                now,
+                _unitSystem,
+                _settings,
+                PitServiceFuelComparison.From(snapshot, now, LookupHistory, _fuelV2OverlayOptions.Enabled))),
             DesignV2LiveOverlayKind.InputState => InputStateRenderer.BuildModel(snapshot, now, _unitSystem, _settings),
             DesignV2LiveOverlayKind.Flags => BuildFlagsModel(snapshot, now),
             DesignV2LiveOverlayKind.CarRadar => BuildRadarModel(snapshot, now),

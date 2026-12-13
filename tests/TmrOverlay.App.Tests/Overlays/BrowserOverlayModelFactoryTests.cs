@@ -1159,6 +1159,100 @@ SessionInfo:
             OverlaySessionKind.Race);
     }
 
+    [Theory]
+    [InlineData(0, "error", "shortfall")]
+    [InlineData(27, "error", "shortfall")]
+    [InlineData(27.5, "success", "sufficient")]
+    [InlineData(40, "success", "sufficient")]
+    public void PitServiceModel_SelectedFuelComparesAgainstExistingFuelCalculatorNeed(
+        double selectedLiters, string tone, string state)
+    {
+        var now = DateTimeOffset.Parse("2026-05-13T12:00:00Z");
+        var snapshot = PitFuelComparisonSnapshot(now, "Race", 30, selectedLiters);
+        var factory = PitFuelComparisonFactory(fuelV2Enabled: false);
+        var settings = new ApplicationSettings();
+        EnableOverlay(settings, "pit-service");
+        EnableOverlay(settings, "fuel-calculator");
+
+        Assert.True(factory.TryBuild("fuel-calculator", snapshot, settings, now, out var fuelResponse));
+        var need = Assert.Single(fuelResponse.Model.Metrics.SelectMany(row => row.Segments), segment => segment.Label == "Need");
+        Assert.Equal("+27.5 L", need.Value);
+        Assert.True(factory.TryBuild("pit-service", snapshot, settings, now, out var response));
+        var row = Assert.Single(response.Model.Metrics, metric => metric.Label == "Fuel request");
+        var segment = Assert.Single(row.Segments, cell => cell.Label == "Selected");
+        Assert.Equal(tone, segment.Tone);
+        var comparison = Assert.IsType<PitServiceFuelComparison>(response.Model.PitServiceFuelComparison);
+        Assert.Equal(selectedLiters, comparison.SelectedLiters);
+        Assert.Equal(27.5d, comparison.RequiredLiters);
+        Assert.Equal(state, comparison.State);
+    }
+
+    [Theory]
+    [InlineData("Practice", 30, false, true, true, "non-race")]
+    [InlineData("Race", 30, true, true, true, "recommendation-unavailable")]
+    [InlineData("Race", 30, false, false, true, "recommendation-unavailable")]
+    [InlineData("Race", 30, false, true, false, "recommendation-unavailable")]
+    [InlineData("Race", 70, false, true, true, "multiple-stops")]
+    [InlineData("Race", 4, false, true, true, "no-refuel-needed")]
+    public void PitServiceModel_SelectedFuelStaysInformationalWhenNoSingleStopRecommendationApplies(
+        string session, int laps, bool fuelV2Enabled, bool measured, bool freshContext, string expectedState)
+    {
+        var now = DateTimeOffset.Parse("2026-05-13T12:00:00Z");
+        var snapshot = PitFuelComparisonSnapshot(now, session, laps, 30d, measured) with
+        {
+            HasFrameForCurrentContext = freshContext
+        };
+        var settings = new ApplicationSettings();
+        EnableOverlay(settings, "pit-service");
+
+        Assert.True(PitFuelComparisonFactory(fuelV2Enabled).TryBuild("pit-service", snapshot, settings, now, out var response));
+        var row = Assert.Single(response.Model.Metrics, metric => metric.Label == "Fuel request");
+        var selected = Assert.Single(row.Segments, cell => cell.Label == "Selected");
+        Assert.Equal("30.0 L", selected.Value);
+        Assert.Equal("info", selected.Tone);
+        var comparison = Assert.IsType<PitServiceFuelComparison>(response.Model.PitServiceFuelComparison);
+        Assert.Null(comparison.RequiredLiters);
+        Assert.Equal(expectedState, comparison.State);
+    }
+
+    [Fact]
+    public void PitServiceModel_InProgressStatusKeepsTheRequestInformational()
+    {
+        var now = DateTimeOffset.Parse("2026-05-13T12:00:00Z");
+        var snapshot = PitFuelComparisonSnapshot(now, "Race", 30, 30d);
+        var models = snapshot.Models;
+        snapshot = snapshot with
+        {
+            Models = models with
+            {
+                PitService = models.PitService with { Status = PitServiceStatusFormatter.InProgress }
+            }
+        };
+        var settings = new ApplicationSettings();
+        EnableOverlay(settings, "pit-service");
+
+        Assert.True(PitFuelComparisonFactory(fuelV2Enabled: false)
+            .TryBuild("pit-service", snapshot, settings, now, out var response));
+        var selected = Assert.Single(response.Model.Metrics
+            .SelectMany(row => row.Segments), segment => segment.Label == "Selected" && segment.Value == "30.0 L");
+        Assert.Equal("info", selected.Tone);
+        Assert.Equal("service-active", response.Model.PitServiceFuelComparison?.State);
+    }
+
+    [Fact]
+    public void PitServiceModel_CurrentMeasuredRecommendationIsNotReusedAfterTelemetryExpires()
+    {
+        var now = DateTimeOffset.Parse("2026-05-13T12:00:00Z");
+        var snapshot = PitFuelComparisonSnapshot(now, "Race", 30, 30d);
+        var settings = new ApplicationSettings();
+        EnableOverlay(settings, "pit-service");
+
+        Assert.True(PitFuelComparisonFactory(fuelV2Enabled: false)
+            .TryBuild("pit-service", snapshot, settings, now.AddMinutes(1), out var response));
+        Assert.False(response.Model.ShouldRender);
+        Assert.Empty(response.Model.Metrics);
+    }
+
     [Fact]
     public void PitServiceModel_AllContentDisabledClearsRenderedContentAndPreservesEffectiveSettings()
     {
@@ -2067,6 +2161,68 @@ SessionInfo:
         var overlay = settings.GetOrAddOverlay(overlayId, width, height);
         overlay.Enabled = true;
         return overlay;
+    }
+
+    private static BrowserOverlayModelFactory PitFuelComparisonFactory(bool fuelV2Enabled)
+    {
+        return new BrowserOverlayModelFactory(
+            new SessionHistoryQueryService(new SessionHistoryOptions
+            {
+                Enabled = false,
+                ResolvedUserHistoryRoot = Path.GetTempPath(),
+                ResolvedBaselineHistoryRoot = Path.GetTempPath()
+            }),
+            fuelV2OverlayOptions: new FuelV2OverlayOptions(fuelV2Enabled));
+    }
+
+    private static LiveTelemetrySnapshot PitFuelComparisonSnapshot(
+        DateTimeOffset now,
+        string session,
+        int remainingLaps,
+        double selectedLiters,
+        bool measuredFuel = true)
+    {
+        var snapshot = LocalPlayerSnapshot(now);
+        var fuel = LiveFuelSnapshot.Unavailable with { HasValidFuel = true, FuelLevelLiters = 47.5d };
+        var fuelPit = LiveFuelPitModel.Empty with
+        {
+            HasData = true,
+            Quality = LiveModelQuality.Reliable,
+            Fuel = measuredFuel ? fuel.WithMeasuredFuelPerLap(2.5d) : fuel,
+            PitServiceFlags = 0x10,
+            PitServiceFuelLiters = selectedLiters
+        };
+        return snapshot with
+        {
+            HasFrameForCurrentContext = true,
+            HasSessionInfoForCurrentCollection = true,
+            Context = new HistoricalSessionContext
+            {
+                Car = new HistoricalCarIdentity { DriverCarFuelMaxLiters = 90d },
+                Track = snapshot.Context.Track,
+                Session = snapshot.Context.Session,
+                Conditions = snapshot.Context.Conditions
+            },
+            Models = snapshot.Models with
+            {
+                Session = LiveSessionModel.Empty with
+                {
+                    HasData = true,
+                    Quality = LiveModelQuality.Reliable,
+                    SessionType = session,
+                    SessionState = 4,
+                    SessionLapsRemain = remainingLaps,
+                    SessionLapsTotal = remainingLaps + 1
+                },
+                RaceProgress = LiveRaceProgressModel.Empty with
+                {
+                    RaceLapsRemaining = remainingLaps,
+                    RaceLapsRemainingSource = "session laps remain"
+                },
+                FuelPit = fuelPit,
+                PitService = LivePitServiceModel.FromFuelPit(fuelPit, LiveTireCompoundModel.Empty)
+            }
+        };
     }
 
     private static LiveTelemetrySnapshot LocalPlayerSnapshot(DateTimeOffset now)

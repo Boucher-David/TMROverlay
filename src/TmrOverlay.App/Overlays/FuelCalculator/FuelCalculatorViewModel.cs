@@ -766,9 +766,7 @@ internal sealed record FuelCalculatorViewModel(
 
     private static bool HasTrustedStrategy(FuelStrategySnapshot strategy)
     {
-        return HasTrustedBurn(strategy)
-            && strategy.RaceLapsRemaining is not null
-            && strategy.AdditionalFuelNeededLiters is not null;
+        return FuelStrategyCalculator.HasMeasuredRaceFuelNeed(strategy);
     }
 
     private static bool HasTrustedBurn(FuelStrategySnapshot strategy)

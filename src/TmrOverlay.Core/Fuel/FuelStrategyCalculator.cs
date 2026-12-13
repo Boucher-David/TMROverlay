@@ -179,6 +179,14 @@ internal static partial class FuelStrategyCalculator
         return new HistoricalStintTarget(targetLaps, source);
     }
 
+    public static bool HasMeasuredRaceFuelNeed(FuelStrategySnapshot strategy)
+    {
+        return strategy.FuelPerLapLiters is { } burn && double.IsFinite(burn) && burn > 0d
+            && string.Equals(strategy.FuelPerLapSource, "measured green lap", StringComparison.OrdinalIgnoreCase)
+            && strategy.RaceLapsRemaining is { } remaining && double.IsFinite(remaining) && remaining >= 0d
+            && strategy.AdditionalFuelNeededLiters is { } need && double.IsFinite(need) && need >= 0d;
+    }
+
     private static bool IsMeasuredFuelPerLap(LiveFuelSnapshot fuel)
     {
         return string.Equals(fuel.Confidence, "measured-green-lap", StringComparison.OrdinalIgnoreCase);

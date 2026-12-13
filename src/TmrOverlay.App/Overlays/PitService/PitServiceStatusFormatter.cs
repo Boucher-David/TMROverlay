@@ -1,4 +1,5 @@
 using System.Globalization;
+using TmrOverlay.Core.Telemetry.Live;
 
 namespace TmrOverlay.App.Overlays.PitService;
 
@@ -22,6 +23,11 @@ internal static class PitServiceStatusFormatter
     public static bool IsInProgress(int? status)
     {
         return status == InProgress;
+    }
+
+    public static bool IsServiceActive(LivePitServiceModel pit)
+    {
+        return IsInProgress(pit.Status) || pit.PitstopActive;
     }
 
     public static bool IsError(int? status)

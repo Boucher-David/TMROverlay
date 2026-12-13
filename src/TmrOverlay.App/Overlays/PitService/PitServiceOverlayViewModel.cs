@@ -2,6 +2,7 @@ using System.Globalization;
 using TmrOverlay.App.Overlays.Abstractions;
 using TmrOverlay.App.Overlays.Content;
 using TmrOverlay.App.Overlays.SimpleTelemetry;
+using TmrOverlay.Core.History;
 using TmrOverlay.Core.Overlays;
 using TmrOverlay.Core.Settings;
 using TmrOverlay.Core.Telemetry.Live;
@@ -23,10 +24,17 @@ internal static class PitServiceOverlayViewModel
     }
 
     public static Func<LiveTelemetrySnapshot, DateTimeOffset, string, SimpleTelemetryOverlayViewModel> CreateBuilder(
-        OverlaySettings? settings = null)
+        OverlaySettings? settings = null,
+        Func<HistoricalComboIdentity, SessionHistoryLookupResult>? lookupFuelHistory = null,
+        bool fuelV2Enabled = false)
     {
         var builder = CreateStatefulBuilder();
-        return (snapshot, now, unitSystem) => builder.Build(snapshot, now, unitSystem, settings);
+        return (snapshot, now, unitSystem) => builder.Build(
+            snapshot,
+            now,
+            unitSystem,
+            settings,
+            lookupFuelHistory is null ? null : PitServiceFuelComparison.From(snapshot, now, lookupFuelHistory, fuelV2Enabled));
     }
 
     public static SimpleTelemetryOverlayViewModel From(
@@ -35,7 +43,7 @@ internal static class PitServiceOverlayViewModel
         string unitSystem,
         OverlaySettings? settings = null)
     {
-        return From(snapshot, now, unitSystem, changeTracker: null, settings);
+        return From(snapshot, now, unitSystem, changeTracker: null, settings, fuelComparison: null);
     }
 
     private static SimpleTelemetryOverlayViewModel From(
@@ -43,7 +51,8 @@ internal static class PitServiceOverlayViewModel
         DateTimeOffset now,
         string unitSystem,
         ChangeTracker? changeTracker,
-        OverlaySettings? settings)
+        OverlaySettings? settings,
+        PitServiceFuelComparison? fuelComparison)
     {
         if (!SimpleTelemetryOverlayViewModel.IsFresh(snapshot, now, out var waitingStatus))
         {
@@ -82,7 +91,7 @@ internal static class PitServiceOverlayViewModel
         var pitStatusRow = PitSignalRow("Pit status", PitServiceStatusFormatter.Format(pit.Status), tone, OverlayContentColumnSettings.PitServicePitStatusBlockId);
         var fuelRequestRow = new SimpleTelemetryRowViewModel("Fuel request", fuelRequest, HighlightTone(SimpleTelemetryTone.Normal, fuelRequestChanged))
         {
-            Segments = FuelRequestSegments(pit, unitSystem)
+            Segments = FuelRequestSegments(pit, unitSystem, fuelComparison)
         };
         var tearoffRow = new SimpleTelemetryRowViewModel("Tearoff", tearoff, HighlightTone(SimpleTelemetryTone.Normal, tearoffChanged))
         {
@@ -190,11 +199,9 @@ internal static class PitServiceOverlayViewModel
 
     private static string FormatFuelRequest(LivePitServiceModel pit, string unitSystem)
     {
-        var requested = pit.Request.Fuel || pit.Request.FuelLiters is > 0d
-            ? "requested"
-            : null;
-        var amount = pit.Request.FuelLiters is > 0d
-            ? SimpleTelemetryOverlayViewModel.FormatFuelVolume(pit.Request.FuelLiters, unitSystem)
+        var requested = pit.Request.Fuel ? "requested" : null;
+        var amount = pit.Request.SelectedFuelLiters is { } selected
+            ? SimpleTelemetryOverlayViewModel.FormatFuelVolume(selected, unitSystem)
             : null;
         var value = SimpleTelemetryOverlayViewModel.JoinAvailable(requested, amount);
         if (value != "--")
@@ -252,10 +259,11 @@ internal static class PitServiceOverlayViewModel
 
     private static IReadOnlyList<SimpleTelemetryMetricSegmentViewModel> FuelRequestSegments(
         LivePitServiceModel pit,
-        string unitSystem)
+        string unitSystem,
+        PitServiceFuelComparison? comparison)
     {
-        var requested = pit.Request.Fuel || pit.Request.FuelLiters is > 0d;
-        double? selectedLiters = pit.Request.FuelLiters is > 0d ? pit.Request.FuelLiters : null;
+        var requested = pit.Request.Fuel;
+        var selectedLiters = pit.Request.SelectedFuelLiters;
         return
         [
             Segment(
@@ -268,9 +276,24 @@ internal static class PitServiceOverlayViewModel
                 selectedLiters is { } liters
                     ? SimpleTelemetryOverlayViewModel.FormatFuelVolume(liters, unitSystem)
                     : "--",
-                selectedLiters is null ? SimpleTelemetryTone.Waiting : SimpleTelemetryTone.Info,
+                SelectedFuelTone(selectedLiters, comparison),
                 OverlayContentColumnSettings.PitServiceFuelSelectedBlockId)
         ];
+    }
+
+    private static SimpleTelemetryTone SelectedFuelTone(double? selectedLiters, PitServiceFuelComparison? comparison)
+    {
+        if (selectedLiters is null)
+        {
+            return SimpleTelemetryTone.Waiting;
+        }
+
+        return comparison?.State switch
+        {
+            PitServiceFuelComparison.Sufficient => SimpleTelemetryTone.Success,
+            PitServiceFuelComparison.Shortfall => SimpleTelemetryTone.Error,
+            _ => SimpleTelemetryTone.Info
+        };
     }
 
     private static IReadOnlyList<SimpleTelemetryMetricSegmentViewModel> TearoffSegments(LivePitServiceModel pit)
@@ -1038,7 +1061,7 @@ internal static class PitServiceOverlayViewModel
                 SimpleTelemetryTone.Success);
         }
 
-        if (IsServiceActive(pit))
+        if (PitServiceStatusFormatter.IsServiceActive(pit))
         {
             return new PitReleaseState(
                 PitReleaseKind.Hold,
@@ -1087,11 +1110,6 @@ internal static class PitServiceOverlayViewModel
                 PitReleaseKind.Pending,
                 "--",
                 SimpleTelemetryTone.Normal);
-    }
-
-    private static bool IsServiceActive(LivePitServiceModel pit)
-    {
-        return PitServiceStatusFormatter.IsInProgress(pit.Status) || pit.PitstopActive;
     }
 
     private static bool HasRequiredRepair(LivePitServiceModel pit)
@@ -1156,7 +1174,17 @@ internal static class PitServiceOverlayViewModel
             string unitSystem,
             OverlaySettings? settings = null)
         {
-            return From(snapshot, now, unitSystem, _changeTracker, settings);
+            return Build(snapshot, now, unitSystem, settings, fuelComparison: null);
+        }
+
+        public SimpleTelemetryOverlayViewModel Build(
+            LiveTelemetrySnapshot snapshot,
+            DateTimeOffset now,
+            string unitSystem,
+            OverlaySettings? settings,
+            PitServiceFuelComparison? fuelComparison)
+        {
+            return From(snapshot, now, unitSystem, _changeTracker, settings, fuelComparison);
         }
     }
 

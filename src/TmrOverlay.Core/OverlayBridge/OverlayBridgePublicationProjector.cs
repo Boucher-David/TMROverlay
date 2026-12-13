@@ -347,7 +347,7 @@ internal static class OverlayBridgePublicationProjector
 
         return new OverlayBridgeRepairServiceFacts(
             ServiceState: serviceState,
-            RequestedFuelLiters: pit.Request.FuelLiters,
+            RequestedFuelLiters: pit.Request.SelectedFuelLiters,
             RequiredRepairSeconds: pit.Repair.RequiredSeconds,
             OptionalRepairSeconds: pit.Repair.OptionalSeconds,
             FastRepairAvailable: ToOptionalAvailability(pit.FastRepair.LocalAvailable),

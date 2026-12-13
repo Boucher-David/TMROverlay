@@ -203,6 +203,27 @@ test.describe('real-data compact snapshot browser rendering', () => {
     ]));
   });
 
+  for (const [tone, colorToken] of [['success', '--tmr-green'], ['error', '--tmr-error']]) {
+    test(`renders the Pit Service selected-fuel cell with the ${tone} color`, async ({ page }) => {
+      const model = pitServiceRefuelModel(snapshots.pitService);
+      model.metricSections[0].rows[0].segments[1].tone = tone;
+      await installOverlayRoutes(page, 'pit-service', model);
+      await page.goto('http://localhost:8765/overlays/pit-service');
+
+      const selected = page.locator('.value-segment').filter({ hasText: 'Selected' });
+      await expect(selected).toHaveClass(new RegExp(`(?:^| )${tone}(?: |$)`));
+      const tokenColor = await selected.evaluate((node, token) => {
+        const swatch = document.createElement('span');
+        swatch.style.color = `var(${token})`;
+        node.append(swatch);
+        const color = getComputedStyle(swatch).color;
+        swatch.remove();
+        return color;
+      }, colorToken);
+      await expect(selected.locator('.segment-value')).toHaveCSS('color', tokenColor);
+    });
+  }
+
   test('renders Gap To Leader long-tail real data without far-behind outlier series', async ({ page }) => {
     const snapshot = snapshots.gap;
     const model = gapLongTailModel(snapshot);

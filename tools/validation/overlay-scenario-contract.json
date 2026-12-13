@@ -1126,8 +1126,18 @@
           "fixtures": ["fixtures/telemetry-analysis/overlay-real-data-snapshots/pit-service-refuel-pit-window-real-data.json"],
           "testFiles": ["tests/tools/test_overlay_real_data_snapshots.py", "tests/browser-overlays/realDataSnapshotRendering.pw.spec.js", "tests/TmrOverlay.App.Tests/Overlays/OverlayRealDataSnapshotProductionModelTests.cs", "tests/TmrOverlay.App.Tests/Telemetry/LiveOverlayDiagnosticsRecorderTests.cs"],
           "captureTargets": ["capture-20260522-204847-774 pit-service window with PitSvFuel request and measured refuel"],
-          "assertions": ["PitSvFlags transitions are sampled", "net fuel delta and requested fuel produce refuel-detected state", "gradual fuel increments accumulate into one refuel event", "local-strategy context reason is explicit"],
+          "assertions": ["PitSvFlags transitions are sampled", "net fuel delta and requested fuel produce refuel-detected state", "gradual fuel increments accumulate into one refuel event", "local-strategy context reason is explicit", "an unchanged PitSvFuel value is hidden once the current refuel request bit clears"],
           "gaps": ["Windows native render replay from this compact snapshot is still missing"]
+        },
+        {
+          "id": "pit-selected-fuel-compared-with-measured-race-need",
+          "family": "populated",
+          "tier": "tier1-ci-contract-fixtures",
+          "status": "partial",
+          "surfaces": ["compactReplay", "localhostObs"],
+          "testFiles": ["tests/TmrOverlay.App.Tests/Overlays/BrowserOverlayModelFactoryTests.cs", "tests/browser-overlays/realDataSnapshotRendering.pw.spec.js"],
+          "assertions": ["the Selected amount is red below and green at or above V1 measured Need for one future stop", "Practice, active service, missing measured need and multi-stop planning keep Selected informational", "the bridge reports selected liters, required liters and comparison state"],
+          "gaps": ["Windows pixel evidence for both comparison colors is still missing"]
         },
         {
           "id": "pit-obs-readiness",

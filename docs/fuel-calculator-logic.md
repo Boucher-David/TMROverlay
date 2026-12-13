@@ -270,6 +270,12 @@ When current fuel also exists:
 
 - `additionalFuelNeeded = max(0, fuelToFinish - currentFuelLiters)`
 
+### Pit Service selected fuel
+
+The Pit Service **Selected** cell shows the amount iRacing will add when refueling is checked. A stored SDK amount with the request unchecked stays in raw diagnostics. It does not appear as an active selected amount.
+
+In a Race, the cell uses the Fuel Calculator's measured V1 **Need** as the target when one stop can cover it. A selected amount at or above that number appears green. A smaller amount appears red. Practice, active refueling, a race already covered, multiple planned stops, or an unavailable recommendation leave a checked amount informational. The developer-gated Fuel V2 presenter currently exposes factual range, so it supplies no color recommendation. Bridge overlay models record the selected amount, applicable requirement, and comparison state.
+
 ## Completed Stint Count
 
 The calculator receives `CompletedStintCount` from live telemetry when available.

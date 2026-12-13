@@ -64,6 +64,7 @@ internal sealed class DiagnosticsBundleService
     private readonly LiveModelParityOptions _liveModelParityOptions;
     private readonly LiveOverlayDiagnosticsOptions _liveOverlayDiagnosticsOptions;
     private readonly FuelV2CaptureOptions _fuelV2CaptureOptions;
+    private readonly FuelV2OverlayOptions _fuelV2OverlayOptions;
     private readonly string _fuelV2HistoryRoot;
     private readonly string _fuelV2HistoryBundleRoot;
     private readonly IbtAnalysisOptions _ibtAnalysisOptions;
@@ -115,12 +116,14 @@ internal sealed class DiagnosticsBundleService
         FuelV2HistoryOptions? fuelV2HistoryOptions = null,
         TelemetryEdgeCaseRecorder? edgeCaseRecorder = null,
         LiveModelParityRecorder? liveModelParityRecorder = null,
-        LiveOverlayDiagnosticsRecorder? liveOverlayDiagnosticsRecorder = null)
+        LiveOverlayDiagnosticsRecorder? liveOverlayDiagnosticsRecorder = null,
+        FuelV2OverlayOptions? fuelV2OverlayOptions = null)
     {
         _storageOptions = storageOptions;
         _liveModelParityOptions = liveModelParityOptions;
         _liveOverlayDiagnosticsOptions = liveOverlayDiagnosticsOptions;
         _fuelV2CaptureOptions = fuelV2CaptureOptions ?? new FuelV2CaptureOptions();
+        _fuelV2OverlayOptions = fuelV2OverlayOptions ?? FuelV2OverlayOptions.Disabled;
         _fuelV2HistoryRoot = fuelV2HistoryOptions?.ResolvedHistoryRoot
             ?? Path.Combine(storageOptions.UserHistoryRoot, "fuel-v2");
         _fuelV2HistoryBundleRoot = $"history/user/{fuelV2HistoryOptions?.DirectoryName ?? "fuel-v2"}";
@@ -3542,7 +3545,7 @@ internal sealed class DiagnosticsBundleService
                         0,
                         defaultEnabled: false);
                     var sessionAllowed = OverlaySessionPolicyEvaluator.IsAllowed(definition.Id, availability.SessionKind, snapshot);
-                    var context = LiveLocalStrategyContext.ForRequirement(snapshot, now, definition.ContextRequirement);
+                    var context = LiveLocalStrategyContext.ForOverlayDisplay(snapshot, now, definition, _fuelV2OverlayOptions.Enabled);
                     return new
                     {
                         definition.Id,

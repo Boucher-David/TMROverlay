@@ -103,7 +103,14 @@ public sealed class OverlaySdkChromeTests
         Assert.Equal("Fuel selected 27.7 gal", Assert.Single(OverlayTimingChrome.FooterItems(settings, snapshot, "Imperial")).Value);
         Assert.Equal(42, Assert.Single(OverlayTimingChrome.SdkHeaderItems(settings, snapshot, "Metric")).CarIdx);
 
-        var deselected = snapshot with { LatestSample = snapshot.LatestSample! with { PitServiceFlags = 0 } };
+        var deselected = snapshot with
+        {
+            LatestSample = snapshot.LatestSample! with { PitServiceFlags = 0 },
+            Models = snapshot.Models with
+            {
+                PitService = snapshot.Models.PitService with { Request = snapshot.Models.PitService.Request with { Fuel = false } }
+            }
+        };
         Assert.Empty(OverlayTimingChrome.SdkHeaderItems(settings, deselected, "Metric"));
         Assert.Empty(OverlayTimingChrome.FooterItems(settings, deselected));
 

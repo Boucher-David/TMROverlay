@@ -3,7 +3,6 @@ using TmrOverlay.App.Overlays.SessionWeather;
 using TmrOverlay.App.Overlays.SimpleTelemetry;
 using TmrOverlay.App.Overlays.Standings;
 using TmrOverlay.Core.Overlays;
-using TmrOverlay.Core.PitService;
 using TmrOverlay.Core.Settings;
 using TmrOverlay.Core.Telemetry.Live;
 
@@ -103,7 +102,8 @@ internal static class OverlayTimingChrome
         {
             Add(OverlayChromeSettings.LocalClock, $"Local {updatedAt.ToLocalTime().ToString("t", CultureInfo.CurrentCulture)}", "host-local-clock");
         }
-        if (SelectedFuelItem(settings, snapshot, session, OverlayChromeSettings.HeaderFuelSelected, unitSystem) is { } fuel)
+        if (SelectedFuelItem(settings, snapshot, models.PitService.Request, session,
+            OverlayChromeSettings.HeaderFuelSelected, unitSystem) is { } fuel)
         {
             items.Add(fuel);
         }
@@ -177,7 +177,8 @@ internal static class OverlayTimingChrome
         {
             AddLapTime("sessionFastestLap", "Fastest", fastest.FastestTimeSeconds, "ResultsFastestLap.FastestTime", fastest.CarIdx);
         }
-        if (SelectedFuelItem(settings, snapshot, session, OverlayChromeSettings.FooterFuelSelected, unitSystem) is { } fuel)
+        if (SelectedFuelItem(settings, snapshot, models.PitService.Request, session,
+            OverlayChromeSettings.FooterFuelSelected, unitSystem) is { } fuel)
         {
             items.Add(fuel);
         }
@@ -197,14 +198,13 @@ internal static class OverlayTimingChrome
     }
 
     private static OverlayTimingChromeItem? SelectedFuelItem(
-        OverlaySettings settings, LiveTelemetrySnapshot snapshot, OverlaySessionKind? session,
+        OverlaySettings settings, LiveTelemetrySnapshot snapshot, LivePitServiceRequest request, OverlaySessionKind? session,
         OverlayChromeSettings.SdkOption option, string unitSystem)
     {
         if (!OverlayChromeSettings.ShowSdkOption(settings, session, option)
-            || snapshot.LatestSample is not { PlayerCarIdx: >= 0 and var car, PitServiceFuelLiters: > 0d and var liters } sample
+            || snapshot.LatestSample is not { PlayerCarIdx: >= 0 and var car } sample
             || (!sample.IsOnTrack && !sample.IsInGarage && !sample.PlayerCarInPitStall)
-            || !PitServiceRequestFlags.Decode(sample.PitServiceFlags).Fuel
-            || !double.IsFinite(liters))
+            || request.SelectedFuelLiters is not { } liters)
         {
             return null;
         }

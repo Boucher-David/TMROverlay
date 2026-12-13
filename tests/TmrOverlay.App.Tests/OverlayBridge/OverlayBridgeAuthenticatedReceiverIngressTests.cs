@@ -54,13 +54,12 @@ public sealed class OverlayBridgeAuthenticatedReceiverIngressTests
             rejectedLease.Pipeline.ReceiverState.ActiveTeamCar.LastAcceptedPublication!.Sequence);
         Assert.True(rejectedLease.Pipeline.FuelInput.IsAvailable);
 
-        var wrongPublicationEpoch = fixture.Publication with
-        {
-            Header = fixture.Publication.Header with
+        var wrongPublicationEpoch = OverlayBridgePairedStreamFixtures.WithHeader(
+            fixture.Publication,
+            fixture.Publication.Header with
             {
                 PublicationEpoch = fixture.Publication.Header.PublicationEpoch + 1
-            }
-        };
+            });
         await OverlayBridgePublicationFrameProtocol.WriteAsync(pair.First, wrongPublicationEpoch);
         var rejectedEpoch = await ingress.ReadNextAsync(pair.Second);
 

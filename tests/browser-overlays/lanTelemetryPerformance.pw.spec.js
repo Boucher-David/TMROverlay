@@ -20,7 +20,7 @@ test('application LAN diagnostics decodes SDK fields and reports source, ticks, 
     }
     if (path === '/api/windows/flags') {
       expect(route.request().headers().authorization).toBe('Bearer fixture-token');
-      const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==', 'base64');
+      const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgqP//HwAEfwJ+n8GAKAAAAABJRU5ErkJggg==', 'base64');
       await route.fulfill({ contentType: 'image/png', body: png });
       return;
     }
@@ -65,5 +65,6 @@ test('application LAN diagnostics decodes SDK fields and reports source, ticks, 
   await expect(page.locator('#crop-image')).toBeHidden();
   await page.getByRole('button', { name: 'Load latest crop' }).click();
   await expect(page.locator('#crop-image')).toBeVisible();
+  await expect.poll(() => page.locator('#crop-image').evaluate(image => image.naturalWidth)).toBe(1);
   await expect(page.locator('#crop-status')).toHaveText(/Desktop crop.*previous window state/);
 });

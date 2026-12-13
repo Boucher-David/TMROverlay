@@ -276,10 +276,10 @@ public sealed class OverlayBridgeCircuitAdmissionTests
             expired.Pipeline.ReceiverState.ActiveTeamCar.TerminalReason);
         Assert.False(expired.Pipeline.FuelInput.IsAvailable);
 
-        await OverlayBridgePublicationFrameProtocol.WriteAsync(pair.First, fixture.Publication with
-        {
-            Header = fixture.Publication.Header with { Sequence = fixture.Publication.Header.Sequence + 1 }
-        });
+        var nextPublication = OverlayBridgePairedStreamFixtures.WithHeader(
+            fixture.Publication,
+            fixture.Publication.Header with { Sequence = fixture.Publication.Header.Sequence + 1 });
+        await OverlayBridgePublicationFrameProtocol.WriteAsync(pair.First, nextPublication);
         var late = await ingress.ReadNextAsync(pair.Second);
         Assert.Equal(OverlayBridgeReceiverIngressFrameOutcome.RejectedHandshakeRequired, late.Outcome);
         Assert.False(late.Pipeline.FuelInput.IsAvailable);

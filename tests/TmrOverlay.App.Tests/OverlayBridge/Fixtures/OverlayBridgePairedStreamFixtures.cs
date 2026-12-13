@@ -816,7 +816,7 @@ internal static class OverlayBridgePairedStreamFixtures
                 CreateProvenance(header, OverlayBridgeCapability.MapAdvertisement)));
     }
 
-    private static OverlayBridgeSectorPublication WithHeader(
+    internal static OverlayBridgeSectorPublication WithHeader(
         OverlayBridgeSectorPublication publication,
         OverlayBridgeSectorPublicationHeader header) =>
         publication with

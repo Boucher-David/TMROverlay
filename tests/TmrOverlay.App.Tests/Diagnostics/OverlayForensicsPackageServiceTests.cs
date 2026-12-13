@@ -206,7 +206,9 @@ public sealed class OverlayForensicsPackageServiceTests
                     "/overlays/track-map": 1,
                     "/api/overlay-model/track-map": 3,
                     "/overlays/stream-chat": 1,
-                    "/api/overlay-model/stream-chat": 2
+                    "/api/overlay-model/stream-chat": 2,
+                    "/overlays/pit-wall": 1,
+                    "/api/overlay-model/pit-wall": 2
                   },
                   "pageEventOverlayCounts": {
                     "relative|page-loaded": 1,
@@ -219,7 +221,9 @@ public sealed class OverlayForensicsPackageServiceTests
                     "track-map|page-loaded": 1,
                     "track-map|model-error": 1,
                     "stream-chat|page-loaded": 1,
-                    "stream-chat|model-render": 1
+                    "stream-chat|model-render": 1,
+                    "pit-wall|page-loaded": 1,
+                    "pit-wall|model-render": 1
                   },
                   "sourceUrlCounts": {
                     "/overlays/track-map?clientKind=obs": 1,
@@ -280,7 +284,7 @@ public sealed class OverlayForensicsPackageServiceTests
             "browser-source-error"
         };
 
-        Assert.Equal(12, overlays.EnumerateObject().Count());
+        Assert.Equal(13, overlays.EnumerateObject().Count());
         Assert.All(overlays.EnumerateObject(), overlay =>
         {
             var state = overlay.Value.GetProperty("state").GetString();
@@ -313,6 +317,7 @@ public sealed class OverlayForensicsPackageServiceTests
             sourceLifecycle.GetProperty("evidenceLimitations").EnumerateArray(),
             limitation => string.Equals(limitation.GetString(), "sourceStaleNotClassifiable", StringComparison.Ordinal));
         AssertOverlayReadiness(overlays, "stream-chat", "model-rendered");
+        AssertOverlayReadiness(overlays, "pit-wall", "model-rendered");
     }
 
     [Fact]

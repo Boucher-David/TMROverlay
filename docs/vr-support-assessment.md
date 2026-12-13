@@ -13,7 +13,7 @@ Reviewed December 13, 2026. The roadmap places VR after the desktop and telemetr
    ```
 
 3. In iRacing select OpenVR and enter a live session. Close the SteamVR dashboard and get in the car. The panel appears only for a flag other than green that the existing TmrOverlay Flags model would display. It uses a fixed seat-relative position below and to the right of center.
-4. To turn the pilot off, quit TmrOverlay and start it again with `TMR_SteamVrFlags__Enabled` unset or set to `false`. The default in `appsettings.json` is `SteamVrFlags:Enabled = false`.
+4. Use **Disable All Overlays** in the tray to stop the pilot for the current app session. To keep the pilot off on restart, leave `TMR_SteamVrFlags__Enabled` unset or set it to `false`. The default in `appsettings.json` is `SteamVrFlags:Enabled = false`.
 
 The tray reads live normalized telemetry and starts a private worker only while the local driver is in the car. The worker confirms that SteamVR reports a connected headset and `iRacingSim64DX11` as the scene process. It polls those conditions while a flag is requested. The panel hides when the dashboard opens, telemetry or the tray heartbeat expires, or the active scene changes. The tray closes the worker after driving context ends, and reaps a worker that stops responding. Replay and settings previews remain desktop workflows.
 

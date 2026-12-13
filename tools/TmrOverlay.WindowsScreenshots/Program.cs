@@ -5757,17 +5757,9 @@ internal static class Program
                 capture,
                 offset);
             AddSettingsAnalysisRows(elements, ref index, capture, offset);
-            AddSettingsPreviewSummary(elements, ref index, "support.lan.title", "LAN Telemetry Debugging",
-                DesignV2SettingsLayout.SupportLanPanelBounds(), capture, offset);
             AddSettingsDrawnTextElement(elements, ref index, "settings-field-value", "Off · Enable on a trusted home network.",
                 DesignV2SettingsLayout.SupportLanUrlBounds(), capture, offset, OverlayTheme.DesignV2.TextMuted, 12f,
                 FontStyle.Regular, "support.lan.url", "value");
-            AddCapturedElement(elements, "settings-checkbox", index++, "Enable",
-                Offset(DesignV2SettingsLayout.SupportLanToggleBounds(), offset), capture, null, null,
-                new Dictionary<string, object?> { ["evidenceKey"] = "support.lan.enabled", ["checked"] = false, ["enabled"] = true });
-            AddCapturedElement(elements, "settings-button", index++, "Copy",
-                Offset(DesignV2SettingsLayout.SupportLanCopyBounds(), offset), capture, null, null,
-                new Dictionary<string, object?> { ["evidenceKey"] = "support.lan.copy", ["enabled"] = false });
             return;
         }
 
@@ -7339,7 +7331,8 @@ internal static class Program
             return
             [
                 ("Enhanced iRacing Telemetry Capture", DesignV2SettingsLayout.SupportCapturePanelBounds()),
-                ("Data Analysis Opt-out", DesignV2SettingsLayout.SupportAnalysisPanelBounds())
+                ("Data Analysis Opt-out", DesignV2SettingsLayout.SupportAnalysisPanelBounds()),
+                ("LAN Telemetry Debugging", DesignV2SettingsLayout.SupportLanPanelBounds())
             ];
         }
 
@@ -7634,6 +7627,16 @@ internal static class Program
             if (role == "settings-button" && SameBounds(bounds, DesignV2SettingsLayout.SupportOpenBundleButtonBounds()))
             {
                 return "support.bundle.open-folder";
+            }
+
+            if (role == "settings-check" && SameBounds(bounds, DesignV2SettingsLayout.SupportLanToggleBounds()))
+            {
+                return "support.lan.enabled";
+            }
+
+            if (role == "settings-button" && SameBounds(bounds, DesignV2SettingsLayout.SupportLanCopyBounds()))
+            {
+                return "support.lan.copy";
             }
 
             if (role == "settings-toggle")

@@ -246,6 +246,7 @@ public sealed class FuelV2HistoryImporterTests
             Assert.True(retained.EntryRequest.Fuel);
             Assert.Equal(4, retained.LastRequest.RequestedTireCount);
             Assert.Contains("request-changed-during-service", retained.QualificationFlags);
+            Assert.Equal(PitServiceRequestChangeClassifications.MaterialMutation, retained.RequestChangeClassification);
             Assert.NotNull(retained.EntryTireCounters);
             Assert.NotNull(retained.ExitTireCounters);
             Assert.NotNull(retained.TireCounterDelta);
@@ -536,6 +537,7 @@ public sealed class FuelV2HistoryImporterTests
             Assert.Null(retained.EntryTireCounters);
             Assert.Null(retained.ExitTireCounters);
             Assert.Null(retained.TireCounterDelta);
+            Assert.Equal(PitServiceRequestChangeClassifications.None, retained.RequestChangeClassification);
             Assert.Equal(
                 PitServiceTireExecutionState.RequestedOnly,
                 PitServiceTireChangeClassifier.Classify(retained).ExecutionState);

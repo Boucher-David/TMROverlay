@@ -358,10 +358,38 @@ internal sealed class FuelV2HistoryImporter
                 .ToArray(),
             SectorBurnWindows = artifact.SectorBurnSamples.Select(MapSectorBurnWindow).ToArray(),
             PitWindows = artifact.PitWindows.Select(MapPitWindow).ToArray(),
-            StationaryServiceObservations = artifact.StationaryServiceObservations?.ToArray() ?? [],
+            StationaryServiceObservations = MapStationaryServiceObservations(artifact),
             PitRouteObservations = artifact.PitRouteObservations?.ToArray() ?? [],
             TeamStints = artifact.TeamStints.Select(MapTeamStint).ToArray()
         };
+    }
+
+    private static IReadOnlyList<PitServiceStationaryServiceObservation> MapStationaryServiceObservations(
+        FuelV2CaptureArtifact artifact)
+    {
+        if (artifact.FormatVersion < StationaryServiceCaptureFormatVersion)
+        {
+            return [];
+        }
+
+        var observations = artifact.StationaryServiceObservations ?? [];
+        if (artifact.FormatVersion >= RequestTransitionCaptureFormatVersion)
+        {
+            return observations.ToArray();
+        }
+
+        // The current summary requires a classification even when the source
+        // predates it. Keep the legacy interpretation and never infer a
+        // simulator completion clear from old entry and exit request data.
+        return observations.Select(observation => observation with
+        {
+            RequestChangeClassification = observation.RequestChangedDuringService
+                || observation.RequestChangeClassification == PitServiceRequestChangeClassifications.MaterialMutation
+                || observation.EntryRequest != observation.LastRequest
+                || observation.QualificationFlags.Contains("request-changed-during-service", StringComparer.OrdinalIgnoreCase)
+                ? PitServiceRequestChangeClassifications.MaterialMutation
+                : PitServiceRequestChangeClassifications.None
+        }).ToArray();
     }
 
     private static FuelV2HistoryQuality BuildQuality(

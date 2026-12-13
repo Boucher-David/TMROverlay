@@ -250,7 +250,8 @@ public sealed class OverlayBridgeCborVirtualCircuitTlsTests
             critical: false));
         request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
 
-        return request.CreateSelfSigned(
+        return OverlayBridgeSyntheticTlsCertificate.Create(
+            request,
             DateTimeOffset.UtcNow.AddMinutes(-1),
             DateTimeOffset.UtcNow.AddDays(1));
     }

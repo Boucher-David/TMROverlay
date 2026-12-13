@@ -19,8 +19,8 @@ public sealed class OverlayBridgeWebSocketCircuitStreamTests
 
         var first = new byte[2];
         var second = new byte[3];
-        Assert.Equal(2, await receiver.ReadAsync(first));
-        Assert.Equal(3, await receiver.ReadAsync(second));
+        await receiver.ReadExactlyAsync(first);
+        await receiver.ReadExactlyAsync(second);
         Assert.Equal([0x01, 0x02], first);
         Assert.Equal([0x03, 0x04, 0x05], second);
     }

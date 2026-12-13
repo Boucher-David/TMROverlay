@@ -290,8 +290,11 @@ internal sealed class OverlayBridgeWorkbenchRuntime : IAsyncDisposable
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(10));
+            var operationToken = timeout.Token;
             startedAtUtc ??= DateTimeOffset.UtcNow;
-            circuit ??= await OverlayBridgeWorkbenchTlsCircuit.CreateAsync(cancellationToken).ConfigureAwait(false);
+            circuit ??= await OverlayBridgeWorkbenchTlsCircuit.CreateAsync(operationToken).ConfigureAwait(false);
             var now = DateTimeOffset.UtcNow;
             var sequence = nextSequence++;
             var publication = OverlayBridgeWorkbenchSyntheticFixture.CreatePublication(
@@ -301,11 +304,11 @@ internal sealed class OverlayBridgeWorkbenchRuntime : IAsyncDisposable
             await OverlayBridgePublicationFrameProtocol.WriteAsync(
                     circuit.Producer,
                     publication,
-                    cancellationToken)
+                    operationToken)
                 .ConfigureAwait(false);
             var frame = await OverlayBridgePublicationFrameProtocol.ReadAsync(
                     circuit.Receiver,
-                    cancellationToken)
+                    operationToken)
                 .ConfigureAwait(false);
             if (!frame.IsDecoded)
             {
@@ -320,9 +323,23 @@ internal sealed class OverlayBridgeWorkbenchRuntime : IAsyncDisposable
             lastFailure = null;
             return ToSnapshot(lastResult);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            lastFailure = $"Synthetic loopback failure: {exception.GetType().Name}.";
+            await CloseCircuitAsync().ConfigureAwait(false);
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            await CloseCircuitAsync().ConfigureAwait(false);
+            lastFailure = "Synthetic loopback timed out.";
+            return ToSnapshot(receiver.Observe(DateTimeOffset.UtcNow));
+        }
+        catch (Exception exception)
+        {
+            await CloseCircuitAsync().ConfigureAwait(false);
+            lastFailure = exception is AuthenticationException
+                ? $"Synthetic loopback authentication failed: {exception.Message}"
+                : $"Synthetic loopback failure: {exception.GetType().Name}.";
             return ToSnapshot(receiver.Observe(DateTimeOffset.UtcNow));
         }
         finally
@@ -352,15 +369,22 @@ internal sealed class OverlayBridgeWorkbenchRuntime : IAsyncDisposable
         await gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (circuit is not null)
-            {
-                await circuit.DisposeAsync().ConfigureAwait(false);
-            }
+            await CloseCircuitAsync().ConfigureAwait(false);
         }
         finally
         {
             gate.Release();
             gate.Dispose();
+        }
+    }
+
+    private async ValueTask CloseCircuitAsync()
+    {
+        var currentCircuit = circuit;
+        circuit = null;
+        if (currentCircuit is not null)
+        {
+            await currentCircuit.DisposeAsync().ConfigureAwait(false);
         }
     }
 
@@ -493,16 +517,19 @@ internal sealed class OverlayBridgeWorkbenchTlsCircuit : IAsyncDisposable
                         cancellationToken))
                 .ConfigureAwait(false);
 
-            var circuitId = Guid.Parse("cc46d201-c3ae-4443-8a21-38c1e3d56293");
-            var circuitNonce = SHA256.HashData(Encoding.UTF8.GetBytes("synthetic-bridge-workbench-circuit"));
+            var circuitId = Guid.NewGuid();
+            var circuitNonce = RandomNumberGenerator.GetBytes(OverlayBridgeChannelHelloContracts.CircuitNonceBytes);
+            var ownerPolicyHash = CreateSignedPolicyHash("synthetic-room-local", "synthetic-room-instance-local", 1);
             var producerHello = CreateExpectedHello(
                 OverlayBridgeChannelEndpointRole.Publisher,
                 circuitId,
-                circuitNonce);
+                circuitNonce,
+                ownerPolicyHash);
             var receiverHello = CreateExpectedHello(
                 OverlayBridgeChannelEndpointRole.Viewer,
                 circuitId,
-                circuitNonce);
+                circuitNonce,
+                ownerPolicyHash);
             var helloResults = await Task.WhenAll(
                     OverlayBridgeChannelHelloHandshake.ExchangeAsync(
                         producer,
@@ -517,7 +544,8 @@ internal sealed class OverlayBridgeWorkbenchTlsCircuit : IAsyncDisposable
                 .ConfigureAwait(false);
             if (helloResults.Any(result => !result.IsAccepted))
             {
-                throw new AuthenticationException("Synthetic Bridge protected-channel Hello exchange was rejected.");
+                throw new AuthenticationException(
+                    $"Synthetic Bridge protected-channel Hello exchange was rejected ({helloResults[0].Error}, {helloResults[1].Error}).");
             }
 
             return new OverlayBridgeWorkbenchTlsCircuit(
@@ -557,13 +585,15 @@ internal sealed class OverlayBridgeWorkbenchTlsCircuit : IAsyncDisposable
             new OidCollection { new Oid(enhancedKeyUsageOid) },
             critical: false));
         request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
-        return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddHours(1));
+        var now = DateTimeOffset.UtcNow;
+        return OverlayBridgeSyntheticTlsCertificate.Create(request, now.AddMinutes(-1), now.AddHours(1));
     }
 
     private static OverlayBridgeChannelHelloExpectedBinding CreateExpectedHello(
         OverlayBridgeChannelEndpointRole localRole,
         Guid circuitId,
-        ReadOnlyMemory<byte> circuitNonce)
+        ReadOnlyMemory<byte> circuitNonce,
+        ReadOnlyMemory<byte> ownerPolicyHash)
     {
         return new OverlayBridgeChannelHelloExpectedBinding(
             protocolVersion: OverlayBridgeProtocolVersion.Current,
@@ -574,10 +604,7 @@ internal sealed class OverlayBridgeWorkbenchTlsCircuit : IAsyncDisposable
                 SessionEpoch: 1,
                 TrackKey: "synthetic-track-daytona-road",
                 TeamCarKey: "synthetic-team-car-47"),
-            ownerPolicyHash: CreateSignedPolicyHash(
-                roomId: "synthetic-room-local",
-                roomInstanceId: "synthetic-room-instance-local",
-                policyEpoch: 1),
+            ownerPolicyHash: ownerPolicyHash,
             ownerPolicyEpoch: 1,
             publisherLeaseId: "synthetic-lease-local",
             publisherLeaseEpoch: 1,
@@ -740,7 +767,8 @@ internal static class OverlayBridgeWorkbenchSelfTest
         try
         {
             await using var runtime = new OverlayBridgeWorkbenchRuntime();
-            var result = await runtime.PublishSyntheticSectorAsync(CancellationToken.None).ConfigureAwait(false);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            var result = await runtime.PublishSyntheticSectorAsync(timeout.Token).ConfigureAwait(false);
             using var document = JsonDocument.Parse(JsonSerializer.Serialize(result));
             var receiver = document.RootElement.GetProperty("receiver");
             if (receiver.GetProperty("admission").GetString() != "Accepted"
@@ -748,11 +776,14 @@ internal static class OverlayBridgeWorkbenchSelfTest
                 || receiver.GetProperty("source").GetString() != "RemoteBridge"
                 || !receiver.GetProperty("fuelInputAvailable").GetBoolean())
             {
-                Console.Error.WriteLine("Overlay Bridge workbench self-test did not produce an accepted current synthetic result.");
+                Console.Error.WriteLine($"Overlay Bridge workbench self-test expected current remote fuel. " +
+                    $"Admission={receiver.GetProperty("admission")}, availability={receiver.GetProperty("availability")}, " +
+                    $"source={receiver.GetProperty("source")}, fuel={receiver.GetProperty("fuelInputUnavailableReason")}, " +
+                    $"failure={document.RootElement.GetProperty("lastFailure").GetString() ?? "none"}.");
                 return false;
             }
 
-            var precedence = await runtime.ApplyDirectLocalPrecedenceAsync(true, CancellationToken.None)
+            var precedence = await runtime.ApplyDirectLocalPrecedenceAsync(true, timeout.Token)
                 .ConfigureAwait(false);
             using var precedenceDocument = JsonDocument.Parse(JsonSerializer.Serialize(precedence));
             var directReceiver = precedenceDocument.RootElement.GetProperty("receiver");

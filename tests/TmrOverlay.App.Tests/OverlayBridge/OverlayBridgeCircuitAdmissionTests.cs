@@ -391,7 +391,7 @@ public sealed class OverlayBridgeCircuitAdmissionTests
         {
             var publication = OverlayBridgePairedStreamFixtures.CreateRemoteCurrentWithOffCarReceiver()
                 .Steps
-                .Single(step => step.Publication is not null)
+                .Single(step => step.Kind == OverlayBridgePairedStreamStepKind.JoinSnapshot)
                 .Publication!;
             var now = DateTimeOffset.Parse("2026-07-19T12:00:00Z");
             var ownerKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);

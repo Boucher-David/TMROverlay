@@ -111,7 +111,7 @@ public sealed class OverlayBridgeTlsPeerValidationTests
             "instance-tls",
             policyEpoch: 1,
             OverlayBridgeDevicePolicyBinding.FromIdentity(owner.Identity),
-            Now.AddMinutes(-1),
+            Now.AddMinutes(-2),
             expiresAtUtc ?? Now.AddHours(1),
             [new OverlayBridgeApprovedDevice(
                 OverlayBridgeDevicePolicyBinding.FromIdentity(viewerIdentity),

@@ -35,11 +35,12 @@ public sealed class OverlayBridgeChannelHelloTests
     [Fact]
     public void TryDecode_RejectsDuplicateMissingAndUnknownRequiredFields()
     {
-        // Both payloads are deliberately hand formed because a canonical writer prevents the
-        // duplicate/unknown required-key cases from being emitted by normal code.
-        var duplicate = new byte[] { 0xa2, 0x01, 0x01, 0x01, 0x01 };
-        var unknownRequired = new byte[] { 0xa1, 0x0f, 0x01 };
-        var missing = new byte[] { 0xa1, 0x01, 0x01 };
+        var encoded = OverlayBridgeChannelHelloCborCodec.Encode(
+            CreateBinding(OverlayBridgeChannelEndpointRole.Publisher).CreateLocalHello());
+        // Replace the final required key without reducing the map below its minimum size.
+        var duplicate = ReplaceFinalRootKey(encoded, OverlayBridgeCborKeyRegistry.ChannelHello.CircuitNonce);
+        var unknownRequired = ReplaceFinalRootKey(encoded, OverlayBridgeCborKeyRegistry.ChannelHello.NegotiatedCapabilities + 1);
+        var missing = ReplaceFinalRootKey(encoded, OverlayBridgeCborKeyRegistry.OptionalFieldKeyStart);
 
         Assert.False(OverlayBridgeChannelHelloCborCodec.TryDecode(duplicate, out _, out var duplicateError));
         Assert.Contains(duplicateError, new[]
@@ -262,6 +263,23 @@ public sealed class OverlayBridgeChannelHelloTests
             }
         }
 
+        reader.ReadEndMap();
+        writer.WriteEndMap();
+        return writer.Encode();
+    }
+
+    private static byte[] ReplaceFinalRootKey(byte[] encoded, int replacementKey)
+    {
+        var reader = new CborReader(encoded, CborConformanceMode.Canonical);
+        var count = reader.ReadStartMap()!.Value;
+        var writer = new CborWriter(CborConformanceMode.Lax);
+        writer.WriteStartMap(count);
+        for (var index = 0; index < count; index++)
+        {
+            var key = reader.ReadInt32();
+            writer.WriteInt32(index == count - 1 ? replacementKey : key);
+            writer.WriteEncodedValue(reader.ReadEncodedValue().Span);
+        }
         reader.ReadEndMap();
         writer.WriteEndMap();
         return writer.Encode();

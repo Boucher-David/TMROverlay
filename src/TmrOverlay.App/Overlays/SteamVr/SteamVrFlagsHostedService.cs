@@ -11,6 +11,7 @@ namespace TmrOverlay.App.Overlays.SteamVr;
 internal sealed class SteamVrFlagsHostedService(
     LiveTelemetryStore telemetry,
     AppPerformanceState performance,
+    SteamVrFlagsSession session,
     ILogger<SteamVrFlagsHostedService> logger) : BackgroundService
 {
     private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(30);
@@ -19,6 +20,8 @@ internal sealed class SteamVrFlagsHostedService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        using var active = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, session.Disabled);
+        var activeToken = active.Token;
         using var timer = new PeriodicTimer(SteamVrFlagsState.PollInterval);
         var heartbeat = new byte[1];
         var acknowledgment = new byte[1];
@@ -27,7 +30,7 @@ internal sealed class SteamVrFlagsHostedService(
         ProcessCpuSampler? cpuSampler = null;
         try
         {
-            while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
+            while (await timer.WaitForNextTickAsync(activeToken).ConfigureAwait(false))
             {
                 if (worker?.HasExited == true)
                 {
@@ -76,13 +79,13 @@ internal sealed class SteamVrFlagsHostedService(
                     try
                     {
                         // Wait for the runtime before sending a flag, then acquire fresh telemetry.
-                        using var startup = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+                        using var startup = CancellationTokenSource.CreateLinkedTokenSource(activeToken);
                         startup.CancelAfter(StartupGrace);
                         await ReadAcknowledgmentAsync(worker, acknowledgment, startup.Token).ConfigureAwait(false);
                         snapshot = telemetry.Snapshot();
                         now = DateTimeOffset.UtcNow;
                     }
-                    catch (Exception exception) when (!stoppingToken.IsCancellationRequested
+                    catch (Exception exception) when (!activeToken.IsCancellationRequested
                         && exception is IOException or InvalidOperationException or OperationCanceledException)
                     {
                         var exit = await CloseWorkerAsync(worker).ConfigureAwait(false);
@@ -96,13 +99,13 @@ internal sealed class SteamVrFlagsHostedService(
                 heartbeat[0] = SteamVrFlagsState.Project(snapshot, now);
                 try
                 {
-                    await SendHeartbeatAsync(worker, heartbeat, acknowledgment, stoppingToken).ConfigureAwait(false);
+                    await SendHeartbeatAsync(worker, heartbeat, acknowledgment, activeToken).ConfigureAwait(false);
                     if (cpuSampler?.TrySample(worker) is { } sample)
                     {
                         performance.RecordOverlayProcessCpu("flags", "steamvr", sample);
                     }
                 }
-                catch (Exception exception) when (!stoppingToken.IsCancellationRequested
+                catch (Exception exception) when (!activeToken.IsCancellationRequested
                     && exception is IOException or InvalidOperationException or OperationCanceledException)
                 {
                     var exit = await CloseWorkerAsync(worker).ConfigureAwait(false);
@@ -112,9 +115,9 @@ internal sealed class SteamVrFlagsHostedService(
                 }
             }
         }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (activeToken.IsCancellationRequested)
         {
-            // The app requested shutdown.
+            // The tray disabled the pilot or the app requested shutdown.
         }
         finally
         {

@@ -133,6 +133,49 @@ class ScreenshotManifestComparatorTests(unittest.TestCase):
 
         self.assertTrue(any("effectiveSettings.sources.windowsNative.pixelEvidence.status differs" in failure for failure in failures))
 
+    def test_pit_wall_compares_interactive_and_passive_workspace_evidence(self):
+        evidence = {
+            "status": "Waiting for iRacing",
+            "boardVisible": False,
+            "timingRows": 0,
+            "pinControl": True,
+            "team": "",
+            "pit": "",
+            "pinnedCar": "",
+        }
+        browser = {
+            "width": 1280,
+            "height": 720,
+            "overlayId": "pit-wall",
+            "bodyKind": "pit-wall",
+            "fixtureVariant": "waiting",
+            "status": "Waiting for iRacing",
+            "shouldRender": True,
+            "runtimeAssets": runtime_assets("body-a", "style-a", "script-a"),
+            "pitWallEvidence": evidence,
+        }
+        localhost = {**browser, "pitWallEvidence": {**evidence, "pinControl": False}}
+        browser_path = "browser-overlays/pit-wall/waiting.png"
+        localhost_path = "localhost-overlays/pit-wall/waiting.png"
+        failures: list[str] = []
+
+        compare.compare_pair(
+            "workspace parity", browser_path, browser, localhost_path, localhost, failures,
+            compare.ComparisonStats(), strict_geometry=True,
+        )
+
+        self.assertEqual([], failures)
+        self.assertFalse(any("pit-wall" in browser_path for browser_path, _ in compare.settings_page_pairs()))
+
+        localhost["pitWallEvidence"] = {**evidence, "team": "Stale timing"}
+        compare.compare_pair(
+            "workspace parity", browser_path, browser, localhost_path, localhost, failures,
+            compare.ComparisonStats(), strict_geometry=True,
+        )
+
+        self.assertTrue(any("Pit Wall pinControl" in failure for failure in failures))
+        self.assertTrue(any("pitWallEvidence.team" in failure for failure in failures))
+
 
 def settings_matrix_ui(*, origin_x: int, origin_y: int, checked: bool) -> dict:
     return {

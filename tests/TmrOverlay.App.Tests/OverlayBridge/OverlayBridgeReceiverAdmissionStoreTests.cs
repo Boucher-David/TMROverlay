@@ -193,15 +193,15 @@ public sealed class OverlayBridgeReceiverAdmissionStoreTests
         var receivedAtUtc = DateTimeOffset.Parse("2026-07-18T20:55:00Z");
         store.Admit(initial, ContextFor(initial), receivedAtUtc);
 
-        var tombstone = WithPublicationIdentity(initial, sequence: initial.Header.Sequence + 1) with
+        var tombstone = WithPublicationIdentity(initial, sequence: initial.Header.Sequence + 1);
+        tombstone = tombstone with
         {
             ActiveTeamCar = OverlayBridgeFactGroup.Unavailable<OverlayBridgeActiveTeamCarFacts>(
-                CreateProvenance(
-                    WithPublicationIdentity(initial, initial.Header.Sequence + 1).Header,
-                    OverlayBridgeCapability.ActiveTeamCar),
+                CreateProvenance(tombstone.Header, OverlayBridgeCapability.ActiveTeamCar),
                 OverlayBridgeFactGroupUnavailableReason.Tombstoned)
         };
-        store.Admit(tombstone, ContextFor(tombstone), receivedAtUtc.AddSeconds(1));
+        var admittedTombstone = store.Admit(tombstone, ContextFor(tombstone), receivedAtUtc.AddSeconds(1));
+        Assert.Equal(OverlayBridgeReceiverAdmissionOutcome.Accepted, admittedTombstone.Outcome);
 
         var reactivation = WithHeader(
             initial,

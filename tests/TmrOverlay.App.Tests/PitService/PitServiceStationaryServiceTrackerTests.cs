@@ -31,8 +31,8 @@ public sealed class PitServiceStationaryServiceTrackerTests
         Assert.False(tracker.Track(5.6d));
 
         Assert.True(tracker.SawFuelIncrease);
-        Assert.Equal(0.6d, tracker.MaxFuelIncreaseLiters);
-        Assert.Equal(0.6d, tracker.LastFuelIncreaseLiters);
+        Assert.Equal(0.6d, Assert.IsType<double>(tracker.MaxFuelIncreaseLiters), precision: 9);
+        Assert.Equal(0.6d, Assert.IsType<double>(tracker.LastFuelIncreaseLiters), precision: 9);
     }
 
     [Fact]
@@ -46,8 +46,8 @@ public sealed class PitServiceStationaryServiceTrackerTests
         Assert.True(tracker.Track(5.2d));
 
         Assert.True(tracker.SawFuelIncrease);
-        Assert.Equal(0.4d, tracker.MaxFuelIncreaseLiters);
-        Assert.Equal(0.4d, tracker.LastFuelIncreaseLiters);
+        Assert.Equal(0.4d, Assert.IsType<double>(tracker.MaxFuelIncreaseLiters), precision: 9);
+        Assert.Equal(0.4d, Assert.IsType<double>(tracker.LastFuelIncreaseLiters), precision: 9);
     }
 
     [Fact]

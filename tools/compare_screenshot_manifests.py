@@ -16,6 +16,7 @@ from validate_overlay_screenshots import (
     BROWSER_REVIEW_OVERLAY_IDS,
     BROWSER_REVIEW_SETTINGS_COMPONENT_PNGS,
     LOCALHOST_OVERLAY_ALIASES,
+    PIT_WALL_SCREENSHOT_VARIANTS,
     WEB_NATIVE_PREVIEW_SIZE_PARITY_EXEMPT_OVERLAYS,
     WEB_NATIVE_VARIANT_SIZE_PARITY_EXEMPTIONS,
     WEB_OVERLAY_VARIANT_EXPECTED_SIZE_EXEMPTIONS,
@@ -31,6 +32,7 @@ from validate_overlay_screenshots import (
     settings_regions_for_overlay,
     settings_tab_screenshot_path,
     settings_update_screenshot_path,
+    validate_pit_wall_manifest,
     web_overlay_alias_screenshot_path,
     web_overlay_screenshot_path,
     web_overlay_variant_manifest_path_map,
@@ -189,7 +191,8 @@ def compare_browser_and_localhost(
             stats,
             strict_geometry=True,
         )
-        for mode in preview_modes_for_overlay(overlay_id):
+        variants = PIT_WALL_SCREENSHOT_VARIANTS if overlay_id == "pit-wall" else preview_modes_for_overlay(overlay_id)
+        for mode in variants:
             browser_path = web_overlay_screenshot_path("browser-overlays", overlay_id, mode)
             localhost_path = web_overlay_screenshot_path("localhost-overlays", overlay_id, mode)
             compare_pair(
@@ -334,10 +337,14 @@ def compare_pair(
     if compare_size:
         compare_image_size(context, left, right, failures, stats)
     compare_common_overlay_fields(context, body_kind, left, right, failures, stats)
-    compare_effective_settings_evidence(context, body_kind, left, right, failures, stats)
     if is_web_overlay_path(left_path) and is_web_overlay_path(right_path):
         compare_runtime_asset_evidence(context, left.get("runtimeAssets"), right.get("runtimeAssets"), failures, stats)
 
+    if left.get("overlayId") == right.get("overlayId") == "pit-wall":
+        compare_pit_wall_evidence(context, left_path, left, right_path, right, failures, stats)
+        return
+
+    compare_effective_settings_evidence(context, body_kind, left, right, failures, stats)
     left_model = left.get("modelEvidence")
     right_model = right.get("modelEvidence")
     if not isinstance(left_model, dict) or not isinstance(right_model, dict):
@@ -364,6 +371,25 @@ def compare_pair(
     )
     if semantic_checks:
         compare_overlay_semantics(context, overlay_id, body_kind, left, right, failures, stats)
+
+
+def compare_pit_wall_evidence(
+    context: str,
+    left_path: str,
+    left: dict[str, Any],
+    right_path: str,
+    right: dict[str, Any],
+    failures: list[str],
+    stats: ComparisonStats,
+) -> None:
+    validate_pit_wall_manifest(left_path, left, failures)
+    validate_pit_wall_manifest(right_path, right, failures)
+    left_evidence = typed_dict(left.get("pitWallEvidence"))
+    right_evidence = typed_dict(right.get("pitWallEvidence"))
+    for field in ("team", "pit", "pinnedCar"):
+        compare_field(
+            context, f"pitWallEvidence.{field}", left_evidence.get(field), right_evidence.get(field), failures, stats
+        )
 
 
 def compare_image_size(

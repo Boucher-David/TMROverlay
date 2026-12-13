@@ -644,13 +644,13 @@ public sealed class DataContractSnapshotCompatibilityTests
     [Fact]
     public void V130OverlayBridgeAuthoritySnapshot_RehydratesPublicOnlySignedPolicy()
     {
-        var manifest = RequiredObject(JsonNode.Parse(File.ReadAllText(SnapshotPath(V130SnapshotRelativePath, "data-contract.json"))));
+        var manifest = RequiredObject(JsonNode.Parse(File.ReadAllText(V130SnapshotPath("data-contract.json"))));
         var authority = RequiredObject(RequiredObject(manifest["durableContracts"])["overlayBridgeRoomAuthority"]);
         Assert.Equal("v1.3.0", RequiredString(manifest, "release"));
         Assert.Equal(V130RoomAuthorityFormatVersion, RequiredInt(authority, "formatVersion"));
 
         var record = JsonSerializer.Deserialize<OverlayBridgeRoomAuthorityPersistenceRecord>(
-            File.ReadAllText(SnapshotPath(V130SnapshotRelativePath, "overlay-bridge", "room-authority.json")),
+            File.ReadAllText(V130SnapshotPath("overlay-bridge", "room-authority.json")),
             JsonOptions);
         Assert.NotNull(record);
         Assert.True(OverlayBridgeRoomAuthorityState.TryFromPersistenceRecord(record, out var state, out var recordError));
@@ -669,7 +669,7 @@ public sealed class DataContractSnapshotCompatibilityTests
         Assert.Empty(signedPolicy.Policy.ApprovedDevices);
         Assert.Empty(persistedState.RevokedMembers);
 
-        var schema = Normalize(File.ReadAllText(SnapshotPath(V130SnapshotRelativePath, "schemas", "overlay-bridge-room-authority.txt")));
+        var schema = Normalize(File.ReadAllText(V130SnapshotPath("schemas", "overlay-bridge-room-authority.txt")));
         Assert.Contains("OverlayBridgeRoomAuthorityPersistenceRecord", schema);
         Assert.Contains("HighestPolicyEpoch: long", schema);
         Assert.Contains("SignedPolicySignature: byte[]", schema);
@@ -702,16 +702,7 @@ public sealed class DataContractSnapshotCompatibilityTests
 
     private static string SnapshotPath(params string[] parts)
     {
-        return SnapshotPath(V0190SnapshotRelativePath, parts);
-    }
-
-    private static string SnapshotPath(string snapshotRelativePath, params string[] parts)
-    {
-        var root = FindRepoRootDirectory(snapshotRelativePath);
-        var allParts = new string[parts.Length + 1];
-        allParts[0] = root;
-        Array.Copy(parts, 0, allParts, 1, parts.Length);
-        return Path.Combine(allParts);
+        return SnapshotPathFromRoot(V0190SnapshotRelativePath, parts);
     }
 
     private static string V123SnapshotPath(params string[] parts)

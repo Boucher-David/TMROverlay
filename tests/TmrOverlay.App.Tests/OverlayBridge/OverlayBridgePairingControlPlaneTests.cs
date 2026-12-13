@@ -356,7 +356,7 @@ public sealed class OverlayBridgePairingControlPlaneTests
             "room-alpha",
             $"instance-{tokenSuffix}",
             new OverlayBridgeRoomPolicySigner(owner.Identity, owner.Key),
-            new FixedTokenGenerator($"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa{tokenSuffix}"));
+            new FixedTokenGenerator(tokenSuffix.PadLeft(43, 'a')));
     }
 
     private static Participant CreateParticipant(string deviceId)

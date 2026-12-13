@@ -135,15 +135,21 @@ FuelV2HistoryQuality
 FuelV2HistoryEvidenceTotals
   AcceptedLapBurnWindowCount: int
   AcceptedSectorWindowCount: int
+  ConfirmedDriverSwapCount: int
   ContextFlagCounts: IReadOnlyDictionary<string, int>
   DriverChangeEventCount: int
+  DriverChangeLapStatusChangeCount: int
   DroppedPitRouteObservationCount: int
   DroppedStationaryServiceObservationCount: int
+  FinalDriverChangeLapStatus: int?
+  FinalDriversSoFar: int?
   FrameCount: int
   FramesWithLocalFuel: int
   FramesWithTeamProgress: int
   FramesWithTeamProgressWithoutLocalFuel: int
   FuelEvidenceCounts: IReadOnlyDictionary<string, int>
+  InitialDriverChangeLapStatus: int?
+  InitialDriversSoFar: int?
   PitRouteObservationCount: int
   PitWindowCount: int
   PitWindowsWithFuelIncrease: int
@@ -155,6 +161,7 @@ FuelV2HistoryEvidenceTotals
   SampledFrameCount: int
   StationaryServiceObservationCount: int
   TeamStintCount: int
+  UnconfirmedDriverChangeEventCount: int
   WeatherCounts: IReadOnlyDictionary<string, int>
 FuelV2HistoryFuelCapacityFacts
   CarClassMaxFuelPercent: double?
@@ -245,6 +252,7 @@ PitServiceStationaryServiceObservation
   NetFuelDeltaLiters: double?
   PositiveFuelAddedLiters: double?
   QualificationFlags: IReadOnlyList<string>
+  RequestChangeClassification: string
   RequestChangedDuringService: bool
   SampleCount: int
   SawPitStall: bool
@@ -334,12 +342,18 @@ PitServiceTireCounterDelta
 FuelV2HistoryTeamStint
   ConfidenceFlags: IReadOnlyList<string>
   DistanceLaps: double?
+  DriverChangeLapStatusAtEnd: int?
+  DriverChangeLapStatusAtStart: int?
   DriverRole: string
+  DriversSoFarAtEnd: int?
+  DriversSoFarAtStart: int?
   DurationSeconds: double?
   EndedAtUtc: DateTimeOffset
+  EndsAtConfirmedDriverSwap: bool
   FuelPerLapLiters: double?
   FuelUsedLiters: double?
   StartedAtUtc: DateTimeOffset
+  StartsAfterConfirmedDriverSwap: bool
 FuelV2HistoryAggregate
   AcceptedLapFuelPerLapLiters: FuelV2HistoryMetric
   AcceptedLapFuelUsedLiters: FuelV2HistoryMetric

@@ -223,7 +223,11 @@ internal static class Program
                 services.AddHostedService<LocalhostOverlayHostedService>();
                 services.AddHostedService(services => services.GetRequiredService<ReleaseUpdateService>());
                 services.AddTelemetryProvider(replayOptions);
-                if (!replayOptions.Enabled && bool.TryParse(context.Configuration["SteamVrFlags:Enabled"], out var enabledVr) && enabledVr)
+                var steamVrFlagsEnabled = !replayOptions.Enabled
+                    && bool.TryParse(context.Configuration["SteamVrFlags:Enabled"], out var enabledVr)
+                    && enabledVr;
+                services.AddSingleton(_ => new SteamVrFlagsSession(steamVrFlagsEnabled));
+                if (steamVrFlagsEnabled)
                 {
                     services.AddHostedService<SteamVrFlagsHostedService>();
                 }

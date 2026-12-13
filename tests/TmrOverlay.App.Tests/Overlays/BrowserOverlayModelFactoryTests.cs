@@ -7,6 +7,7 @@ using TmrOverlay.App.Overlays.Flags;
 using TmrOverlay.App.Overlays.FuelCalculator;
 using TmrOverlay.App.Overlays.GapToLeader;
 using TmrOverlay.App.Overlays.PitService;
+using TmrOverlay.App.Overlays.PitWall;
 using TmrOverlay.App.Overlays.SessionWeather;
 using TmrOverlay.App.Overlays.Standings;
 using TmrOverlay.Core.History;
@@ -71,7 +72,7 @@ public sealed class BrowserOverlayModelFactoryTests
     }
 
     [Fact]
-    public void EveryBrowserAndLocalhostOverlay_HidesBeforeModelConstructionWhenItsMainToggleIsDisabled()
+    public void EveryManagedBrowserAndLocalhostOverlay_HidesBeforeModelConstructionWhenItsMainToggleIsDisabled()
     {
         var factory = new BrowserOverlayModelFactory(new SessionHistoryQueryService(new SessionHistoryOptions
         {
@@ -84,7 +85,8 @@ public sealed class BrowserOverlayModelFactoryTests
 
         foreach (var descriptor in OverlayBehaviorDescriptorCatalog.All.Where(
                      descriptor => descriptor.BrowserReview == OverlaySurfaceSupport.Supported
-                         && descriptor.LocalhostObs == OverlaySurfaceSupport.Supported))
+                         && descriptor.LocalhostObs == OverlaySurfaceSupport.Supported
+                         && descriptor.Id != PitWallBrowserSource.Id))
         {
             settings.GetOrAddOverlay(descriptor.Id, 640, 360).Enabled = false;
 
@@ -100,6 +102,26 @@ public sealed class BrowserOverlayModelFactoryTests
                 response.Model.EffectiveSettings.Settings,
                 setting => setting.Key == "overlayEnabled" && Equals(setting.Value, false));
         }
+    }
+
+    [Fact]
+    public void PitWallWorkspaceRemainsAvailableWithoutAManagedOverlayToggle()
+    {
+        var factory = new BrowserOverlayModelFactory(new SessionHistoryQueryService(new SessionHistoryOptions
+        {
+            Enabled = false,
+            ResolvedUserHistoryRoot = Path.Combine(Path.GetTempPath(), "tmr-overlay-test-history"),
+            ResolvedBaselineHistoryRoot = Path.Combine(Path.GetTempPath(), "tmr-overlay-test-baseline-history")
+        }));
+        var settings = new ApplicationSettings();
+        settings.GetOrAddOverlay(PitWallBrowserSource.Id, 1280, 720).Enabled = false;
+        var now = DateTimeOffset.Parse("2026-07-14T12:00:00Z", System.Globalization.CultureInfo.InvariantCulture);
+
+        Assert.True(factory.TryBuild(PitWallBrowserSource.Id, LiveTelemetrySnapshot.Empty, settings, now, out var response));
+
+        Assert.True(response.Model.ShouldRender);
+        Assert.NotNull(response.Model.PitWall);
+        Assert.Equal("Waiting for iRacing", response.Model.Status);
     }
 
     [Fact]

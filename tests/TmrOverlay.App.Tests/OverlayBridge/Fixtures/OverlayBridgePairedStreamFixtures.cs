@@ -267,7 +267,7 @@ internal static class OverlayBridgePairedStreamFixtures
             ],
             ScalarMergeCounterexample: new OverlayBridgePairedStreamScalarMergeCounterexample(
                 StepName: "receiver-confirmed-in-car",
-                LocalCandidate: Sentinel(17.2d, 42.68d, PostPit),
+                LocalCandidate: Sentinel(17.2d, 42.68d, PostPit with { IsDriverChangeInProgress = true }),
                 RemoteCandidate: Sentinel(69.9d, 42.14d, PitService),
                 ExpectedAuthoritativeSource: OverlayBridgeActiveTeamCarGroupSource.DirectLocalTelemetry));
     }

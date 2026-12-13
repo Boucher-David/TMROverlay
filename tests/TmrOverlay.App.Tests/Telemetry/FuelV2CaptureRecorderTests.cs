@@ -53,7 +53,7 @@ public sealed class FuelV2CaptureRecorderTests
             Assert.Equal(Path.Combine(storage.LogsRoot, "custom-fuel-v2-logs"), recorder.DiagnosticsLogRoot);
 
             using var document = JsonDocument.Parse(File.ReadAllText(expectedPath));
-            Assert.Equal(6, document.RootElement.GetProperty("formatVersion").GetInt32());
+            Assert.Equal(7, document.RootElement.GetProperty("formatVersion").GetInt32());
             Assert.Equal("capture-fuel-v2-fuel-v2-s001-race", document.RootElement.GetProperty("sourceId").GetString());
             Assert.Equal("raw-capture-sidecar", document.RootElement.GetProperty("output").GetProperty("mode").GetString());
             Assert.True(document.RootElement.GetProperty("output").GetProperty("rawTelemetryExcluded").GetBoolean());
@@ -433,7 +433,8 @@ public sealed class FuelV2CaptureRecorderTests
                 inStall: false,
                 serviceActive: false,
                 requestFlags: 0,
-                tireSetsUsed: 2));
+                tireSetsUsed: 2,
+                onPitRoad: false));
 
             var path = recorder.CompleteCollection(startedAtUtc.AddSeconds(5), captureDirectory: null);
 
@@ -1092,7 +1093,8 @@ public sealed class FuelV2CaptureRecorderTests
         int? leftFrontTiresUsed = null,
         int? rightFrontTiresUsed = null,
         int? leftRearTiresUsed = null,
-        int? rightRearTiresUsed = null)
+        int? rightRearTiresUsed = null,
+        bool onPitRoad = true)
     {
         var request = LivePitServiceRequest.FromFlags(
             requestFlags,
@@ -1104,7 +1106,7 @@ public sealed class FuelV2CaptureRecorderTests
         {
             HasData = true,
             Quality = LiveModelQuality.Reliable,
-            OnPitRoad = true,
+            OnPitRoad = onPitRoad,
             PitstopActive = serviceActive,
             PlayerCarInPitStall = inStall,
             Status = serviceActive ? 1 : 0,
@@ -1122,7 +1124,17 @@ public sealed class FuelV2CaptureRecorderTests
         };
         return CapacitySnapshot(context, fuelLevelLiters, capturedAtUtc, sequence) with
         {
-            Models = LiveRaceModels.Empty with { PitService = pitService }
+            Models = LiveRaceModels.Empty with
+            {
+                PitService = pitService,
+                FuelPit = LiveFuelPitModel.Empty with
+                {
+                    OnPitRoad = onPitRoad,
+                    PitstopActive = serviceActive,
+                    PlayerCarInPitStall = inStall,
+                    PitServiceFlags = requestFlags
+                }
+            }
         };
     }
 

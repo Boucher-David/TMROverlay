@@ -8,6 +8,7 @@ using TmrOverlay.App.Events;
 using TmrOverlay.App.Localhost;
 using TmrOverlay.App.Overlays;
 using TmrOverlay.App.Overlays.BrowserSources;
+using TmrOverlay.App.Overlays.SteamVr;
 using TmrOverlay.App.Performance;
 using TmrOverlay.App.Storage;
 using TmrOverlay.App.Telemetry;
@@ -29,6 +30,7 @@ internal sealed class NotifyIconApplicationContext : ApplicationContext
     private readonly TelemetryCaptureState _state;
     private readonly OverlayManager _overlayManager;
     private readonly LocalhostOverlayState _localhostOverlays;
+    private readonly SteamVrFlagsSession _steamVrFlags;
     private readonly NotifyIcon _notifyIcon;
     private readonly ToolStripMenuItem _statusItem;
     private readonly ToolStripMenuItem _captureItem;
@@ -51,7 +53,8 @@ internal sealed class NotifyIconApplicationContext : ApplicationContext
         TelemetryCaptureOptions options,
         TelemetryCaptureState state,
         OverlayManager overlayManager,
-        LocalhostOverlayState localhostOverlays)
+        LocalhostOverlayState localhostOverlays,
+        SteamVrFlagsSession steamVrFlags)
     {
         _applicationLifetime = applicationLifetime;
         _storageOptions = storageOptions;
@@ -65,6 +68,7 @@ internal sealed class NotifyIconApplicationContext : ApplicationContext
         _state = state;
         _overlayManager = overlayManager;
         _localhostOverlays = localhostOverlays;
+        _steamVrFlags = steamVrFlags;
         _overlayManager.ApplicationExitRequested += OnOverlayManagerApplicationExitRequested;
 
         _statusItem = new ToolStripMenuItem("Waiting for iRacing")
@@ -167,7 +171,7 @@ internal sealed class NotifyIconApplicationContext : ApplicationContext
         var snapshot = _state.Snapshot();
         RefreshUpdateMenu();
         _rootItem.Text = snapshot.RawCaptureEnabled ? "Open Capture Root" : "Open Raw Capture Root";
-        _disableOverlaysItem.Enabled = _overlayManager.HasEnabledManagedOverlays();
+        _disableOverlaysItem.Enabled = _steamVrFlags.IsEnabled || _overlayManager.HasEnabledManagedOverlays();
 
         if (!string.IsNullOrWhiteSpace(snapshot.LastError))
         {
@@ -218,9 +222,10 @@ internal sealed class NotifyIconApplicationContext : ApplicationContext
 
     private void DisableAllOverlays()
     {
+        _steamVrFlags.Disable();
         var disabledCount = _overlayManager.DisableManagedOverlays();
         _disableOverlaysItem.Enabled = false;
-        _logger.LogInformation("Disabled {OverlayCount} overlays from tray menu.", disabledCount);
+        _logger.LogInformation("Disabled {OverlayCount} managed overlays from tray menu.", disabledCount);
     }
 
     private void ReleaseUpdatesStateChanged(object? sender, EventArgs e)

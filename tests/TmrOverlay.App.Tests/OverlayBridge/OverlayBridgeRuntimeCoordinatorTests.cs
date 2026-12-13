@@ -167,7 +167,7 @@ public sealed class OverlayBridgeRuntimeCoordinatorTests
         {
             var publication = OverlayBridgePairedStreamFixtures.CreateRemoteCurrentWithOffCarReceiver()
                 .Steps
-                .Single(step => step.Publication is not null)
+                .Single(step => step.Kind == OverlayBridgePairedStreamStepKind.JoinSnapshot)
                 .Publication!;
             var ownerKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
             var publisherKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);

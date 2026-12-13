@@ -80,6 +80,25 @@ public sealed class SteamVrFlagsTests
     }
 
     [Fact]
+    public void DisablingTheOptedInSessionCancelsTheWorkerLifetime()
+    {
+        using var session = new SteamVrFlagsSession(enabled: true);
+        using var worker = CancellationTokenSource.CreateLinkedTokenSource(session.Disabled, CancellationToken.None);
+
+        Assert.True(session.IsEnabled);
+        Assert.False(worker.IsCancellationRequested);
+
+        session.Disable();
+        session.Disable();
+
+        Assert.False(session.IsEnabled);
+        Assert.True(worker.IsCancellationRequested);
+        using var optedOut = new SteamVrFlagsSession(enabled: false);
+        Assert.False(optedOut.IsEnabled);
+        Assert.True(optedOut.Disabled.IsCancellationRequested);
+    }
+
+    [Fact]
     public void WorkerImageWritesRgbaAndReusesItsBufferAcrossFlags()
     {
         using var image = new SteamVrFlagImage();
@@ -87,7 +106,11 @@ public sealed class SteamVrFlagsTests
         var yellow = image.Draw(FlagDisplayKind.Yellow);
         Assert.Equal(SteamVrFlagImage.Width * SteamVrFlagImage.Height * 4, yellow.Length);
         Assert.Equal(new byte[] { 255, 215, 0, 255 }, yellow[..4]);
-        Assert.Equal(new byte[] { 17, 19, 25, 235 }, yellow[^4..]);
+        // GDI+ can round a translucent color channel by one during alpha conversion.
+        Assert.InRange(yellow[^4], (byte)16, (byte)18);
+        Assert.InRange(yellow[^3], (byte)18, (byte)20);
+        Assert.InRange(yellow[^2], (byte)24, (byte)26);
+        Assert.Equal((byte)235, yellow[^1]);
 
         var blue = image.Draw(FlagDisplayKind.Blue);
         Assert.Same(yellow, blue);

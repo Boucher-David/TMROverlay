@@ -31,7 +31,8 @@ internal sealed class LanTelemetryShare(
     AppPerformanceState performance,
     LiveOverlayWindowCaptureStore windows,
     OverlayFailureLogProvider overlayFailures,
-    ILogger<LanTelemetryShare> logger) : IHostedService
+    ILogger<LanTelemetryShare> logger,
+    Func<IPAddress?>? findListenAddress = null) : IHostedService
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -84,7 +85,7 @@ internal sealed class LanTelemetryShare(
                 return null;
             }
 
-            var address = FindLanAddress();
+            var address = findListenAddress is null ? FindLanAddress() : findListenAddress();
             if (address is null)
             {
                 return "No private IPv4 Ethernet or Wi-Fi address was found.";

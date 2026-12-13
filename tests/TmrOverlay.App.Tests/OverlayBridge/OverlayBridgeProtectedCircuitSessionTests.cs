@@ -414,7 +414,7 @@ public sealed class OverlayBridgeProtectedCircuitSessionTests
                 },
                 critical: true));
             request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
-            var certificate = request.CreateSelfSigned(now.AddMinutes(-1), now.AddMinutes(5));
+            var certificate = OverlayBridgeSyntheticTlsCertificate.Create(request, now.AddMinutes(-1), now.AddMinutes(5));
             return new OverlayBridgeDeviceCredential(
                 identity,
                 certificate,

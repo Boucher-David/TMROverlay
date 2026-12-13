@@ -437,11 +437,7 @@ internal sealed class OverlayBridgeProtectedCircuitSession : IDisposable, IAsync
                 evidence.ExpectedPeerIdentity,
                 evidence.LocalEndpointRole,
                 () => evidence.TimeProvider.GetUtcNow());
-            protectedStream = new SslStream(
-                outerCircuit,
-                leaveInnerStreamOpen: true,
-                (_, certificate, chain, errors) =>
-                    evidence.IsExactCurrentPolicy() && validator.Validate(certificate, chain, errors));
+            protectedStream = new SslStream(outerCircuit, leaveInnerStreamOpen: true);
 
             using var deadlineCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             deadlineCancellation.CancelAfter(deadline);
@@ -452,8 +448,7 @@ internal sealed class OverlayBridgeProtectedCircuitSession : IDisposable, IAsync
                 var options = OverlayBridgeTlsOptions.CreatePublisherServerOptions(
                     evidence.LocalCredential.Certificate,
                     validator);
-                // SslStream authentication options can override the construction callback on
-                // some runtimes, so bind the durable-current-policy check at both layers.
+                // Supply one callback. SslStream rejects a different callback in its constructor.
                 options.RemoteCertificateValidationCallback = (_, certificate, chain, errors) =>
                     evidence.IsExactCurrentPolicy() && validator.Validate(certificate, chain, errors);
                 await protectedStream.AuthenticateAsServerAsync(
@@ -466,8 +461,6 @@ internal sealed class OverlayBridgeProtectedCircuitSession : IDisposable, IAsync
                 var options = OverlayBridgeTlsOptions.CreateViewerClientOptions(
                     evidence.LocalCredential.Certificate,
                     validator);
-                // See the equivalent server-side note above: policy freshness is mandatory in
-                // the callback actually selected by SslStream, not merely at evidence creation.
                 options.RemoteCertificateValidationCallback = (_, certificate, chain, errors) =>
                     evidence.IsExactCurrentPolicy() && validator.Validate(certificate, chain, errors);
                 await protectedStream.AuthenticateAsClientAsync(
@@ -478,17 +471,13 @@ internal sealed class OverlayBridgeProtectedCircuitSession : IDisposable, IAsync
 
             if (!evidence.IsExactCurrentPolicy())
             {
-                return CloseRejected(
-                    protectedStream,
-                    outerCircuit,
+                return OverlayBridgeProtectedCircuitOpenResult.Rejected(
                     OverlayBridgeProtectedCircuitOpenError.PolicyIsNotDurablyCurrent);
             }
 
             if (!HasRequiredMutualTlsAndAlpn(protectedStream))
             {
-                return CloseRejected(
-                    protectedStream,
-                    outerCircuit,
+                return OverlayBridgeProtectedCircuitOpenResult.Rejected(
                     OverlayBridgeProtectedCircuitOpenError.TlsOrAlpnRejected);
             }
 
@@ -500,9 +489,7 @@ internal sealed class OverlayBridgeProtectedCircuitSession : IDisposable, IAsync
                 .ConfigureAwait(false);
             if (!hello.IsAccepted)
             {
-                return CloseRejected(
-                    protectedStream,
-                    outerCircuit,
+                return OverlayBridgeProtectedCircuitOpenResult.Rejected(
                     hello.Error == OverlayBridgeChannelHelloHandshakeError.TransportFailure
                         && deadlineCancellation.IsCancellationRequested
                         && !cancellationToken.IsCancellationRequested
@@ -517,52 +504,38 @@ internal sealed class OverlayBridgeProtectedCircuitSession : IDisposable, IAsync
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return CloseRejected(
-                protectedStream,
-                outerCircuit,
+            return OverlayBridgeProtectedCircuitOpenResult.Rejected(
                 OverlayBridgeProtectedCircuitOpenError.HandshakeTimedOut);
         }
         catch (OperationCanceledException)
         {
-            return CloseRejected(
-                protectedStream,
-                outerCircuit,
+            return OverlayBridgeProtectedCircuitOpenResult.Rejected(
                 OverlayBridgeProtectedCircuitOpenError.Cancelled);
         }
         catch (AuthenticationException)
         {
-            return CloseRejected(
-                protectedStream,
-                outerCircuit,
+            return OverlayBridgeProtectedCircuitOpenResult.Rejected(
                 OverlayBridgeProtectedCircuitOpenError.TlsOrAlpnRejected);
         }
         catch (IOException)
         {
-            return CloseRejected(
-                protectedStream,
-                outerCircuit,
+            return OverlayBridgeProtectedCircuitOpenResult.Rejected(
                 OverlayBridgeProtectedCircuitOpenError.TransportRejected);
         }
         catch (WebSocketException)
         {
-            return CloseRejected(
-                protectedStream,
-                outerCircuit,
+            return OverlayBridgeProtectedCircuitOpenResult.Rejected(
                 OverlayBridgeProtectedCircuitOpenError.TransportRejected);
         }
         catch (InvalidOperationException)
         {
-            return CloseRejected(
-                protectedStream,
-                outerCircuit,
+            return OverlayBridgeProtectedCircuitOpenResult.Rejected(
                 OverlayBridgeProtectedCircuitOpenError.TlsOrAlpnRejected);
         }
         finally
         {
-            // Success transfers both resources to the session. Every rejected path above closes
-            // immediately, including an unexpected exception while the handshake is in flight.
-            protectedStream?.Dispose();
-            outerCircuit?.Dispose();
+            // Success transfers ownership. All other paths close both layers exactly once.
+            DisposeTransport(protectedStream, outerCircuit);
         }
     }
 
@@ -646,39 +619,31 @@ internal sealed class OverlayBridgeProtectedCircuitSession : IDisposable, IAsync
         }
         finally
         {
-            try
-            {
-                protectedStream.Dispose();
-            }
-            finally
-            {
-                outerCircuit.Dispose();
-                // Do not dispose the CTS here. A read/write can race this terminal transition
-                // after it has passed its initial admission check but before it links the token;
-                // cancellation is safe for that race whereas disposal would turn it into an
-                // ObjectDisposedException at an arbitrary boundary. The session and its CTS are
-                // collected together after all callers release this terminal object.
-            }
+            DisposeTransport(protectedStream, outerCircuit);
+            // Leave the cancelled CTS alive for reads and writes linking their token concurrently.
         }
 
         return true;
     }
 
-    private static OverlayBridgeProtectedCircuitOpenResult CloseRejected(
+    private static void DisposeTransport(
         SslStream? protectedStream,
-        OverlayBridgeWebSocketCircuitStream? outerCircuit,
-        OverlayBridgeProtectedCircuitOpenError error)
+        OverlayBridgeWebSocketCircuitStream? outerCircuit)
     {
         try
         {
             protectedStream?.Dispose();
+        }
+        catch (Exception exception) when (exception is IOException or ObjectDisposedException)
+        {
+            // SslStream flushes the inner transport on disposal. A terminal peer or cancelled
+            // handshake can already have made the circuit unwritable.
         }
         finally
         {
             outerCircuit?.Dispose();
         }
 
-        return OverlayBridgeProtectedCircuitOpenResult.Rejected(error);
     }
 
     private static void AbortOuterWebSocket(WebSocket socket)

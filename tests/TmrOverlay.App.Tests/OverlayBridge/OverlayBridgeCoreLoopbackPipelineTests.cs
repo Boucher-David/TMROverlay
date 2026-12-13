@@ -59,7 +59,7 @@ public sealed class OverlayBridgeCoreLoopbackPipelineTests
     public async Task FanOut_UsesIndependentProtectedCircuitsAndNeverLetsOneReceiverPrecedenceLeakToAnother()
     {
         var fixture = OverlayBridgePairedStreamFixtures.CreateRemoteCurrentWithOffCarReceiver();
-        var publication = fixture.Steps.Single(step => step.Publication is not null).Publication!;
+        var publication = fixture.Steps.Single(step => step.Kind == OverlayBridgePairedStreamStepKind.JoinSnapshot).Publication!;
         var receivedAtUtc = fixture.Steps[0].ReceiverObservedAtUtc;
 
         using var firstCircuit = await TlsCircuit.CreateAsync();
@@ -110,7 +110,7 @@ public sealed class OverlayBridgeCoreLoopbackPipelineTests
     public async Task MalformedOrOversizedProtectedFrames_NeverReachAdmissionOrFuelComposition()
     {
         var fixture = OverlayBridgePairedStreamFixtures.CreateRemoteCurrentWithOffCarReceiver();
-        var publication = fixture.Steps.Single(step => step.Publication is not null).Publication!;
+        var publication = fixture.Steps.Single(step => step.Kind == OverlayBridgePairedStreamStepKind.JoinSnapshot).Publication!;
         var receivedAtUtc = fixture.Steps[0].ReceiverObservedAtUtc;
 
         using var circuit = await TlsCircuit.CreateAsync();
@@ -278,14 +278,17 @@ public sealed class OverlayBridgeCoreLoopbackPipelineTests
 
                 var circuitId = Guid.Parse("5fef285e-7bf0-4ac4-aefd-2090be479a60");
                 var circuitNonce = SHA256.HashData(Encoding.UTF8.GetBytes("bridge-loopback-circuit-nonce"));
+                var ownerPolicyHash = CreateSignedPolicyHash("loopback-room-a", "loopback-room-instance-a", 3);
                 var publisherHello = CreateExpectedHello(
                     OverlayBridgeChannelEndpointRole.Publisher,
                     circuitId,
-                    circuitNonce);
+                    circuitNonce,
+                    ownerPolicyHash);
                 var receiverHello = CreateExpectedHello(
                     OverlayBridgeChannelEndpointRole.Viewer,
                     circuitId,
-                    circuitNonce);
+                    circuitNonce,
+                    ownerPolicyHash);
                 var helloResults = await Task.WhenAll(
                     OverlayBridgeChannelHelloHandshake.ExchangeAsync(
                         publisher,
@@ -337,7 +340,8 @@ public sealed class OverlayBridgeCoreLoopbackPipelineTests
                 new OidCollection { new Oid(enhancedKeyUsageOid) },
                 critical: false));
             request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
-            return request.CreateSelfSigned(
+            return OverlayBridgeSyntheticTlsCertificate.Create(
+                request,
                 DateTimeOffset.UtcNow.AddMinutes(-1),
                 DateTimeOffset.UtcNow.AddDays(1));
         }
@@ -345,7 +349,8 @@ public sealed class OverlayBridgeCoreLoopbackPipelineTests
         private static OverlayBridgeChannelHelloExpectedBinding CreateExpectedHello(
             OverlayBridgeChannelEndpointRole localRole,
             Guid circuitId,
-            ReadOnlyMemory<byte> circuitNonce)
+            ReadOnlyMemory<byte> circuitNonce,
+            ReadOnlyMemory<byte> ownerPolicyHash)
         {
             return new OverlayBridgeChannelHelloExpectedBinding(
                 protocolVersion: OverlayBridgeProtocolVersion.Current,
@@ -356,10 +361,7 @@ public sealed class OverlayBridgeCoreLoopbackPipelineTests
                     SessionEpoch: 4,
                     TrackKey: "loopback-track-a",
                     TeamCarKey: "loopback-team-car-a"),
-                ownerPolicyHash: CreateSignedPolicyHash(
-                    roomId: "loopback-room-a",
-                    roomInstanceId: "loopback-room-instance-a",
-                    policyEpoch: 3),
+                ownerPolicyHash: ownerPolicyHash,
                 ownerPolicyEpoch: 3,
                 publisherLeaseId: "loopback-lease-a",
                 publisherLeaseEpoch: 8,

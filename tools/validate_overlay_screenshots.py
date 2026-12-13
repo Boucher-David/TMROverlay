@@ -906,6 +906,8 @@ SETTINGS_REGIONS_BY_OVERLAY = {
 
 
 def settings_regions_for_overlay(overlay_id: str) -> tuple[str, ...]:
+    if overlay_id in BROWSER_WORKSPACE_OVERLAY_IDS:
+        return ()
     return SETTINGS_REGIONS_BY_OVERLAY.get(overlay_id, ("general", "content"))
 
 
@@ -938,8 +940,6 @@ def browser_review_settings_pngs_for_overlay_ids(overlay_ids: list[str]) -> list
         *(settings_preview_screenshot_path(mode) for mode in PREVIEW_MODES),
     ]
     for overlay_id in overlay_ids:
-        if overlay_id in BROWSER_WORKSPACE_OVERLAY_IDS:
-            continue
         for region in settings_regions_for_overlay(overlay_id):
             paths.append(settings_tab_screenshot_path(overlay_id, region))
     return list(dict.fromkeys(paths))

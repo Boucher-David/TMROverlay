@@ -31,7 +31,6 @@ internal sealed class DesignV2SettingsCallbacks
 
     public required Action RequestApplicationExit { get; init; }
 
-    public required Action<string?> SelectedOverlayChanged { get; init; }
 
     public Func<SettingsInputTrace?>? InputTrace { get; init; }
 
@@ -308,7 +307,6 @@ internal sealed partial class DesignV2SettingsSurface : Control
         RebuildDynamicControls();
         Invalidate();
         trace?.Record("tab-rebuild-completed", tabId, started: started);
-        _callbacks.SelectedOverlayChanged(SelectedOverlayId);
         trace?.Record("tab-selection-completed", tabId, started: started);
     }
 
@@ -1418,7 +1416,15 @@ internal sealed partial class DesignV2SettingsSurface : Control
                 DrawChromePage(graphics, definition, settings, "Footer", FooterChromeRowsFor(definition.Id));
                 break;
             case SettingsRegion.Preview:
-                DrawGarageCoverPreviewPage(graphics, settings);
+                if (definition.Id == CarRadarOverlayDefinition.Definition.Id)
+                {
+                    CarRadarNativeRenderer.Draw(graphics, DesignV2SettingsLayout.RadarPreviewBounds(),
+                        CarRadarSettingsPreview.Create(settings), 1d, OverlayTheme.DefaultFontFamily);
+                }
+                else
+                {
+                    DrawGarageCoverPreviewPage(graphics, settings);
+                }
                 break;
             case SettingsRegion.Twitch:
                 DrawStreamChatTwitchPage(graphics, settings);
@@ -2153,7 +2159,7 @@ internal sealed partial class DesignV2SettingsSurface : Control
 
     private IReadOnlyList<SettingsRegion> AvailableRegions(string overlayId)
     {
-        if (string.Equals(overlayId, "garage-cover", StringComparison.OrdinalIgnoreCase))
+        if (overlayId is "garage-cover" or "car-radar")
         {
             return [SettingsRegion.General, SettingsRegion.Preview];
         }

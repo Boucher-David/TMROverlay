@@ -156,7 +156,7 @@ Data review note from the May 2026 capture analysis:
 The radar fades in when any current signal exists:
 
 - Overlay error.
-- Settings preview mode.
+- An explicit fixture preview in screenshot capture.
 - Left side occupancy with an attached close spatial candidate.
 - Right side occupancy with an attached close spatial candidate.
 - At least one car in radar range.
@@ -164,7 +164,7 @@ The radar fades in when any current signal exists:
 
 It fades out when no signal exists.
 
-Settings preview mode is enabled while the radar settings tab is selected. Preview mode forces the radar visible even if normal visibility rules would hide it.
+The Preview tab inside Car Radar Settings draws a synthetic example in the Settings window. The desktop Radar follows its normal overlay visibility rules when the user views or edits Settings.
 
 The Windows form clips the overlay window to a circular region, uses a black transparency key instead of the old fuchsia key, and drives form opacity to zero when the radar has fully faded. That is a defensive transparency fallback: if the WinForms transparency key fails in a particular desktop/compositor path, the backing window is no longer purple and the hidden radar still fades out completely.
 

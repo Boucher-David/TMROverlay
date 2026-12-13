@@ -73,7 +73,7 @@ Last updated: 2026-07-18
   - Support is task-oriented for teammate handoff: visible app version/build metadata, diagnostic telemetry capture first, diagnostics bundle actions, compact current state, and storage shortcuts without exposing advanced collection internals as normal teammate controls
   - first-run/no-iRacing waiting states are worded as expected idle states in Support instead of active failures
   - per-overlay tabs expose visibility, scale, opacity, descriptor-driven overlay-specific display options, V2 content-toggle matrices, current shared header controls such as time remaining, empty footer regions where no footer controls are active, and recommended OBS source sizes when those controls make sense for that overlay; content/header/footer session columns show Practice, Qualifying, and Race, with Practice also writing the Test setting keys
-  - opening the radar settings tab previews the radar overlay only when the overlay is enabled, so the tab no longer overrides the `Visible` checkbox
+  - the Car Radar Preview tab draws a synthetic example inside Settings. Desktop Radar visibility uses the normal in-car context
   - visibility, scale, opacity, unit, and display-option changes are coalesced briefly before save/apply so checkbox bursts do not recursively rebuild overlays; content/header/footer session gates are rechecked against live session type
 
 - Design V2 overlay styling:

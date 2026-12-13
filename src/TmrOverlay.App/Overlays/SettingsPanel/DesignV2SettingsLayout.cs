@@ -539,6 +539,13 @@ internal static class DesignV2SettingsLayout
             SettingsGeometry.GaragePreviewImageHeight);
     }
 
+    public static Rectangle RadarPreviewBounds()
+    {
+        var stage = GaragePreviewStageBounds();
+        var size = new Size(OverlayGeometryContractValues.OverlaySizes.CarRadarWidth, OverlayGeometryContractValues.OverlaySizes.CarRadarHeight);
+        return new Rectangle(stage.Left + (stage.Width - size.Width) / 2, stage.Top, size.Width, size.Height);
+    }
+
     public static int OverlayControlsPanelHeight(OverlayDefinition definition, OverlaySettings settings)
     {
         if (string.Equals(definition.Id, "garage-cover", StringComparison.OrdinalIgnoreCase))

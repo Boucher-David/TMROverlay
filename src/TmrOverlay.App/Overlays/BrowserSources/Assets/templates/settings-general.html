@@ -106,7 +106,7 @@
 
       function regionsFor(overlay) {
         if (!overlay) return [];
-        if (overlay.id === 'garage-cover') return ['general', 'preview'];
+        if (['garage-cover', 'car-radar'].includes(overlay.id)) return ['general', 'preview'];
         if (overlay.id === 'stream-chat') return ['general', 'content', 'twitch'];
         return [
           'general',
@@ -417,7 +417,7 @@
           case 'footer':
             return renderChrome(overlay, 'Footer', overlay.footerRows || []);
           case 'preview':
-            return renderGarageCoverPreview(overlay);
+            return overlay.id === "car-radar" ? renderRadarPreview() : renderGarageCoverPreview(overlay);
           case 'twitch':
             return renderStreamChatTwitch(overlay);
           case 'streamlabs':
@@ -467,6 +467,21 @@
           panels.push(browserSourcePanel(overlay));
         }
         return node('div', overlay.id === 'garage-cover' ? 'overlay-general-grid garage' : 'overlay-general-grid', {}, panels);
+      }
+
+      function renderRadarPreview() {
+        const width = overlaySizeNumber('carRadarWidth', 300);
+        const height = overlaySizeNumber('carRadarHeight', 300);
+        return node('div', 'content-stack garage-preview-content', {}, [
+          node('div', 'garage-preview-stage', { 'data-evidence-key': 'car-radar.preview.stage' }, [
+            node('iframe', 'radar-settings-preview', {
+              title: 'Car Radar preview',
+              src: '/review/overlays/car-radar?preview=race&fixture=car-radar-both-sides',
+              width: String(width), height: String(height), tabindex: '-1',
+              'data-evidence-key': 'car-radar.preview.image'
+            }, [])
+          ])
+        ]);
       }
 
       function renderGarageCoverPreview(overlay) {

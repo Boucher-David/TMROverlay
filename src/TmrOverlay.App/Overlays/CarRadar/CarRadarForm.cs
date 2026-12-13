@@ -56,7 +56,7 @@ internal sealed class CarRadarForm : PersistentOverlayForm
     private double _radarAlpha;
     private double _leftSideAlpha;
     private double _rightSideAlpha;
-    private bool _settingsPreviewVisible;
+    private bool _radarFixturePreviewVisible;
     private string? _overlayError;
     private string? _lastLoggedError;
     private DateTimeOffset? _lastLoggedErrorAtUtc;
@@ -121,19 +121,10 @@ internal sealed class CarRadarForm : PersistentOverlayForm
         RefreshOverlay();
     }
 
-    internal void SetSettingsPreviewVisible(bool visible)
+    internal void SetRadarFixturePreviewVisible()
     {
-        if (_settingsPreviewVisible == visible)
-        {
-            return;
-        }
-
-        _settingsPreviewVisible = visible;
-        if (visible)
-        {
-            _radarAlpha = 1d;
-        }
-
+        _radarFixturePreviewVisible = true;
+        _radarAlpha = 1d;
         ApplyWindowVisibilityOpacity();
         Invalidate();
     }
@@ -244,7 +235,7 @@ internal sealed class CarRadarForm : PersistentOverlayForm
                 _viewModel = CarRadarOverlayViewModel.From(
                     snapshot,
                     now,
-                    previewVisible: _settingsPreviewVisible,
+                    previewVisible: _radarFixturePreviewVisible,
                     showMulticlassWarning: ShowMulticlassWarning,
                     multiclassWarningRangeSeconds: MulticlassWarningRangeSeconds,
                     radarVisibilitySeconds: RadarVisibilitySeconds);
@@ -311,7 +302,7 @@ internal sealed class CarRadarForm : PersistentOverlayForm
     private bool ShouldPaintRadar()
     {
         return _overlayError is not null
-            || _settingsPreviewVisible
+            || _radarFixturePreviewVisible
             || _radarAlpha > MinimumVisibleAlpha
             || _leftSideAlpha > MinimumVisibleAlpha
             || _rightSideAlpha > MinimumVisibleAlpha
@@ -320,7 +311,7 @@ internal sealed class CarRadarForm : PersistentOverlayForm
 
     private bool ApplyWindowVisibilityOpacity()
     {
-        var visibleAlpha = _overlayError is not null || _settingsPreviewVisible
+        var visibleAlpha = _overlayError is not null || _radarFixturePreviewVisible
             ? 1d
             : Math.Max(
                 _radarAlpha,
@@ -342,7 +333,7 @@ internal sealed class CarRadarForm : PersistentOverlayForm
     private bool HasCurrentRadarSignal()
     {
         return _overlayError is not null
-            || _settingsPreviewVisible
+            || _radarFixturePreviewVisible
             || _viewModel.HasCurrentSignal;
     }
 

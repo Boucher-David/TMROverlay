@@ -21,12 +21,15 @@ namespace TmrOverlay.App.Tests.Overlays;
 public sealed class OverlayInputTransparencyTests
 {
     [Fact]
-    public void RadarSettingsPreview_RequiresActiveSettingsWindow()
+    public void RadarSettingsPreview_RendersSyntheticCarsWithoutEnablingTheOverlay()
     {
-        Assert.True(OverlayManager.ShouldShowRadarSettingsPreview("car-radar", settingsWindowActiveAndVisible: true, radarOverlayEnabled: true));
-        Assert.False(OverlayManager.ShouldShowRadarSettingsPreview("car-radar", settingsWindowActiveAndVisible: false, radarOverlayEnabled: true));
-        Assert.False(OverlayManager.ShouldShowRadarSettingsPreview("standings", settingsWindowActiveAndVisible: true, radarOverlayEnabled: true));
-        Assert.False(OverlayManager.ShouldShowRadarSettingsPreview("car-radar", settingsWindowActiveAndVisible: true, radarOverlayEnabled: false));
+        var settings = new OverlaySettings { Id = "car-radar", Enabled = false };
+        var preview = CarRadarSettingsPreview.Create(settings);
+
+        Assert.True(preview.ShouldRender);
+        Assert.False(settings.Enabled);
+        Assert.Contains(preview.Cars, car => car.Kind == "side-left");
+        Assert.Contains(preview.Cars, car => car.Kind == "side-right");
     }
 
     [Fact]

@@ -287,6 +287,7 @@ WINDOWS_SETTING_REGION_PNGS = [
     "states/settings-stream-chat-content.png",
     "states/settings-stream-chat-twitch.png",
     "states/settings-garage-cover-preview.png",
+    "states/settings-car-radar-preview.png",
     "states/settings-fuel-calculator-content.png",
     "states/settings-fuel-calculator-header.png",
     "states/settings-fuel-calculator-footer.png",
@@ -907,7 +908,7 @@ SETTINGS_UPDATE_STATUS_TEXT_BY_STATUS = {
 SETTINGS_REGIONS_BY_OVERLAY = {
     "garage-cover": ("general", "preview"),
     "stream-chat": ("general", "content", "twitch"),
-    "car-radar": ("general",),
+    "car-radar": ("general", "preview"),
     "standings": ("general", "content", "header", "footer"),
     "relative": ("general", "content", "header", "footer"),
     "fuel-calculator": ("general", "content", "header", "footer"),
@@ -4476,7 +4477,8 @@ def settings_geometry_required_roles(path: str, is_component_crop: bool) -> set[
         required_roles.update({"settings-field-row", "settings-field-label", "settings-field-value", "settings-button", "settings-toggle"})
     if surface_path == settings_tab_screenshot_path("stream-chat", "content"):
         required_roles.update({"settings-field-row", "settings-field-label", "settings-textbox", "settings-segmented", "settings-segment-choice", "settings-button"})
-    if surface_path == settings_tab_screenshot_path("garage-cover", "preview"):
+    preview_pages = {settings_tab_screenshot_path(overlay, "preview") for overlay in ("garage-cover", "car-radar")}
+    if surface_path in preview_pages:
         required_roles.update({"settings-preview-stage", "settings-preview-image"})
     if surface_path == settings_tab_screenshot_path("car-radar"):
         required_roles.update({"settings-field-row", "settings-field-label", "settings-toggle", "settings-stepper", "settings-button"})
@@ -4485,7 +4487,7 @@ def settings_geometry_required_roles(path: str, is_component_crop: bool) -> set[
         surface_path.startswith("settings/")
         and not surface_path.startswith("settings/app/")
         and surface_path not in {settings_tab_screenshot_path("support"), settings_tab_screenshot_path("support", "diagnostics"), settings_tab_screenshot_path("overlay-bridge")}
-        and surface_path != settings_tab_screenshot_path("garage-cover", "preview")
+        and surface_path not in preview_pages
         and not is_region_matrix_page
     ):
         required_roles.update({"settings-field-row", "settings-field-label"})

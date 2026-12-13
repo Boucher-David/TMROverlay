@@ -75,7 +75,6 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
     private readonly Action _saveSettings;
     private readonly Action _applyOverlaySettings;
     private readonly Action _requestApplicationExit;
-    private readonly Action<string?> _selectedOverlayChanged;
     private readonly Panel _titleBar;
     private readonly PictureBox _brandLogo;
     private readonly Label _titleLabel;
@@ -140,8 +139,7 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
         OverlaySettings settings,
         Action saveSettings,
         Action applyOverlaySettings,
-        Action requestApplicationExit,
-        Action<string?> selectedOverlayChanged)
+        Action requestApplicationExit)
         : base(
             settings,
             saveSettings,
@@ -170,7 +168,6 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
         _saveSettings = saveSettings;
         _applyOverlaySettings = applyOverlaySettings;
         _requestApplicationExit = requestApplicationExit;
-        _selectedOverlayChanged = selectedOverlayChanged;
 
         BackColor = OverlayTheme.Colors.SettingsBackground;
         Icon = TmrBrandAssets.LoadIcon();
@@ -178,7 +175,7 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
         ShowIcon = true;
         ShowInTaskbar = true;
         Text = "Tech Mates Racing Overlay";
-        TopMost = false;
+        SetOverlayTopMost(false);
         MinimumSize = SizeFromClientSize(new Size(
             SettingsOverlayDefinition.Definition.DefaultWidth,
             SettingsOverlayDefinition.Definition.DefaultHeight));
@@ -304,7 +301,6 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
                     SaveAndApply();
                 },
                 RequestApplicationExit = RequestApplicationExit,
-                SelectedOverlayChanged = _selectedOverlayChanged,
                 InputTrace = () => lanTelemetryShare?.ActiveSettingsInputTrace,
                 SetRawCaptureEnabled = SetRawCaptureEnabledFromV2,
                 LanTelemetryUrl = () => lanTelemetryShare?.Url,
@@ -350,7 +346,6 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
         _releaseUpdates.StateChanged += ReleaseUpdatesStateChanged;
         _sessionPreviewState.Changed += SessionPreviewStateChanged;
 
-        ReportSelectedOverlayTab();
         RefreshSelectedSettingsTab(force: true);
         ApplyFontFamily(OverlayTheme.DefaultFontFamily);
         _refreshTimer = new System.Windows.Forms.Timer
@@ -657,14 +652,8 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
         }
     }
 
-    private void ReportSelectedOverlayTab()
-    {
-        _selectedOverlayChanged(_v2Surface?.SelectedOverlayId ?? _tabs.SelectedTab?.Tag as string);
-    }
-
     private void SelectedSettingsTabChanged()
     {
-        ReportSelectedOverlayTab();
         RefreshSelectedSettingsTab(force: true);
     }
 

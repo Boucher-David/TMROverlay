@@ -527,16 +527,16 @@
         "states/settings-car-radar.png"
       ],
       "testFiles": [
-        "tests/TmrOverlay.App.Tests/Overlays/OverlayInputTransparencyTests.cs:RadarSettingsPreview_RequiresActiveSettingsWindow",
+        "tests/TmrOverlay.App.Tests/Overlays/OverlayInputTransparencyTests.cs:RadarSettingsPreview_RendersSyntheticCarsWithoutEnablingTheOverlay",
         "tests/TmrOverlay.App.Tests/Diagnostics/LanTelemetryShareTests.cs"
       ],
       "validatorRules": [
         "tools/analysis/overlay_forensics.py:settings preview ends when Settings is no longer the active preview context"
       ],
       "assertions": [
-        "radar settings preview requires the Car Radar tab, an active visible Settings window, and an enabled Radar overlay",
-        "selected tab alone cannot keep the live radar preview visible after focus returns to iRacing",
-        "authenticated bridge trace records Settings message-loop heartbeat, Radar preview stages, and input destinations separately from overlay model snapshots"
+        "the Car Radar Preview tab renders a synthetic sample inside Settings",
+        "selecting Car Radar or Preview leaves the desktop Radar eligible only under its normal visibility rules",
+        "authenticated bridge trace records Settings message-loop heartbeat and input destinations separately from overlay model snapshots"
       ],
       "gaps": [
         "scenario is still thin: no deterministic screenshot or diagnostics replay proves preview teardown across an actual focus-loss transition"
@@ -1198,11 +1198,10 @@
           "tier": "tier1-ci-contract-fixtures",
           "status": "partial",
           "surfaces": ["settingsUi", "browserReview", "windowsNative"],
-          "artifacts": ["settings/car-radar/general.png", "states/settings-car-radar.png"],
-          "testFiles": ["tests/TmrOverlay.App.Tests/Overlays/OverlayInputTransparencyTests.cs:RadarSettingsPreview_RequiresActiveSettingsWindow"],
-          "validatorRules": ["tools/analysis/overlay_forensics.py:settings preview ends when Settings is no longer the active preview context"],
-          "assertions": ["settings-preview visibility requires active Settings context", "selected tab alone cannot force live preview after focus returns to iRacing"],
-          "gaps": ["scenario is still thin: no deterministic screenshot or diagnostics replay proves preview teardown across an actual focus-loss transition"]
+          "artifacts": ["settings/car-radar/general.png", "settings/car-radar/preview.png", "states/settings-car-radar.png", "states/settings-car-radar-preview.png"],
+          "testFiles": ["tests/TmrOverlay.App.Tests/Overlays/OverlayInputTransparencyTests.cs:RadarSettingsPreview_RendersSyntheticCarsWithoutEnablingTheOverlay", "tests/browser-overlays/browserOverlayPlaywright.pw.spec.js"],
+          "assertions": ["only the explicit Preview region shows a synthetic Radar in Settings", "desktop Radar keeps its normal availability rules", "the resulting settings controls stay clickable"],
+          "gaps": ["repeat the original Car Radar click and subsequent tab click on the Windows test machine"]
         },
         {
           "id": "radar-obs-readiness",

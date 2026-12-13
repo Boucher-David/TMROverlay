@@ -899,6 +899,15 @@ test.describe('browser overlay Playwright integration', () => {
     await expect(page.getByText('Sector boundaries')).toBeVisible();
     await expect(page.getByText('Local map building')).toHaveCount(0);
 
+    await page.getByRole('link', { name: 'Car Radar' }).click();
+    await expect(page.locator('.region-segment')).toHaveText(['General', 'Preview']);
+    await expect(page.locator('.radar-settings-preview')).toHaveCount(0);
+    await page.getByRole('tab', { name: 'Preview' }).click();
+    await expect(page.locator('.radar-settings-preview')).toHaveAttribute('title', 'Car Radar preview');
+    await expect(page.locator('.radar-settings-preview')).toHaveCSS('pointer-events', 'none');
+    await page.getByRole('tab', { name: 'General' }).click();
+    await expect(page.locator('.radar-settings-preview')).toHaveCount(0);
+
     await page.getByRole('link', { name: 'Garage Cover' }).click();
     await expect(page.locator('.region-segment')).toHaveText(['General', 'Preview']);
     await expect(page.getByText('Show Test Cover')).toHaveCount(0);
@@ -1643,7 +1652,7 @@ test.describe('browser overlay Playwright integration', () => {
     await page.goto('http://localhost:8765/review/app?tab=car-radar');
 
     await expect(page.getByText('Radar proximity')).toHaveCount(0);
-    await expect(page.locator('.region-segment')).toHaveText(['General']);
+    await expect(page.locator('.region-segment')).toHaveText(['General', 'Preview']);
     await expect(page.getByText('Warning window')).toHaveCount(0);
     await expect(page.getByText('Multiclass window')).toBeVisible();
     await expect(page.getByText('Radar range')).toBeVisible();

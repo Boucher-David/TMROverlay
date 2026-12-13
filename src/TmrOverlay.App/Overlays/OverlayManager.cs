@@ -84,8 +84,6 @@ internal sealed class OverlayManager : IDisposable
     private string? _appliedFontFamily;
     private string? _appliedUnitSystem;
     private Form? _settingsZOrderForm;
-    private string? _selectedSettingsOverlayTabId;
-    private bool _radarSettingsPreviewVisible;
     private bool _settingsOverlayActive;
     private bool _startupShown;
     private bool _applyingOverlaySettings;
@@ -236,15 +234,14 @@ internal sealed class OverlayManager : IDisposable
                 settings,
                 SaveSettings,
                 ApplyOverlaySettings,
-                RequestApplicationExit,
-                SelectSettingsOverlayTab));
+                RequestApplicationExit));
         WireSettingsEmergencyZOrder(form);
         form.Location = new Point(settings.X, settings.Y);
         form.ClientSize = new Size(
             SettingsOverlayDefinition.Definition.DefaultWidth,
             SettingsOverlayDefinition.Definition.DefaultHeight);
         form.Opacity = 1d;
-        form.TopMost = false;
+        SetOverlayWindowTopMost(form, false);
         if (!form.Visible)
         {
             form.Show();
@@ -296,10 +293,7 @@ internal sealed class OverlayManager : IDisposable
                 continue;
             }
 
-            if (form.TopMost)
-            {
-                form.TopMost = false;
-            }
+            SetOverlayWindowTopMost(form, false);
 
             if (form.Visible)
             {
@@ -746,7 +740,6 @@ internal sealed class OverlayManager : IDisposable
         var succeeded = false;
         Form? activeSettingsForm = null;
         ReconcileSettingsOverlayActiveWithVisibility();
-        RefreshRadarSettingsPreviewVisibility(applySettings: false);
         var restoreSettingsActiveAfterApply = _settingsOverlayActive
             && _forms.TryGetValue(SettingsOverlayDefinition.Definition.Id, out activeSettingsForm)
             && activeSettingsForm.Visible
@@ -769,13 +762,8 @@ internal sealed class OverlayManager : IDisposable
                     registration.DefaultY,
                     defaultEnabled: false,
                     defaultOpacity: DefaultOverlayOpacity(registration.Definition));
-                var settingsPreview = settings.Enabled
-                    && _radarSettingsPreviewVisible
-                    && string.Equals(registration.Definition.Id, CarRadarOverlayDefinition.Definition.Id, StringComparison.Ordinal);
                 var sessionAllowed = OverlaySessionPolicyEvaluator.IsAllowed(registration.Definition.Id, currentSession, liveSnapshot);
-                var overlayLiveTelemetryAvailable = liveTelemetryAvailable || settingsPreview;
                 var contextAvailability = EvaluateOverlayContext(registration.Definition, liveSnapshot);
-                var contextAllowed = settingsPreview || contextAvailability.IsAvailable;
                 var contentAllowed = HasEnabledOverlayContent(
                     registration.Definition,
                     settings,
@@ -784,9 +772,9 @@ internal sealed class OverlayManager : IDisposable
                 var shouldShow = ShouldShowManagedOverlay(
                     settings.Enabled,
                     sessionAllowed,
-                    contextAllowed,
+                    contextAvailability.IsAvailable,
                     contentAllowed,
-                    settingsPreview);
+                    isSettingsPreview: false);
 
                 if (string.Equals(registration.Definition.Id, FlagsOverlayDefinition.Definition.Id, StringComparison.Ordinal))
                 {
@@ -795,8 +783,8 @@ internal sealed class OverlayManager : IDisposable
                         settings,
                         managedEnabled: shouldShow,
                         sessionAllowed,
-                        settingsPreview,
-                        liveTelemetryAvailable: overlayLiveTelemetryAvailable,
+                        settingsPreview: false,
+                        liveTelemetryAvailable: liveTelemetryAvailable,
                         currentSession,
                         liveSnapshot);
                     continue;
@@ -806,12 +794,8 @@ internal sealed class OverlayManager : IDisposable
                 {
                     if (_forms.TryGetValue(registration.Definition.Id, out var hiddenForm))
                     {
-                        ApplyRadarSettingsPreview(hiddenForm, previewVisible: false);
-                        ApplySettingsWindowInputProtection(hiddenForm);
-                        if (hiddenForm.TopMost)
-                        {
-                            hiddenForm.TopMost = false;
-                        }
+                            ApplySettingsWindowInputProtection(hiddenForm);
+                        SetOverlayWindowTopMost(hiddenForm, false);
 
                         hiddenForm.Hide();
                     }
@@ -820,9 +804,9 @@ internal sealed class OverlayManager : IDisposable
                         registration.Definition,
                         settings,
                         sessionAllowed,
-                        settingsPreview,
+                        settingsPreview: false,
                         desiredVisible: false,
-                        liveTelemetryAvailable: overlayLiveTelemetryAvailable,
+                        liveTelemetryAvailable: liveTelemetryAvailable,
                         contextAvailability);
                     continue;
                 }
@@ -840,11 +824,10 @@ internal sealed class OverlayManager : IDisposable
                     ModelDrivenBaseSize(registration.Definition, settings, liveSnapshot, currentSession));
                 ApplyOpacityIfChanged(registration.Definition, settings, form);
                 ApplySettingsWindowInputProtection(form);
-                ApplyRadarSettingsPreview(form, settingsPreview);
                 var fadeAllowsVisible = ApplyLiveTelemetryFade(
                     registration.Definition,
                     form,
-                    overlayLiveTelemetryAvailable,
+                    liveTelemetryAvailable,
                     immediate: !wasVisible);
                 var settingsWindowActive = IsSettingsWindowActiveAndVisible();
                 if (fadeAllowsVisible)
@@ -859,10 +842,7 @@ internal sealed class OverlayManager : IDisposable
                 }
                 else
                 {
-                    if (form.TopMost)
-                    {
-                        form.TopMost = false;
-                    }
+                    SetOverlayWindowTopMost(form, false);
 
                     if (form.Visible)
                     {
@@ -875,9 +855,9 @@ internal sealed class OverlayManager : IDisposable
                     registration.Definition,
                     settings,
                     sessionAllowed,
-                    settingsPreview,
+                    settingsPreview: false,
                     desiredVisible: true,
-                    liveTelemetryAvailable: overlayLiveTelemetryAvailable,
+                    liveTelemetryAvailable: liveTelemetryAvailable,
                     contextAvailability);
             }
 
@@ -932,50 +912,6 @@ internal sealed class OverlayManager : IDisposable
         ApplicationExitRequested?.Invoke(this, EventArgs.Empty);
     }
 
-    private void SelectSettingsOverlayTab(string? overlayId)
-    {
-        _selectedSettingsOverlayTabId = overlayId;
-        RefreshRadarSettingsPreviewVisibility(applySettings: true);
-    }
-
-    private void RefreshRadarSettingsPreviewVisibility(bool applySettings)
-    {
-        var radarSettings = _settings?.GetOrAddOverlay(
-            CarRadarOverlayDefinition.Definition.Id,
-            CarRadarOverlayDefinition.Definition.DefaultWidth,
-            CarRadarOverlayDefinition.Definition.DefaultHeight,
-            defaultEnabled: false);
-        var radarPreviewVisible = ShouldShowRadarSettingsPreview(
-            _selectedSettingsOverlayTabId,
-            IsSettingsWindowActiveAndVisible(),
-            radarSettings?.Enabled == true);
-        if (_radarSettingsPreviewVisible == radarPreviewVisible)
-        {
-            return;
-        }
-
-        _radarSettingsPreviewVisible = radarPreviewVisible;
-        if (applySettings)
-        {
-            var trace = _lanTelemetryShare.ActiveSettingsInputTrace;
-            var target = radarPreviewVisible ? "enabled" : "disabled";
-            var started = System.Diagnostics.Stopwatch.GetTimestamp();
-            trace?.Record("radar-preview-apply-started", _selectedSettingsOverlayTabId, target);
-            ApplyOverlaySettings();
-            trace?.Record("radar-preview-apply-completed", _selectedSettingsOverlayTabId, target, started);
-        }
-    }
-
-    internal static bool ShouldShowRadarSettingsPreview(
-        string? selectedSettingsOverlayTabId,
-        bool settingsWindowActiveAndVisible,
-        bool radarOverlayEnabled)
-    {
-        return settingsWindowActiveAndVisible
-            && radarOverlayEnabled
-            && string.Equals(selectedSettingsOverlayTabId, CarRadarOverlayDefinition.Definition.Id, StringComparison.Ordinal);
-    }
-
     // Kept as the explicit native-manager seam so the shared visibility
     // invariant is regression-tested with the same decision that reaches the
     // special Flags registration and every ordinary managed form.
@@ -992,18 +928,6 @@ internal sealed class OverlayManager : IDisposable
             hasRequiredContext,
             hasEnabledContent,
             isSettingsPreview);
-    }
-
-    private static void ApplyRadarSettingsPreview(Form form, bool previewVisible)
-    {
-        if (form is CarRadarForm radar)
-        {
-            radar.SetSettingsPreviewVisible(previewVisible);
-        }
-        else if (form is DesignV2LiveOverlayForm designV2)
-        {
-            designV2.SetSettingsPreviewVisible(previewVisible);
-        }
     }
 
     private void ApplyScaleIfChanged(
@@ -1454,7 +1378,7 @@ internal sealed class OverlayManager : IDisposable
             settingsPreview,
             desiredVisible,
             actualVisible,
-            hasForm && form!.TopMost,
+            hasForm && IsOverlayWindowTopMost(form!),
             liveTelemetryAvailable,
             definition.ContextRequirement.ToString(),
             contextAvailability?.IsAvailable ?? true,
@@ -1473,7 +1397,7 @@ internal sealed class OverlayManager : IDisposable
             definition.Id,
             DateTimeOffset.UtcNow,
             actualVisible,
-            hasForm && form!.TopMost,
+            hasForm && IsOverlayWindowTopMost(form!),
             settings.AlwaysOnTop,
             isInputTransparent,
             noActivate,
@@ -1712,10 +1636,7 @@ internal sealed class OverlayManager : IDisposable
                 }
 
                 ApplySettingsWindowInputProtection(hiddenForm);
-                if (hiddenForm.TopMost)
-                {
-                    hiddenForm.TopMost = false;
-                }
+                SetOverlayWindowTopMost(hiddenForm, false);
 
                 hiddenForm.Hide();
             }
@@ -1773,10 +1694,7 @@ internal sealed class OverlayManager : IDisposable
             }
             else
             {
-                if (form.TopMost)
-                {
-                    form.TopMost = false;
-                }
+                SetOverlayWindowTopMost(form, false);
 
                 if (form.Visible)
                 {
@@ -1874,13 +1792,11 @@ internal sealed class OverlayManager : IDisposable
         form.Activated += (_, _) =>
         {
             _settingsOverlayActive = true;
-            RefreshRadarSettingsPreviewVisibility(applySettings: true);
             ApplyEmergencyOverlayZOrder();
         };
         form.Deactivate += (_, _) =>
         {
             _settingsOverlayActive = false;
-            RefreshRadarSettingsPreviewVisibility(applySettings: true);
             ApplyEmergencyOverlayZOrder();
         };
         form.VisibleChanged += (_, _) =>
@@ -1890,13 +1806,11 @@ internal sealed class OverlayManager : IDisposable
                 _settingsOverlayActive = false;
             }
 
-            RefreshRadarSettingsPreviewVisibility(applySettings: true);
             ApplyEmergencyOverlayZOrder();
         };
         form.FormClosed += (_, _) =>
         {
             _settingsOverlayActive = false;
-            RefreshRadarSettingsPreviewVisibility(applySettings: true);
             ApplyEmergencyOverlayZOrder();
         };
     }
@@ -1937,19 +1851,24 @@ internal sealed class OverlayManager : IDisposable
             settings,
             settingsWindowActive,
             intersectsSettingsWindow);
-        if (form.TopMost != shouldBeTopMost)
+        SetOverlayWindowTopMost(form, shouldBeTopMost);
+    }
+
+    private static bool IsOverlayWindowTopMost(Form form) =>
+        form is PersistentOverlayForm overlay && overlay.IsOverlayTopMost;
+
+    private static void SetOverlayWindowTopMost(Form form, bool topMost)
+    {
+        if (form is PersistentOverlayForm overlay)
         {
-            form.TopMost = shouldBeTopMost;
+            overlay.SetOverlayTopMost(topMost);
         }
     }
 
     private void ApplySettingsWindowTopMost(Form settingsForm)
     {
         var shouldBeTopMost = OverlayZOrderPolicy.ShouldSettingsWindowBeTopMost(settingsForm.Visible);
-        if (settingsForm.TopMost != shouldBeTopMost)
-        {
-            settingsForm.TopMost = shouldBeTopMost;
-        }
+        SetOverlayWindowTopMost(settingsForm, shouldBeTopMost);
 
         // Opening Settings activates and raises it once. Keep periodic z-order
         // reconciliation from pinning the main app above iRacing or Alt+Tab.

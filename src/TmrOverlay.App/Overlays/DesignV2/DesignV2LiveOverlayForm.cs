@@ -204,9 +204,9 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
     private DesignV2GapReferenceContext? _lastGapReferenceContext;
     private int? _lastGapDriversSoFar;
     private int? _lastGapClassLeaderCarIdx;
-    private bool _settingsPreviewVisible;
     private bool _flagsManagedEnabled = true;
     private bool _flagsSettingsOverlayActive;
+    private bool _radarFixturePreviewVisible;
 
     public DesignV2LiveOverlayForm(
         DesignV2LiveOverlayKind kind,
@@ -284,20 +284,11 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
 
     }
 
-    public void SetSettingsPreviewVisible(bool previewVisible)
+    internal void SetRadarFixturePreviewVisible()
     {
-        if (_settingsPreviewVisible == previewVisible)
-        {
-            return;
-        }
-
-        _settingsPreviewVisible = previewVisible;
-        if (_kind == DesignV2LiveOverlayKind.CarRadar && previewVisible)
-        {
-            _radarSurfaceAlpha = 1d;
-            _lastRadarFadeAtUtc = null;
-        }
-
+        _radarFixturePreviewVisible = true;
+        _radarSurfaceAlpha = 1d;
+        _lastRadarFadeAtUtc = null;
         Invalidate();
     }
 
@@ -1134,7 +1125,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         var viewModel = CarRadarOverlayViewModel.From(
             snapshot,
             now,
-            previewVisible: _settingsPreviewVisible,
+            previewVisible: _radarFixturePreviewVisible,
             showMulticlassWarning: showMulticlassWarning,
             calibrationProfile: calibration,
             multiclassWarningRangeSeconds: MulticlassWarningRangeSeconds(_settings),
@@ -4700,10 +4691,10 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
                 Items = model.Cars.Select(car => new DesignV2LayoutVectorItem(
                     car.Kind,
                     car.CarIdx,
-                    LayoutRect(ScaleRect(radarRect, car.X, car.Y, car.Width, car.Height, scaleX, scaleY)))
+                    LayoutRect(CarRadarNativeRenderer.ScaleRect(radarRect, car.X, car.Y, car.Width, car.Height, scaleX, scaleY)))
                 {
-                    Fill = ColorHex(RenderColor(car.Fill, surfaceAlpha)),
-                    Stroke = ColorHex(RenderColor(car.Stroke, surfaceAlpha)),
+                    Fill = ColorHex(CarRadarNativeRenderer.RenderColor(car.Fill, surfaceAlpha)),
+                    Stroke = ColorHex(CarRadarNativeRenderer.RenderColor(car.Stroke, surfaceAlpha)),
                     StrokeWidth = Math.Max(1f, (float)car.StrokeWidth * Math.Min(scaleX, scaleY))
                 }).ToArray(),
                 Primitives = primitives,
@@ -4730,7 +4721,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             .Select(marker => TrackMapMarkerLabelLayout(target, marker, scaleX, scaleY))
             .Concat((model.Labels ?? []).Select(label => new DesignV2LayoutVectorLabel(
                 label.Text,
-                LayoutRect(ScaleRect(target, label.Bounds.X, label.Bounds.Y, label.Bounds.Width, label.Bounds.Height, scaleX, scaleY)),
+                LayoutRect(CarRadarNativeRenderer.ScaleRect(target, label.Bounds.X, label.Bounds.Y, label.Bounds.Width, label.Bounds.Height, scaleX, scaleY)),
                 label.FontSize * Math.Min(scaleX, scaleY),
                 label.Bold,
                 label.Alignment,
@@ -4829,13 +4820,13 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         {
             primitives.Add(new DesignV2LayoutVectorPrimitive(
                 "arc",
-                LayoutRect(ScaleRect(target, arc.X, arc.Y, arc.Width, arc.Height, scaleX, scaleY)),
+                LayoutRect(CarRadarNativeRenderer.ScaleRect(target, arc.X, arc.Y, arc.Width, arc.Height, scaleX, scaleY)),
                 [],
                 false,
                 arc.StartDegrees,
                 arc.SweepDegrees,
                 null,
-                ColorHex(RenderColor(arc.Stroke, surfaceAlpha)),
+                ColorHex(CarRadarNativeRenderer.RenderColor(arc.Stroke, surfaceAlpha)),
                 Math.Max(1f, (float)arc.StrokeWidth * Math.Min(scaleX, scaleY))));
         }
 
@@ -4852,13 +4843,13 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
     {
         return new DesignV2LayoutVectorPrimitive(
             kind,
-            LayoutRect(ScaleRect(target, circle.X, circle.Y, circle.Width, circle.Height, scaleX, scaleY)),
+            LayoutRect(CarRadarNativeRenderer.ScaleRect(target, circle.X, circle.Y, circle.Width, circle.Height, scaleX, scaleY)),
             [],
             false,
             null,
             null,
-            circle.Fill is { } fill ? ColorHex(RenderColor(fill, surfaceAlpha)) : null,
-            circle.Stroke is { } stroke ? ColorHex(RenderColor(stroke, surfaceAlpha)) : null,
+            circle.Fill is { } fill ? ColorHex(CarRadarNativeRenderer.RenderColor(fill, surfaceAlpha)) : null,
+            circle.Stroke is { } stroke ? ColorHex(CarRadarNativeRenderer.RenderColor(stroke, surfaceAlpha)) : null,
             circle.Stroke is not null && circle.StrokeWidth > 0d
                 ? Math.Max(1f, (float)circle.StrokeWidth * Math.Min(scaleX, scaleY))
                 : 0f);
@@ -4874,11 +4865,11 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         var scale = Math.Min(scaleX, scaleY);
         return new DesignV2LayoutVectorLabel(
             label.Text,
-            LayoutRect(ScaleRect(target, label.X, label.Y, label.Width, label.Height, scaleX, scaleY)),
+            LayoutRect(CarRadarNativeRenderer.ScaleRect(target, label.X, label.Y, label.Width, label.Height, scaleX, scaleY)),
             label.FontSize * scale,
             label.Bold,
             label.Alignment,
-            ColorHex(RenderColor(label.Color, surfaceAlpha)));
+            ColorHex(CarRadarNativeRenderer.RenderColor(label.Color, surfaceAlpha)));
     }
 
     private static DesignV2LayoutVectorItem TrackMapMarkerItem(
@@ -4947,7 +4938,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         return new DesignV2LayoutVectorPrimitive(
             primitive.Kind,
             primitive.Rect is { } rect
-                ? LayoutRect(ScaleRect(target, rect.X, rect.Y, rect.Width, rect.Height, scaleX, scaleY))
+                ? LayoutRect(CarRadarNativeRenderer.ScaleRect(target, rect.X, rect.Y, rect.Width, rect.Height, scaleX, scaleY))
                 : BoundsForPoints(points),
             points,
             primitive.Closed,
@@ -5004,7 +4995,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         switch (model.Body)
         {
             case DesignV2RadarBody radar:
-                DrawRadarOverlay(graphics, rect, radar);
+                CarRadarNativeRenderer.Draw(graphics, rect, radar.RenderModel, radar.SurfaceAlpha, _fontFamily);
                 return true;
             case DesignV2InputsBody inputs:
                 InputStateRenderer.Draw(graphics, rect, inputs);
@@ -5095,7 +5086,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
                 InputStateRenderer.Draw(graphics, rect, inputs);
                 break;
             case DesignV2RadarBody radar:
-                DrawRadar(graphics, rect, radar);
+                CarRadarNativeRenderer.Draw(graphics, rect, radar.RenderModel, radar.SurfaceAlpha, _fontFamily);
                 break;
         }
     }
@@ -7026,167 +7017,6 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         bool showSpeed)
     {
         return InputStateNativeRenderer.BuildInputRailLayout(rect, showThrottle, showBrake, showClutch, showSteering, showGear, showSpeed);
-    }
-
-    private void DrawRadar(Graphics graphics, RectangleF rect, DesignV2RadarBody radar)
-    {
-        DrawRadarOverlay(graphics, rect, radar);
-    }
-
-    private void DrawRadarOverlay(Graphics graphics, RectangleF rect, DesignV2RadarBody radar)
-    {
-        var model = radar.RenderModel;
-        var surfaceAlpha = Math.Clamp(radar.SurfaceAlpha, 0d, 1d);
-        if (!model.ShouldRender || surfaceAlpha <= model.MinimumVisibleAlpha)
-        {
-            return;
-        }
-
-        var diameter = Math.Max(20, Math.Min(rect.Width, rect.Height));
-        var radarRect = new RectangleF(
-            rect.Left + (rect.Width - diameter) / 2f,
-            rect.Top + (rect.Height - diameter) / 2f,
-            diameter,
-            diameter);
-        var scaleX = radarRect.Width / (float)Math.Max(1d, model.Width);
-        var scaleY = radarRect.Height / (float)Math.Max(1d, model.Height);
-
-        DrawRenderCircle(graphics, radarRect, model.Background, scaleX, scaleY, surfaceAlpha);
-        if (model.MulticlassArc is { } arc)
-        {
-            DrawRenderArc(graphics, radarRect, arc, scaleX, scaleY, surfaceAlpha);
-        }
-
-        foreach (var ring in model.Rings)
-        {
-            DrawRenderCircle(graphics, radarRect, ring, scaleX, scaleY, surfaceAlpha);
-        }
-
-        foreach (var car in model.Cars)
-        {
-            DrawRenderRectangle(graphics, radarRect, car, scaleX, scaleY, surfaceAlpha);
-        }
-
-        foreach (var label in model.Labels)
-        {
-            DrawRenderText(graphics, radarRect, label, scaleX, scaleY, surfaceAlpha);
-        }
-    }
-
-    private static void DrawRenderCircle(
-        Graphics graphics,
-        RectangleF target,
-        CarRadarRenderCircle circle,
-        float scaleX,
-        float scaleY,
-        double alphaMultiplier)
-    {
-        var rect = ScaleRect(target, circle.X, circle.Y, circle.Width, circle.Height, scaleX, scaleY);
-        if (circle.Fill is { } fill)
-        {
-            using var brush = new SolidBrush(RenderColor(fill, alphaMultiplier));
-            graphics.FillEllipse(brush, rect);
-        }
-
-        if (circle.Stroke is { } stroke && circle.StrokeWidth > 0d)
-        {
-            using var pen = new Pen(RenderColor(stroke, alphaMultiplier), Math.Max(1f, (float)circle.StrokeWidth * Math.Min(scaleX, scaleY)));
-            graphics.DrawEllipse(pen, rect);
-        }
-    }
-
-    private static void DrawRenderArc(
-        Graphics graphics,
-        RectangleF target,
-        CarRadarRenderArc arc,
-        float scaleX,
-        float scaleY,
-        double alphaMultiplier)
-    {
-        using var pen = new Pen(RenderColor(arc.Stroke, alphaMultiplier), Math.Max(1f, (float)arc.StrokeWidth * Math.Min(scaleX, scaleY)))
-        {
-            StartCap = LineCap.Round,
-            EndCap = LineCap.Round
-        };
-        graphics.DrawArc(
-            pen,
-            ScaleRect(target, arc.X, arc.Y, arc.Width, arc.Height, scaleX, scaleY),
-            (float)arc.StartDegrees,
-            (float)arc.SweepDegrees);
-    }
-
-    private static void DrawRenderRectangle(
-        Graphics graphics,
-        RectangleF target,
-        CarRadarRenderRectangle rectangle,
-        float scaleX,
-        float scaleY,
-        double alphaMultiplier)
-    {
-        var rect = ScaleRect(target, rectangle.X, rectangle.Y, rectangle.Width, rectangle.Height, scaleX, scaleY);
-        using var path = RoundedPath(rect, (float)rectangle.Radius * Math.Min(scaleX, scaleY));
-        using var brush = new SolidBrush(RenderColor(rectangle.Fill, alphaMultiplier));
-        graphics.FillPath(brush, path);
-        if (rectangle.StrokeWidth > 0d)
-        {
-            using var pen = new Pen(RenderColor(rectangle.Stroke, alphaMultiplier), Math.Max(1f, (float)rectangle.StrokeWidth * Math.Min(scaleX, scaleY)));
-            graphics.DrawPath(pen, path);
-        }
-    }
-
-    private void DrawRenderText(
-        Graphics graphics,
-        RectangleF target,
-        CarRadarRenderText label,
-        float scaleX,
-        float scaleY,
-        double alphaMultiplier)
-    {
-        using var font = FontOf((float)(label.FontSize * Math.Min(scaleX, scaleY)), label.Bold ? FontStyle.Bold : FontStyle.Regular);
-        using var brush = new SolidBrush(RenderColor(label.Color, alphaMultiplier));
-        using var format = new StringFormat
-        {
-            Trimming = StringTrimming.EllipsisCharacter,
-            FormatFlags = StringFormatFlags.NoWrap,
-            Alignment = label.Alignment switch
-            {
-                "center" => StringAlignment.Center,
-                "far" => StringAlignment.Far,
-                _ => StringAlignment.Near
-            },
-            LineAlignment = StringAlignment.Center
-        };
-        graphics.DrawString(
-            label.Text,
-            font,
-            brush,
-            ScaleRect(target, label.X, label.Y, label.Width, label.Height, scaleX, scaleY),
-            format);
-    }
-
-    private static RectangleF ScaleRect(
-        RectangleF target,
-        double x,
-        double y,
-        double width,
-        double height,
-        float scaleX,
-        float scaleY)
-    {
-        return new RectangleF(
-            target.Left + (float)x * scaleX,
-            target.Top + (float)y * scaleY,
-            (float)width * scaleX,
-            (float)height * scaleY);
-    }
-
-    private static Color RenderColor(CarRadarRenderColor color, double alphaMultiplier = 1d)
-    {
-        return Color.FromArgb(
-            (int)Math.Round(Math.Clamp(color.Alpha * alphaMultiplier, 0d, 255d)),
-            Math.Clamp(color.Red, 0, 255),
-            Math.Clamp(color.Green, 0, 255),
-            Math.Clamp(color.Blue, 0, 255));
     }
 
     private void DrawTrackMapOverlay(Graphics graphics, RectangleF rect, DesignV2TrackMapBody body)

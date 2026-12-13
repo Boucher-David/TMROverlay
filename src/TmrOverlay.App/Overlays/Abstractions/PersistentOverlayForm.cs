@@ -1,10 +1,17 @@
 using System.Drawing;
+using System.Runtime.InteropServices;
 using TmrOverlay.Core.Settings;
 
 namespace TmrOverlay.App.Overlays.Abstractions;
 
 internal abstract class PersistentOverlayForm : Form
 {
+    private const int WsExTopMost = 0x00000008;
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoMove = 0x0002;
+    private const uint SwpNoActivate = 0x0010;
+    private static readonly IntPtr HwndTopMost = new(-1);
+    private static readonly IntPtr HwndNoTopMost = new(-2);
     private const int WsExToolWindow = 0x00000080;
     private const int WsExTransparent = 0x00000020;
     private const int WsExNoActivate = 0x08000000;
@@ -23,6 +30,7 @@ internal abstract class PersistentOverlayForm : Form
     private Point _dragFormOrigin;
     private bool _dragging;
     private bool _inputTransparentOverride;
+    private bool _overlayTopMost;
     private bool _framePersistenceSuppressed;
     private double _baseOpacity;
     private double _telemetryFadeAlpha = 1d;
@@ -53,7 +61,7 @@ internal abstract class PersistentOverlayForm : Form
         ShowIcon = false;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
-        TopMost = _settings.AlwaysOnTop;
+        _overlayTopMost = _settings.AlwaysOnTop;
 
         if (enableWholeFormDrag)
         {
@@ -81,6 +89,28 @@ internal abstract class PersistentOverlayForm : Form
     protected bool IsOverlayFramePersistenceSuppressed => _framePersistenceSuppressed;
 
     protected virtual double PersistedOverlayOpacity => _baseOpacity;
+
+    internal bool IsOverlayTopMost => _overlayTopMost;
+
+    internal void SetOverlayTopMost(bool topMost)
+    {
+        if (_overlayTopMost == topMost)
+        {
+            return;
+        }
+
+        // WinForms Form.TopMost changes Z order without SWP_NOACTIVATE.
+        if (!IsHandleCreated || SetWindowPos(Handle, topMost ? HwndTopMost : HwndNoTopMost,
+            0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate))
+        {
+            _overlayTopMost = topMost;
+        }
+    }
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(IntPtr window, IntPtr insertAfter,
+        int x, int y, int width, int height, uint flags);
 
     public void SetInputTransparentOverride(bool enabled)
     {
@@ -144,6 +174,11 @@ internal abstract class PersistentOverlayForm : Form
         get
         {
             var createParams = base.CreateParams;
+            if (_overlayTopMost)
+            {
+                createParams.ExStyle |= WsExTopMost;
+            }
+
             if (UseToolWindowStyle)
             {
                 createParams.ExStyle |= WsExToolWindow;

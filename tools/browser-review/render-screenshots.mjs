@@ -455,7 +455,7 @@ function withPreview(urlPath, mode) {
 }
 
 function regionsForOverlay(overlayId) {
-  if (overlayId === 'garage-cover') {
+  if (['garage-cover', 'car-radar'].includes(overlayId)) {
     return ['general', 'preview'];
   }
   if (overlayId === 'stream-chat') {
@@ -746,6 +746,9 @@ async function captureRoute(page, route, manifest) {
   }
   const element = page.locator(route.selector).first();
   await element.waitFor({ state: 'visible', timeout: 5_000 });
+  if (route.tab === 'car-radar' && route.region === 'preview') {
+    await page.frameLocator('.radar-settings-preview').locator('.radar-v2 svg').waitFor({ state: 'visible' });
+  }
   await page.waitForTimeout(settleMilliseconds);
   await injectCaptureTransform(page, route);
   const model = await readOverlayModel(route);
@@ -1292,7 +1295,7 @@ async function readDomDiagnostics(element) {
       ['settings-button-row', '.button-row'],
       ['settings-preview-summary', '.preview-summary, .preview-control-row, .body-lines p'],
       ['settings-preview-stage', '.garage-preview-stage, .cover-preview'],
-      ['settings-preview-image', '.cover-image'],
+      ['settings-preview-image', '.cover-image, .radar-settings-preview'],
       ['settings-matrix', '.matrix-table, .toggle-grid, .chrome-table'],
       ['settings-matrix-row', '.matrix-item, .grid-toggle-row, .chrome-row-label'],
       ['settings-matrix-cell', '.matrix-session, .matrix-visible, .matrix-head, .chrome-check, .chrome-head'],

@@ -952,6 +952,11 @@
       place-items: start center;
     }
 
+    .radar-settings-preview {
+      border: 0;
+      pointer-events: none;
+    }
+
     .cover-preview {
       position: relative;
       height: 96px;

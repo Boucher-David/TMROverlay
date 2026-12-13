@@ -433,7 +433,7 @@ internal static class Program
                     OverlaySettingsFor(CarRadarOverlayDefinition.Definition),
                     ScreenshotFontFamily,
                     Noop);
-                form.SetSettingsPreviewVisible(true);
+                form.SetRadarFixturePreviewVisible();
                 return form;
             },
             refreshPasses: 4));
@@ -877,8 +877,7 @@ internal static class Program
                 defaultEnabled: true),
             Noop,
             Noop,
-            Noop,
-            _ => { });
+            Noop);
         SelectTab(form, selectedTabText);
         if (!string.IsNullOrWhiteSpace(selectedRegionText))
         {
@@ -980,7 +979,7 @@ internal static class Program
 
         if (overlay.Kind == DesignV2LiveOverlayKind.CarRadar)
         {
-            form.SetSettingsPreviewVisible(true);
+            form.SetRadarFixturePreviewVisible();
         }
 
         return form;
@@ -1014,7 +1013,7 @@ internal static class Program
 
     private static IReadOnlyList<SettingsRegionSpec> SettingsRegionsFor(string overlayId)
     {
-        if (string.Equals(overlayId, GarageCoverOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase))
+        if (overlayId is "garage-cover" or "car-radar")
         {
             return
             [
@@ -5821,6 +5820,15 @@ internal static class Program
                 && string.Equals(metadata.Region, "preview", StringComparison.OrdinalIgnoreCase))
             {
                 AddSettingsGarageCoverPreviewElements(elements, capture, offset, ref index);
+            }
+            else if (metadata.OverlayId == "car-radar" && metadata.Region == "preview")
+            {
+                AddCapturedElement(elements, "settings-preview-stage", index++, null,
+                    Offset(DesignV2SettingsLayout.GaragePreviewStageBounds(), offset), capture, null, null,
+                    new Dictionary<string, object?> { ["evidenceKey"] = "car-radar.preview.stage" });
+                AddCapturedElement(elements, "settings-preview-image", index++, null,
+                    Offset(DesignV2SettingsLayout.RadarPreviewBounds(), offset), capture, null, null,
+                    new Dictionary<string, object?> { ["evidenceKey"] = "car-radar.preview.image" });
             }
             else if (string.Equals(metadata.OverlayId, "stream-chat", StringComparison.OrdinalIgnoreCase)
                 && string.Equals(metadata.Region, "streamlabs", StringComparison.OrdinalIgnoreCase))

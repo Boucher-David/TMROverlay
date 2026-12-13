@@ -119,7 +119,6 @@ Every second, and whenever settings change, `OverlayManager`:
 3. For each driving overlay, checks:
    - Overlay enabled.
    - Allowed for current session kind.
-   - Special radar settings preview state.
 4. Shows or hides each overlay.
 
 Unknown session kind is allowed by default.
@@ -133,20 +132,13 @@ Session classification is string based:
 
 The settings UI only shows Practice, Qualifying, and Race. Toggling Practice applies to both Practice and Test-backed settings keys so Test sessions do not need a separate visible column.
 
-## Radar Settings Preview
-
-When the user selects the radar settings tab while the Settings window is active:
-
-1. `SettingsOverlayForm` reports the selected tab id.
-2. `OverlayManager` sees that the selected overlay id is `car-radar`.
-3. If the radar overlay is enabled, the radar overlay is forced visible even if filtered out by session rules.
-4. `CarRadarForm.SetSettingsPreviewVisible(true)` forces radar alpha to full so the user can see changes.
-
-When leaving the radar tab, hiding/deactivating Settings, or alt-tabbing back to the sim so Settings is no longer active, preview mode is turned off. If the radar overlay is disabled, selecting its settings tab does not override the `Visible` checkbox.
-
 ## Settings Tab Previews
 
-The Design V2 settings surface does not show static render-preview panels for ordinary overlay tabs. Those panels are hidden until a real preview renderer exists so they do not imply live overlay rendering where none is wired. Garage Cover keeps its image preview because that tab previews the actual configured localhost cover image. Radar keeps its native settings-preview behavior through the live overlay window rather than an embedded settings-tab render.
+Car Radar has an explicit Preview tab. It draws a synthetic two-car example inside Settings with the native Radar renderer. Browser review uses the same two-car fixture from its Radar route. Selecting the Car Radar tab opens its controls, and its Preview tab has no effect on desktop overlay visibility.
+
+Garage Cover previews the configured image within Settings. Session Preview in General remains the control for previewing desktop overlays with synthetic session telemetry.
+
+Desktop overlays change their topmost state without requesting activation. Settings activation updates window-order and input protection without starting or stopping a Radar window.
 
 ## Scale And Units
 

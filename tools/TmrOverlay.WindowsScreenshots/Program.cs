@@ -9291,6 +9291,7 @@ internal static class Program
                 strokeWidth = series.StrokeWidth,
                 isDashed = series.IsDashed,
                 endpointLabel = series.EndpointLabel,
+                endpointVisible = series.EndpointVisible,
                 latestPoint = series.LatestPoint is { } latestPoint ? PointEvidence(latestPoint) : null,
                 points = series.Points.Select(GraphPointEvidence).ToArray()
             }).ToArray(),
@@ -9369,6 +9370,7 @@ internal static class Program
             isStickyExit = series.IsStickyExit,
             isStale = series.IsStale,
             endpointLabel = series.EndpointLabel,
+            endpointVisible = series.EndpointVisible,
             latestPoint = series.LatestPoint is { } latestPoint ? PointEvidence(latestPoint) : null,
             points = series.Points.Select(GraphPointEvidence).ToArray()
         };
@@ -9381,6 +9383,7 @@ internal static class Program
             axisSeconds = point.AxisSeconds,
             gapSeconds = point.GapSeconds,
             startsSegment = point.StartsSegment,
+            outsideScale = point.OutsideScale,
             point = PointEvidence(point.Point)
         };
     }

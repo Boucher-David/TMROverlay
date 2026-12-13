@@ -4365,8 +4365,10 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             series.IsStale)
         {
             Points = orderedPoints,
-            LatestPoint = latest is { OutsideScale: false } ? latest.Point : null,
-            EndpointLabel = latest is { OutsideScale: false } ? endpointLabel : null
+            LatestPoint = latest?.Point,
+            EndpointLabel = endpointLabel,
+            EndpointVisible = latest is { OutsideScale: false }
+                && !(graph.Scale is { IsFocusRelative: true } && series.IsClassLeader)
         };
     }
 
@@ -8775,6 +8777,8 @@ internal sealed record DesignV2LayoutGraphSeries(
     public DesignV2LayoutPoint? LatestPoint { get; init; }
 
     public string? EndpointLabel { get; init; }
+
+    public bool EndpointVisible { get; init; }
 }
 
 internal sealed record DesignV2LayoutGraphPoint(

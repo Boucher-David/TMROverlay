@@ -4918,7 +4918,7 @@ def require_model_evidence(path: str, value: object, failures: list[str]) -> Non
                 for index, series in enumerate(geometry.get("series") if isinstance(geometry.get("series"), list) else []):
                     if not isinstance(series, dict):
                         continue
-                    require_native_graph_series_evidence(path, series, index, failures)
+                    require_native_graph_series_evidence(path, series, index, failures, geometry.get("scale"))
                 require_list_key(path, geometry, "metricRows", failures)
     elif body_kind == "inputs":
         inputs = value.get("inputs")
@@ -5199,10 +5199,10 @@ def require_native_graph_model_evidence(path: str, graph: object, failures: list
         failures.append(f"{path}: native flattened graph-off evidence should not expose rendered series")
 
     for index, series in enumerate(geometry.get("series") if isinstance(geometry.get("series"), list) else []):
-        require_native_graph_series_evidence(path, series, index, failures)
+        require_native_graph_series_evidence(path, series, index, failures, geometry.get("scale"))
 
 
-def require_native_graph_series_evidence(path: str, series: object, index: int, failures: list[str]) -> None:
+def require_native_graph_series_evidence(path: str, series: object, index: int, failures: list[str], scale: object) -> None:
     if not isinstance(series, dict):
         failures.append(f"{path}: native graph series {index} must be an object")
         return
@@ -5218,6 +5218,11 @@ def require_native_graph_series_evidence(path: str, series: object, index: int, 
 
     points = series.get("points")
     if isinstance(points, list):
+        if "endpointVisible" in series and points and isinstance(points[-1], dict):
+            expect_visible = points[-1].get("outsideScale") is not True and not (
+                scale == "focus-relative" and series.get("isClassLeader") is True
+            )
+            require_equal(path, f"native graph series {index} endpointVisible", series["endpointVisible"], expect_visible, failures)
         for point_index, point in enumerate(points[:12]):
             require_graph_point(path, point, f"native graph series {index} point {point_index}", failures)
 

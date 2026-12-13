@@ -3251,7 +3251,11 @@ function reviewDisplayModel(overlayId, previewMode = 'off', searchParams = new U
   // BrowserOverlayDisplayModel JSON contract used by production browser sources.
   switch (overlayId) {
     case 'standings':
-      return withChrome(filterTableModelContent(filterStandingsReviewRows(standingsDisplayModel(previewLabel, session, fixture), overlayState), 'standings', overlayState, session, fixture));
+      const showClassStrengthOfField = contentLabelsEnabled(
+        overlayState, ['standings.class-strength-of-field.enabled', 'Class strength of field'], false, session);
+      const table = standingsDisplayModel(previewLabel, session, fixture, showClassStrengthOfField);
+      return withChrome(filterTableModelContent(
+        filterStandingsReviewRows(table, overlayState), 'standings', overlayState, session, fixture));
     case 'relative':
       {
         const effectiveOverlayState = fixture === 'rightmost-evidence'
@@ -10574,7 +10578,7 @@ function gridCell(value, tone) {
   return { value, tone };
 }
 
-function standingsDisplayModel(previewLabel = 'review fixture', session = 'race', fixture = '') {
+function standingsDisplayModel(previewLabel = 'review fixture', session = 'race', fixture = '', showClassStrengthOfField = false) {
   if (['standings-no-results-chrome-on', 'standings-zero-default-timing', 'standings-header-footer-empty'].includes(fixture)) {
     return {
       overlayId: 'standings',
@@ -10630,6 +10634,9 @@ function standingsDisplayModel(previewLabel = 'review fixture', session = 'race'
     : classLayoutFixture
       ? `source: preview fixture ${classLayoutFixture}`
       : 'source: preview fixture extremes';
+  const classDetail = (count, laps, sof) => [
+    `${count} cars`, showClassStrengthOfField ? `SOF ${sof}` : '', `${laps} laps`
+  ].filter(Boolean).join(' | ');
   const rows = isStartingGrid
     ? [
         headerRow('LMP2', '2 cars', '#33CEFF'),
@@ -10641,27 +10648,27 @@ function standingsDisplayModel(previewLabel = 'review fixture', session = 'race'
       ]
     : fixture === 'standings-one-class'
       ? [
-          headerRow('GT3', '3 cars | 12.40 laps', '#FFAA00'),
+          headerRow('GT3', classDetail(3, '12.40', 2234), '#FFAA00'),
           carRow(['1', '#000', 'Kauan Vigliazzi Teixeira Lemos', 'Leader', '-2.0', '1:53.112', '1:53.112', ''], { cellTones: [null, null, null, null, null, 'best-lap', 'best-lap', null] }),
           carRow(['24', '#3094', 'Tech Mates Racing', '+3.4', '0.0', '1:54.228', '1:54.228', ''], { isReference: true, cellTones: [null, null, null, null, null, 'personal-best', 'personal-best', null] }),
           carRow(['49', '#60', 'Tommie Wittens', '+8.9', '+5.5', '1:55.480', '1:56.004', 'IN'], { isPit: true })
         ]
       : fixture === 'standings-three-class'
         ? [
-            headerRow('GTP', '2 cars | 9.00 laps', '#FF6274'),
+            headerRow('GTP', classDetail(2, '9.00', 2921), '#FF6274'),
             carRow(['1', '#4', 'Mika Alvarez', 'Leader', '-73.0', '1:38.502', '1:39.004', ''], { cellTones: [null, null, null, null, null, 'best-lap', null, null] }),
-            headerRow('LMP2', '2 cars | 10.00 laps', '#33CEFF'),
+            headerRow('LMP2', classDetail(2, '10.00', 2140), '#33CEFF'),
             carRow(['1', '#8', 'Kousuke Konishi', 'Leader', '-45.0', '1:45.884', '1:46.210', ''], { cellTones: [null, null, null, null, null, 'best-lap', null, null] }),
-            headerRow('GT3', '3 cars | 12.40 laps', '#FFAA00'),
+            headerRow('GT3', classDetail(3, '12.40', 2234), '#FFAA00'),
             carRow(['1', '#000', 'Kauan Vigliazzi Teixeira Lemos', 'Leader', '-2.0', '1:53.112', '1:53.112', ''], { cellTones: [null, null, null, null, null, 'best-lap', 'best-lap', null] }),
             carRow(['24', '#3094', 'Tech Mates Racing', '+3.4', '0.0', '1:54.228', '1:54.228', ''], { isReference: true, cellTones: [null, null, null, null, null, 'personal-best', 'personal-best', null] }),
             carRow(['49', '#60', 'Tommie Wittens', '+8.9', '+5.5', '1:55.480', '1:56.004', 'IN'], { isPit: true })
           ]
     : raceColumns
     ? [
-        headerRow('LMP2', fixture === 'standings-two-class' ? '2 cars | SOF 2140 | 10.00 laps' : '2 cars | 10.00 laps', '#33CEFF'),
+        headerRow('LMP2', classDetail(2, '10.00', 2140), '#33CEFF'),
         carRow(['1', '#8', 'Kousuke Konishi', 'Leader', '-45.0', '1:45.884', '1:46.210', ''], { cellTones: [null, null, null, null, null, 'best-lap', null, null] }),
-        headerRow('GT3', fixture === 'standings-two-class' ? '3 cars | SOF 2234 | 12.40 laps' : '3 cars | 12.40 laps', '#FFAA00'),
+        headerRow('GT3', classDetail(3, '12.40', 2234), '#FFAA00'),
         carRow(['1', '#000', 'Kauan Vigliazzi Teixeira Lemos', 'Leader', '-2.0', '1:53.112', '1:53.112', ''], { cellTones: [null, null, null, null, null, 'best-lap', 'best-lap', null] }),
         carRow(['24', '#3094', fixture === 'standings-two-class' ? '⇄ Tech Mates Racing' : 'Tech Mates Racing', '+3.4', '0.0', '1:54.228', '1:54.228', ''], { isReference: true, cellTones: [null, null, null, null, null, 'personal-best', 'personal-best', null] }),
         carRow(['49', '#60', 'Tommie Wittens', '+8.9', '+5.5', '1:55.480', '1:56.004', 'IN'], { isPit: true })

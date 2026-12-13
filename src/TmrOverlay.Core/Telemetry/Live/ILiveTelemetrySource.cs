@@ -4,6 +4,8 @@ internal interface ILiveTelemetrySource
 {
     LiveTelemetrySnapshot Snapshot();
 
+    LiveTelemetrySnapshot SnapshotWithInputTrace() => Snapshot();
+
     LiveTelemetrySnapshot? LastActiveSnapshot()
     {
         return null;

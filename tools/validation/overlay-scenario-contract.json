@@ -1100,6 +1100,15 @@
           "assertions": ["wheel, graph, rails, and labels fit within scaled bounds", "trace remains visible when data exists"]
         },
         {
+          "id": "inputs-collector-timestamped-history",
+          "family": "live-input-cadence",
+          "tier": "tier1-ci-contract-fixtures",
+          "status": "covered",
+          "surfaces": ["browserReview", "localhostObs", "windowsNative"],
+          "testFiles": ["tests/TmrOverlay.App.Tests/Telemetry/LiveTelemetryStoreTests.cs:InputHistoryPreservesRawPeaksWhenObserversPollSlowlyAndMarksMissingSpans", "tests/TmrOverlay.App.Tests/Overlays/InputStateNativeRendererTests.cs"],
+          "assertions": ["the collector retains an intermediate throttle pulse regardless of refresh timing", "duplicate SDK ticks do not add a point", "a missing interval starts a new trace segment", "a new collection clears the trace"]
+        },
+        {
           "id": "inputs-real-data-transition-samples",
           "family": "real-data-window",
           "tier": "tier2-capture-derived-replay",
@@ -1227,6 +1236,15 @@
           "artifacts": ["browser-overlays/gap-to-leader/race.png", "browser-overlays/gap-to-leader/no-cars.png", "browser-overlays/gap-to-leader/chrome-off.png"],
           "validatorRules": ["tools/validate_overlay_screenshots.py:validate_hidden_no_render_manifest_contract", "tools/validate_overlay_screenshots.py:validate_hidden_no_render_png_evidence"],
           "assertions": ["graph and metric rows render", "no-cars is hidden/no-render", "race-only availability is explicit"]
+        },
+        {
+          "id": "gap-dense-history-and-order",
+          "family": "live-history",
+          "tier": "tier1-ci-contract-fixtures",
+          "status": "covered",
+          "surfaces": ["windowsNative", "localhostObs"],
+          "testFiles": ["tests/TmrOverlay.App.Tests/Overlays/GapPlotSamplerTests.cs", "tests/TmrOverlay.App.Tests/Overlays/BrowserOverlayModelFactoryTests.cs:GapToLeaderNewSession_ClearsHistoryWithSameFocusSlotAndClass", "tests/TmrOverlay.App.Tests/Overlays/BrowserOverlayModelFactoryTests.cs:GapToLeaderLateObserver_DoesNotMutateHistoryAfterTheSameFrameWasPublished"],
+          "assertions": ["native draw geometry preserves visible extrema, lap boundaries and trace breaks with work bounded by screen columns and retained boundaries", "localhost and LAN observers share ordered history by source and session"]
         },
         {
           "id": "gap-content-variants",
@@ -1562,6 +1580,17 @@
           "testFiles": ["tests/TmrOverlay.App.Tests/Overlays/PitWallViewModelTests.cs", "tests/browser-overlays/pitWall.pw.spec.js"],
           "validatorRules": ["tools/validate_overlay_screenshots.py:validate_pit_wall_manifest"],
           "assertions": ["camera changes preserve the watched car and unavailable local signals stay absent", "waiting and delayed states retain the source status and clear timing, strategy and observed events", "the current car can be restored without resurrecting old event state"]
+        },
+        {
+          "id": "pit-wall-prominent-tire-decision",
+          "family": "strategy-decision",
+          "tier": "tier1-ci-contract-fixtures",
+          "status": "covered",
+          "surfaces": ["browserReview", "localhostObs"],
+          "artifacts": ["browser-overlays/pit-wall/tire-decision.png", "localhost-overlays/pit-wall/tire-decision.png"],
+          "testFiles": ["tests/TmrOverlay.App.Tests/Telemetry/TireCrossoverDecisionTests.cs", "tests/browser-overlays/pitWall.pw.spec.js"],
+          "validatorRules": ["tools/validate_overlay_screenshots.py:validate_pit_wall_manifest"],
+          "assertions": ["the qualified tire recommendation spans the width above timing and displays its evidence", "the stale model clears the cell", "mixed field, one-compound slowdown, scoped history and pit-loss cases qualify independently"]
         },
         {
           "id": "pit-wall-localhost-passive",

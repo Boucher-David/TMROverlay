@@ -629,6 +629,7 @@ function installCanvasMock(window, calls) {
     'restore',
     'save',
     'setTransform',
+    'drawImage',
     'stroke'
   ];
   const context = {

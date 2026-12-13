@@ -20,6 +20,11 @@ internal sealed record LiveTelemetrySnapshot(
 
     public LiveRaceModels Models { get; init; } = LiveRaceModels.Empty;
 
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<LiveInputTraceSample>? InputTrace { get; init; }
+
+    public TireCrossoverReport? TireCrossover { get; init; }
+
     // This is the V2-qualified completed-lap evidence. Keep it beside the
     // normalized live snapshot rather than teaching a renderer to recreate it
     // from the V1 aggregate fuel fields.

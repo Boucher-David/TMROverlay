@@ -127,7 +127,7 @@
     "rowBudget": 52
   },
   "inputState": {
-    "refreshIntervalMilliseconds": 50,
+    "refreshIntervalMilliseconds": 33,
     "maximumTracePoints": 180,
     "graphOnlyBaseWidth": 380,
     "railOnlyBaseWidth": 276,

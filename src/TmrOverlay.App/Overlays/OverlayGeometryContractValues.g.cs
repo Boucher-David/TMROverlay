@@ -726,7 +726,7 @@ internal static class OverlayGeometryContractValues
 
     internal static class InputState
     {
-        internal const int RefreshIntervalMilliseconds = 50;
+        internal const int RefreshIntervalMilliseconds = 33;
         internal const int MaximumTracePoints = 180;
         internal const int GraphOnlyBaseWidth = 380;
         internal const int RailOnlyBaseWidth = 276;

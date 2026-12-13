@@ -29,6 +29,11 @@ contentEl.innerHTML = `
       <p class="pit-wall-state" data-pit-wall-status role="status">Waiting for iRacing</p>
     </header>
     <p class="pit-wall-empty" data-pit-wall-empty>Timing and pit information will appear when this session is available.</p>
+    <section class="pit-wall-decision" data-pit-wall-tires aria-live="polite" hidden>
+      <h2>Tire strategy</h2>
+      <strong data-pit-wall-tire-decision></strong>
+      <p data-pit-wall-tire-evidence></p>
+    </section>
     <div class="pit-wall-board" data-pit-wall-board hidden>
       <section class="pit-wall-panel pit-wall-timing">
         <div class="pit-wall-panel-heading">
@@ -100,6 +105,7 @@ function renderPitWall(offlineStatus) {
   statusElement.dataset.live = String(Boolean(model?.session));
   pitWallFind('board').hidden = !model?.session;
   pitWallFind('empty').hidden = Boolean(model?.session);
+  renderPitWallTireDecision(model?.session ? model.tireCrossover : null);
   if (!model?.session) {
     pitWallFind('session').textContent = '';
     pitWallFind('race').textContent = '';
@@ -166,6 +172,29 @@ function renderPitWall(offlineStatus) {
     pitWallEvents.map(event => `<li><span>${escapeHtml(pitWallDuration(event.time))}</span>${escapeHtml(event.text)}</li>`).join('');
 }
 
+function renderPitWallTireDecision(decision) {
+  const cell = pitWallFind('tires');
+  cell.hidden = !decision?.status;
+  cell.dataset.action = String(decision?.actionRecommended === true);
+  const title = pitWallFind('tire-decision');
+  const evidence = pitWallFind('tire-evidence');
+  const status = decision?.status || '';
+  if (title.textContent !== status) title.textContent = status;
+  const source = {
+    observed_pace: 'Live comparison',
+    observed_slowdown: 'Live slick pace',
+    historical_projection: 'Historical projection',
+    surface_only: 'Surface watch'
+  }[decision?.evidence];
+  const delta = decision?.wetMinusSlickSeconds ?? decision?.projectedWetMinusSlickSeconds;
+  const pace = Number.isFinite(delta) ? `${Math.abs(delta).toFixed(1)} s/lap ${delta >= 0 ? 'slick advantage' : 'wet advantage'}` : null;
+  const trend = decision?.surfaceTrend === 'drying' ? 'Surface drying' :
+    decision?.surfaceTrend === 'wetting' ? 'Surface getting wetter' : null;
+  const result = decision?.actionRecommended ? `${decision.netSecondsSaved.toFixed(1)} s estimated gain vs staying out` :
+    decision?.reason === 'waiting_for_comparable_clean_laps' ? 'Waiting for comparable clean laps' : null;
+  const text = [source, trend, pace, result].filter(Boolean).join(' · ');
+  if (evidence.textContent !== text) evidence.textContent = text;
+}
 function updatePitWallPin(rows, teamCarIdx) {
   if (!pitWallPinControl) return;
   const choices = [...rows].sort((left, right) => left.carIdx - right.carIdx);

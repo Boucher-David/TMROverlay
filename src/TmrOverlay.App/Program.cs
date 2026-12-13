@@ -169,6 +169,7 @@ internal static class Program
                 services.AddSingleton<LocalhostOverlayState>();
                 services.AddSingleton<OverlayFailureLogProvider>();
                 services.AddSingleton<ILoggerProvider>(services => services.GetRequiredService<OverlayFailureLogProvider>());
+                services.AddSingleton<LanPostSessionArtifacts>();
                 services.AddSingleton<LanTelemetryShare>();
                 services.AddHostedService(services => services.GetRequiredService<LanTelemetryShare>());
                 services.AddSingleton<AppEventRecorder>();
@@ -205,6 +206,9 @@ internal static class Program
                 services.AddSingleton<AppPerformanceSnapshotRecorder>();
                 services.AddSingleton<ReleaseUpdateService>();
                 services.AddSingleton<SessionPreviewState>();
+                services.AddSingleton(serviceProvider => PostSessionEvidence.LoadTirePaceHistory(
+                    serviceProvider.GetRequiredService<AppStorageOptions>().CaptureRoot,
+                    serviceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("TirePaceHistory")));
                 services.AddSingleton<LiveTelemetryStore>();
                 services.AddSingleton<SessionPreviewLiveTelemetrySource>();
                 services.AddSingleton<ILiveTelemetrySource>(services => services.GetRequiredService<SessionPreviewLiveTelemetrySource>());

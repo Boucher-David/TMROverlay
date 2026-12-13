@@ -19,12 +19,37 @@ internal sealed class LiveTelemetryStore : ILiveTelemetrySource, ILiveTelemetryS
     private readonly LiveIncidentPressureTracker _incidentPressureTracker = new();
     private readonly FuelBurnLapTracker _fuelBurnLapTracker = new();
     private readonly LiveFuelPerLapWindowEstimator _fuelPerLapWindowEstimator = new();
+    private readonly LiveInputTraceHistory _inputTrace = new();
+    private readonly TirePaceHistory _tirePaceHistory;
+    private readonly TireCrossoverTracker _tireCrossover;
+    private readonly List<TirePaceLap> _earlierTireLaps = [];
+    private readonly List<TireCrossoverEvent> _earlierTireDecisions = [];
     private HistoricalSessionContext _context = HistoricalSessionContext.Empty;
     private LiveTelemetrySnapshot _snapshot = LiveTelemetrySnapshot.Empty;
     private LiveTelemetrySnapshot? _lastActiveSnapshot;
+    private LiveTelemetrySnapshot? _inputTraceSnapshot;
     private int? _lastProximityReferenceCarIdx;
     private int? _griddedSessionNum;
     private long _sequence;
+
+    public LiveTelemetryStore(TirePaceHistory? tirePaceHistory = null)
+    {
+        _tirePaceHistory = tirePaceHistory ?? new TirePaceHistory();
+        _tireCrossover = new TireCrossoverTracker(_tirePaceHistory);
+    }
+
+    public TireCrossoverSessionEvidence TireCrossoverEvidence()
+    {
+        lock (_sync)
+        {
+            var latest = _tireCrossover.Evidence();
+            return new TireCrossoverSessionEvidence(
+                [.. _earlierTireLaps, .. latest.Laps], [.. _earlierTireDecisions, .. latest.Decisions]);
+        }
+    }
+
+    public void RememberTirePace(string captureId, TireCrossoverSessionEvidence evidence) =>
+        _tirePaceHistory.Add(captureId, evidence);
 
     public LiveTelemetrySnapshot Snapshot()
     {
@@ -39,6 +64,19 @@ internal sealed class LiveTelemetryStore : ILiveTelemetrySource, ILiveTelemetryS
         lock (_sync)
         {
             return _lastActiveSnapshot;
+        }
+    }
+
+    public LiveTelemetrySnapshot SnapshotWithInputTrace()
+    {
+        lock (_sync)
+        {
+            if (_inputTraceSnapshot?.Sequence != _snapshot.Sequence)
+            {
+                _inputTraceSnapshot = _snapshot with { InputTrace = _inputTrace.Snapshot() };
+            }
+
+            return _inputTraceSnapshot;
         }
     }
 
@@ -68,6 +106,10 @@ internal sealed class LiveTelemetryStore : ILiveTelemetrySource, ILiveTelemetryS
                 _incidentPressureTracker.Reset();
                 _fuelBurnLapTracker.Reset();
                 _fuelPerLapWindowEstimator.Reset();
+                _inputTrace.Reset();
+                _tireCrossover.Reset();
+                _earlierTireLaps.Clear();
+                _earlierTireDecisions.Clear();
                 ResetGriddingTracker();
             }
 
@@ -87,7 +129,8 @@ internal sealed class LiveTelemetryStore : ILiveTelemetrySource, ILiveTelemetryS
                     : _snapshot.HasSessionInfoForCurrentCollection,
                 FuelPerLapWindow = sourceChanged
                     ? LiveFuelPerLapWindow.Empty
-                    : _snapshot.FuelPerLapWindow
+                    : _snapshot.FuelPerLapWindow,
+                TireCrossover = sourceChanged ? null : _snapshot.TireCrossover
             };
         }
     }
@@ -104,6 +147,10 @@ internal sealed class LiveTelemetryStore : ILiveTelemetrySource, ILiveTelemetryS
             _incidentPressureTracker.Reset();
             _fuelBurnLapTracker.Reset();
             _fuelPerLapWindowEstimator.Reset();
+            _inputTrace.Reset();
+            _tireCrossover.Reset();
+            _earlierTireLaps.Clear();
+            _earlierTireDecisions.Clear();
             ResetGriddingTracker();
             _lastProximityReferenceCarIdx = null;
             _snapshot = LiveTelemetrySnapshot.Empty with
@@ -136,6 +183,11 @@ internal sealed class LiveTelemetryStore : ILiveTelemetrySource, ILiveTelemetryS
                 _trackMapRaceProgressTracker.Reset();
                 _fuelBurnLapTracker.Reset();
                 _fuelPerLapWindowEstimator.Reset();
+                _inputTrace.Reset();
+                var evidence = _tireCrossover.Evidence();
+                _earlierTireLaps.AddRange(evidence.Laps);
+                _earlierTireDecisions.AddRange(evidence.Decisions);
+                _tireCrossover.Reset();
             }
 
             _snapshot = _snapshot with
@@ -150,7 +202,8 @@ internal sealed class LiveTelemetryStore : ILiveTelemetrySource, ILiveTelemetryS
                 HasSessionInfoForCurrentCollection = true,
                 FuelPerLapWindow = sameFuelBurnSession
                     ? _snapshot.FuelPerLapWindow
-                    : LiveFuelPerLapWindow.Empty
+                    : LiveFuelPerLapWindow.Empty,
+                TireCrossover = sameFuelBurnSession ? _snapshot.TireCrossover : null
             };
         }
     }
@@ -204,6 +257,7 @@ internal sealed class LiveTelemetryStore : ILiveTelemetrySource, ILiveTelemetryS
             var trackMap = _trackMapSectorTracker.Update(_context, sample);
             UpdateGriddingTracker(sample);
             var models = LiveRaceModelBuilder.From(_context, sample, fuel, proximity, leaderGap, trackMap, _griddedCarIdxs);
+            _inputTrace.Record(sample, models.Inputs);
             if (IsRaceSession(_context))
             {
                 models = models with
@@ -240,7 +294,8 @@ internal sealed class LiveTelemetryStore : ILiveTelemetrySource, ILiveTelemetryS
                 Models = models,
                 HasFrameForCurrentContext = true,
                 HasSessionInfoForCurrentCollection = _snapshot.HasSessionInfoForCurrentCollection,
-                FuelPerLapWindow = fuelPerLapWindow
+                FuelPerLapWindow = fuelPerLapWindow,
+                TireCrossover = _tireCrossover.Observe(_context, sample, models)
             };
             _lastActiveSnapshot = _snapshot;
         }

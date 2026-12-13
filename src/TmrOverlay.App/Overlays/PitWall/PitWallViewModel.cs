@@ -56,7 +56,10 @@ internal static class PitWallViewModel
             player?.CarNumber,
             player?.DriverName,
             rows,
-            localCar);
+            localCar)
+        {
+            TireCrossover = snapshot.TireCrossover
+        };
     }
 
     private static PitWallTimingRow TimingRow(LiveTimingRow row) => new(
@@ -106,7 +109,10 @@ internal sealed record PitWallModel(
     string? TeamCarNumber,
     string? TeamDriverName,
     IReadOnlyList<PitWallTimingRow> Timing,
-    PitWallLocalCar? LocalCar);
+    PitWallLocalCar? LocalCar)
+{
+    public TireCrossoverReport? TireCrossover { get; init; }
+}
 
 internal sealed record PitWallSession(
     string? Name,

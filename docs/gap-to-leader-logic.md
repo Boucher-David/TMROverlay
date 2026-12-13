@@ -310,3 +310,7 @@ Live endurance-race review found several product issues that should guide the mo
 - Multi-lap leader gaps can make local position battles unreadable, especially on long laps. The current graph mitigates this by keeping +/- comparisons same-lap and switching the reference to the nearest eligible in-class car when the leader is more than a lap ahead. Future graph modes can still add richer pit-strategy or alternate-reference context if endurance review shows the same-lap rule hides useful strategy information.
 - Threat and leader summary text did not handle pit cycles and on-track pace differences well. That interpretation may belong in future relative, standings, or strategy overlays rather than in this graph.
 - The graph should be tested for more frequent update cadence. The collector reads `CarIdxPosition` and `CarIdxClassPosition` every frame, but we still need to verify from race captures whether iRacing updates those positions continuously or only around lap/scoring events.
+
+## Rendering dense history
+
+Gap history ignores duplicate and older snapshot sequences and resets across changes of session, collection, or a backward race clock. The Windows Design V2 drawing keeps the high and low value of each horizontal plot column, exact endpoints, and both sides of lap and trace breaks. It reuses the prepared paths while the graph and plot bounds match. Full history still feeds scales, metrics, markers, and diagnostics.

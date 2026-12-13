@@ -20,7 +20,25 @@ To watch the Windows link from the Mac terminal, run the command below and paste
 python3 tools/analysis/live_debug_link.py watch --lan
 ```
 
-## Optional recording to the Mac
+## Record the Settings link on the Mac
+
+Run the collector from the repository and paste the full Windows Settings link at the hidden prompt. It saves a timestamped folder under the Git-ignored `artifacts/live-debug` directory with the live interpreted and overlay responses, complete raw frames and session info, and the available post-session artifacts for captures observed during the recording.
+
+```sh
+python3 tools/analysis/record_lan.py --seconds 1800
+```
+
+Keep the collector running through iRacing exit to pick up deferred results. With the Settings link still enabled, the collector can also retrieve finished captures on their own. The capture ID is in the recording manifest.
+
+```sh
+python3 tools/analysis/record_lan.py --results-only --capture-id capture-20261213-194508-289
+```
+
+The authenticated `GET /api/results` route lists available artifacts by capture ID. `GET /api/results/{captureId}/{artifactId}` downloads one indexed JSON artifact. Finished results remain reachable while the app's capture retention keeps the session on Windows, even when a new session starts. The index can include session history, post-race analysis, telemetry synthesis, model and overlay diagnostics, Fuel V2 evidence, IBT summaries, the track-map generation outcome and geometry, and wet/dry decision evidence. Which artifacts appear depends on capture settings, completed analysis, and available data. The artifact status distinguishes a completed pass from work deferred while iRacing is still running. Access uses the same local Settings token as the live feed.
+
+For tire strategy, the live response carries both `live.tireCrossover` and the decision handed to the Pit Wall renderer. The audit includes the SDK tick and session-info update at which the decision was evaluated, selected comparator laps, the reported surface, and any stop comparison. Use those identifiers to align with raw telemetry. The post-session report carries changes in assessments, including cases where the evidence only supported watching.
+
+## Optional sender and receiver recording
 
 Run `tools/analysis/live_debug_link.py` on both machines with Python 3 to keep evidence files on the Mac. The Windows side samples TmrOverlay's localhost diagnostic snapshot and any requested display models. The Mac stores the latest sample and two rotating JSONL files under `~/tmr-live-debug`. Keep the link on your trusted home LAN. The shared token controls writes, and HTTP sends the evidence in plaintext. Snapshots can contain driver and session details.
 

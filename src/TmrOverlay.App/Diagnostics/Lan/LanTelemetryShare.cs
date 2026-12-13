@@ -32,7 +32,8 @@ internal sealed class LanTelemetryShare(
     LiveOverlayWindowCaptureStore windows,
     OverlayFailureLogProvider overlayFailures,
     ILogger<LanTelemetryShare> logger,
-    Func<IPAddress?>? findListenAddress = null) : IHostedService
+    Func<IPAddress?>? findListenAddress = null,
+    LanPostSessionArtifacts? postSession = null) : IHostedService
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -104,7 +105,7 @@ internal sealed class LanTelemetryShare(
                 options.Listen(address, 0);
             });
             var server = builder.Build();
-            server.Run(context => DispatchAsync(context, authorization, feed));
+            server.Run(context => DispatchAsync(context, authorization, feed, postSession));
             try
             {
                 await server.StartAsync().ConfigureAwait(false);
@@ -163,7 +164,8 @@ internal sealed class LanTelemetryShare(
     private static bool IsPrivateIpv4(IPAddress address) => address.GetAddressBytes() is
         [10, _, _, _] or [172, >= 16 and <= 31, _, _] or [192, 168, _, _];
 
-    private static async Task DispatchAsync(HttpContext context, byte[] authorization, Feed feed)
+    private static async Task DispatchAsync(
+        HttpContext context, byte[] authorization, Feed feed, LanPostSessionArtifacts? postSession)
     {
         context.Response.Headers.CacheControl = "no-store";
         context.Response.Headers["Referrer-Policy"] = "no-referrer";
@@ -197,6 +199,14 @@ internal sealed class LanTelemetryShare(
         else if (path.StartsWithSegments("/api/windows", out var crop))
         {
             response = feed.WindowCrop(crop.Value?.TrimStart('/') ?? string.Empty);
+        }
+        else if (postSession is not null && path == "/api/results")
+        {
+            response = postSession.List();
+        }
+        else if (postSession is not null && path.StartsWithSegments("/api/results", out var artifact))
+        {
+            response = postSession.Download(artifact.Value?.TrimStart('/') ?? string.Empty, context.Response);
         }
         else
         {
@@ -242,7 +252,7 @@ internal sealed class LanTelemetryShare(
 
         private byte[] BuildSnapshot(DateTimeOffset now)
         {
-            var live = owner._telemetry.Snapshot();
+            var live = owner._telemetry.SnapshotWithInputTrace();
             var capture = owner._captureState.Snapshot();
             _captureDirectory = capture.CurrentCaptureDirectory ?? _captureDirectory;
             var raw = ReadRaw(_captureDirectory);

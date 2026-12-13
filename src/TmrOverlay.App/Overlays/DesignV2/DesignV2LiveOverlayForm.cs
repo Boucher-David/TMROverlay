@@ -189,7 +189,8 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
     private DateTimeOffset? _lastLoggedErrorAtUtc;
     private DateTimeOffset? _lastTrackMarkerSmoothingAtUtc;
     private DateTimeOffset _nextTrackMapReloadAtUtc = DateTimeOffset.MinValue;
-    private long? _lastGapSequence;
+    private readonly GapHistoryCursor _gapHistory = new();
+    private NativeGapPlotCache? _gapPlot;
     private CarRadarRenderModel _lastRadarRenderableModel = CarRadarRenderModel.Empty;
     private DateTimeOffset? _lastRadarFadeAtUtc;
     private double _radarSurfaceAlpha;
@@ -434,6 +435,8 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         {
             _refreshTimer.Stop();
             _refreshTimer.Dispose();
+            _gapPlot?.Dispose();
+            _inputStateRenderer?.Dispose();
             Region?.Dispose();
         }
 
@@ -552,7 +555,9 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         var succeeded = false;
         try
         {
-            var snapshot = _liveTelemetrySource.Snapshot();
+            var snapshot = _kind == DesignV2LiveOverlayKind.InputState
+                ? _liveTelemetrySource.SnapshotWithInputTrace()
+                : _liveTelemetrySource.Snapshot();
             _model = BuildModel(snapshot, DateTimeOffset.UtcNow);
             ApplyModelVisibility(_model);
             Invalidate();
@@ -1269,23 +1274,15 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         var viewModel = GapToLeaderOverlayViewModel.From(snapshot, now);
         var gap = viewModel.Gap;
         var hasLiveGapData = viewModel.IsAvailable && gap.HasData;
-        if (_lastGapSequence != snapshot.Sequence)
+        if (hasLiveGapData
+            && RecordGapSnapshot(snapshot, gap, now)
+            && viewModel.FocusedTrendPointSeconds is { } seconds
+            && IsFinite(seconds))
         {
-            _lastGapSequence = snapshot.Sequence;
-            if (hasLiveGapData)
+            _gapPoints.Add(seconds);
+            if (_gapPoints.Count > 120)
             {
-                RecordGapSnapshot(snapshot, gap, now);
-            }
-
-            if (hasLiveGapData
-                && viewModel.FocusedTrendPointSeconds is { } seconds
-                && IsFinite(seconds))
-            {
-                _gapPoints.Add(seconds);
-                if (_gapPoints.Count > 120)
-                {
-                    _gapPoints.RemoveRange(0, _gapPoints.Count - 120);
-                }
+                _gapPoints.RemoveRange(0, _gapPoints.Count - 120);
             }
         }
 
@@ -1349,12 +1346,17 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
                 sessionKind));
     }
 
-    private void RecordGapSnapshot(LiveTelemetrySnapshot snapshot, LiveLeaderGapSnapshot gap, DateTimeOffset now)
+    private bool RecordGapSnapshot(LiveTelemetrySnapshot snapshot, LiveLeaderGapSnapshot gap, DateTimeOffset now)
     {
         var modelSnapshot = snapshot with { Models = snapshot.CompleteModels() };
         var timestamp = snapshot.LastUpdatedAtUtc
             ?? now;
         var axisSeconds = SelectGapAxisSeconds(timestamp, modelSnapshot.Models.Session.SessionTimeSeconds);
+        if (!_gapHistory.TryAdvance(snapshot, axisSeconds, out var newSession))
+        {
+            return false;
+        }
+
         _latestGapAxisSeconds = axisSeconds;
         if (_gapTrendStartAxisSeconds is null || axisSeconds < _gapTrendStartAxisSeconds.Value)
         {
@@ -1365,7 +1367,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         var context = new DesignV2GapReferenceContext(
             modelSnapshot.Models.Reference.FocusCarIdx ?? modelSnapshot.Models.Timing.FocusCarIdx,
             modelSnapshot.Models.Reference.ReferenceCarClass ?? modelSnapshot.Models.Timing.FocusRow?.CarClass);
-        if (_lastGapReferenceContext is not null && _lastGapReferenceContext != context)
+        if (newSession || (_lastGapReferenceContext is not null && _lastGapReferenceContext != context))
         {
             ResetGapReferenceContext(axisSeconds);
         }
@@ -1419,6 +1421,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
 
         UpdateGapCarRenderStates(modelSnapshot, gap, axisSeconds, lapReferenceSeconds);
         PruneGapSeries(axisSeconds);
+        return true;
     }
 
     private void ResetGapReferenceContext(double axisSeconds)
@@ -6430,30 +6433,13 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             pen.DashStyle = DashStyle.Dash;
         }
 
-        using var path = new GraphicsPath();
-        var hasPoint = false;
-        foreach (var point in series.Points.OrderBy(point => point.AxisSeconds))
-        {
-            var graphPoint = GapGraphPoint(point, graph, plot, maxGapSeconds);
-            if (!hasPoint || point.StartsSegment)
-            {
-                path.StartFigure();
-                path.AddLine(graphPoint, graphPoint);
-                hasPoint = true;
-                continue;
-            }
-
-            path.AddLine(path.GetLastPoint(), graphPoint);
-        }
-
-        graphics.DrawPath(pen, path);
-        var latest = series.Points.OrderBy(point => point.AxisSeconds).LastOrDefault();
-        if (latest is null)
+        var prepared = (_gapPlot ??= new NativeGapPlotCache()).Get(graph, series, plot, maxGapSeconds);
+        graphics.DrawPath(pen, prepared.Path);
+        if (prepared.Endpoint is not { } latestPoint)
         {
             return null;
         }
 
-        var latestPoint = GapGraphPoint(latest, graph, plot, maxGapSeconds);
         var label = series.IsClassLeader
             ? "P1"
             : series.ClassPosition is { } position
@@ -8838,7 +8824,7 @@ internal sealed record DesignV2LayoutInputTraceSeries(
     public IReadOnlyList<DesignV2LayoutTraceCurveSegment> Curves { get; init; } = [];
 }
 
-internal sealed record DesignV2LayoutTraceCurveSegment(
+internal readonly record struct DesignV2LayoutTraceCurveSegment(
     DesignV2LayoutPoint Start,
     DesignV2LayoutPoint Control1,
     DesignV2LayoutPoint Control2,

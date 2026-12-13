@@ -386,7 +386,7 @@ def compare_pit_wall_evidence(
     validate_pit_wall_manifest(right_path, right, failures)
     left_evidence = typed_dict(left.get("pitWallEvidence"))
     right_evidence = typed_dict(right.get("pitWallEvidence"))
-    for field in ("team", "pit", "pinnedCar"):
+    for field in ("team", "pit", "pinnedCar", "tireDecisionVisible", "tireStopRecommended", "tireDecision", "tireEvidence"):
         compare_field(
             context, f"pitWallEvidence.{field}", left_evidence.get(field), right_evidence.get(field), failures, stats
         )

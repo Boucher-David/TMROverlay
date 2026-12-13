@@ -349,7 +349,7 @@ function screenshotRoutes(surface) {
         { surface: 'localhost', prefix: 'localhost-overlays', route: '/overlays/pit-wall' }
       ];
       for (const target of cases.filter(item => surface === 'all' || surface === item.surface)) {
-        for (const slug of ['default', 'spectator', 'delayed', 'waiting']) {
+        for (const slug of ['default', 'spectator', 'delayed', 'waiting', 'tire-decision']) {
           const previewMode = slug === 'waiting' ? 'off' : 'race';
           const query = new URLSearchParams({ preview: previewMode });
           if (slug !== 'default') query.set('fixture', slug);
@@ -845,6 +845,8 @@ async function readPitWallEvidence(page) {
     const text = element => element?.innerText.trim().replace(/\s+/g, ' ') || '';
     const board = find('board');
     const { x, y, width, height } = board.getBoundingClientRect();
+    const strategy = find('tires');
+    const strategyBounds = strategy.getBoundingClientRect();
     return {
       status: text(find('status')),
       boardVisible: !board.hidden,
@@ -853,7 +855,12 @@ async function readPitWallEvidence(page) {
       timingRows: find('rows').rows.length,
       pinnedCar: text(find('rows').querySelector('[data-pinned]')),
       team: text(find('team')),
-      pit: text(find('stop'))
+      pit: text(find('stop')),
+      tireDecisionVisible: !strategy.hidden,
+      tireStopRecommended: strategy.dataset.action === 'true',
+      tireDecision: text(find('tire-decision')),
+      tireEvidence: text(find('tire-evidence')),
+      tireDecisionBounds: { x: strategyBounds.x, y: strategyBounds.y, width: strategyBounds.width, height: strategyBounds.height }
     };
   });
 }

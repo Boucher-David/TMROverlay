@@ -3736,6 +3736,30 @@ QualifyResultsInfo:
         Assert.Equal("5.123", gapColumn.FormatValue(row));
     }
 
+    [Fact]
+    public void InputHistoryPreservesRawPeaksWhenObserversPollSlowlyAndMarksMissingSpans()
+    {
+        var now = DateTimeOffset.Parse("2026-12-13T20:00:00Z", System.Globalization.CultureInfo.InvariantCulture);
+        var store = new LiveTelemetryStore();
+        store.MarkCollectionStarted("capture-1", now);
+        var sample = CreateSample(capturedAtUtc: now, sessionTime: 100d, playerCarIdx: 5);
+        store.RecordFrame(sample with { SessionTick = 19001, Throttle = 0.0 });
+        store.RecordFrame(sample with { SessionTick = 19003, SessionTime = 100.033, Throttle = 0.428 });
+        store.RecordFrame(sample with { SessionTick = 19003, SessionTime = 100.034, Throttle = 0.9 });
+        store.RecordFrame(sample with { SessionTick = 19005, SessionTime = 100.067, Throttle = 0.156 });
+
+        var observed = store.SnapshotWithInputTrace();
+        Assert.Same(observed, store.SnapshotWithInputTrace());
+        Assert.Equal(new double?[] { 0, 0.428, 0.156 }, observed.InputTrace!.Select(value => value.Throttle));
+        Assert.Null(store.Snapshot().InputTrace);
+
+        store.RecordFrame(sample with { SessionTick = 19020, SessionTime = 100.3, Throttle = 0.2 });
+        Assert.True(store.SnapshotWithInputTrace().InputTrace![^1].StartsSegment);
+        Assert.Equal(3, observed.InputTrace!.Count);
+        store.MarkCollectionStarted("capture-2", now.AddSeconds(20));
+        Assert.Empty(store.SnapshotWithInputTrace().InputTrace!);
+    }
+
     private static HistoricalTelemetrySample CreateSample(
         DateTimeOffset? capturedAtUtc = null,
         double sessionTime = 123d,

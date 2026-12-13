@@ -19,6 +19,14 @@ They should be updated whenever overlay behavior, telemetry derivation, analysis
 - [Car Radar Logic](car-radar-logic.md)
 - [Gap To Leader Logic](gap-to-leader-logic.md)
 
+## Input State graph
+
+The collector retains up to nine seconds of ordered throttle, brake, clutch, and ABS samples from the local car. A render or LAN request reads the same history for the current telemetry sequence. The trace uses elapsed positions on a fixed time axis and leaves breaks for missing input intervals. Windows and the browser aim for a 33 ms refresh. The browser preserves the backing canvas and both renderers reuse the static grid. Screenshot fixtures continue to support the legacy evenly spaced representation.
+
+## Pit Wall tire strategy
+
+A prominent cell above timing identifies the current tire assessment and its evidence. A verified net stop recommendation gets the strongest accent. The strategy clears with stale or unavailable session telemetry. [Tire strategy logic](wet-to-dry-crossover-proposal.md)
+
 ## Related Analysis Logic
 
 - [Live Model Groundwork](live-model-groundwork.md)

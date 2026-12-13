@@ -886,6 +886,7 @@ internal sealed class RawCaptureTelemetrySampleBuilder
             SteeringWheelAngle: reader.ReadNullableFiniteDouble("SteeringWheelAngle"),
             PlayerYawNorthRadians: reader.ReadNullableFiniteDouble("YawNorth"),
             BrakeAbsActive: reader.ReadNullableBoolean("BrakeABSactive"),
+            PitsOpen: reader.ReadNullableBoolean("PitsOpen"),
             EngineWarnings: reader.ReadNullableInt32("EngineWarnings"),
             Voltage: reader.ReadNullableFiniteDouble("Voltage"),
             WaterTempC: reader.ReadNullableFiniteDouble("WaterTemp"),

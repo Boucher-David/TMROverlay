@@ -1432,6 +1432,34 @@
       align-items: stretch;
     }
 
+    .pit-wall-decision:not([hidden]) {
+      margin-bottom: var(--pit-wall-gap);
+      padding: 10px 14px;
+      border: 1px solid var(--tmr-border-muted);
+      border-left: 4px solid var(--tmr-amber, #ffd15b);
+      border-radius: 6px;
+      background: var(--tmr-surface-raised);
+    }
+
+    .pit-wall-decision[data-action="true"] {
+      border-color: var(--tmr-amber, #ffd15b);
+      background: color-mix(in srgb, var(--tmr-amber, #ffd15b) 16%, var(--tmr-surface-raised));
+    }
+
+    .pit-wall-decision h2,
+    .pit-wall-decision p {
+      margin: 0;
+      color: var(--tmr-text-secondary);
+      font-size: 0.8rem;
+    }
+
+    .pit-wall-decision strong {
+      display: block;
+      margin-block: 3px;
+      color: var(--tmr-text-primary);
+      font-size: 1.2rem;
+    }
+
     .pit-wall-team { grid-area: team; }
     .pit-wall-timing { grid-area: timing; }
     .pit-wall-stop { grid-area: stop; }

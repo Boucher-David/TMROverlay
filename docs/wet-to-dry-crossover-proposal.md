@@ -1,5 +1,13 @@
 # Wet and dry tire crossover
 
+## Pit Wall implementation
+
+Pit Wall displays the observed pace, historical projection, slowdown, or surface watch in a dedicated cell above timing. Race samples use the fitted compounds and match the same car model. The collector excludes opening, pit and out laps, interrupted progress, close traffic, and non-green samples before admitting a measured lap. Pace confirmation requires updated laps from a stable comparison. A verified pit passage and fitted-compound change can qualify a switcher as part of that comparison. A precautionary assessment stays distinct from a measured crossover.
+
+The history projection requires comparable laps from multiple earlier captures for both tires. Matching uses the layout and version, car, ruleset, build, surface category and trend, and track-temperature band. A stop recommendation requires confirmed live pace, the local car in the comparison, a verified open pit window, a bounded race horizon, and at least two measured same-direction pit cycles. The stop budget includes a conservative loss estimate and uses staying out to the horizon as the comparison. The decision record includes the reason when stronger evidence is missing. Completed captures can retain this decision timeline and qualified laps under `post-session/tire-crossover.json`.
+
+The December release notes expanded the per-car telemetry arrays and updated session YAML encoding. The strategy uses the variable-length normalized field, fitted compound table, and existing lap, phase, and wetness fields. The additive nullable `PitsOpen` value is decoded only when present in live or recorded SDK data. The SDK availability corpus already includes these fields. [iRacing December release notes](https://support.iracing.com/support/solutions/articles/31000180089-2027-season-1-initial-release-notes-2026-12-08-01-) · [SDK availability corpus](../fixtures/telemetry-analysis/sdk-field-availability-corpus.json)
+
 Show three separate conclusions in Pit Wall and feed the underlying evidence into Fuel V2. **Track drying** or **Track getting wetter** describes the surface. **Slicks faster** or **Wets faster** describes the pace measured on the two compounds. **Slick stop favored now** or **Wet stop favored now** means changing beats a named alternative after the cost of stopping. Each conclusion needs its own evidence.
 
 ## Signals and limits

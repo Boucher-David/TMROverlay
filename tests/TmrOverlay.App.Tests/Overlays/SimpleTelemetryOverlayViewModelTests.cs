@@ -1164,8 +1164,7 @@ public sealed class SimpleTelemetryOverlayViewModelTests
             snapshot,
             now,
             "Imperial",
-            new OverlaySettings { Id = "input-state" },
-            []);
+            new OverlaySettings { Id = "input-state" });
         Assert.Equal(Math.PI / 6d, renderModel.SteeringWheelAngle);
         Assert.Equal(-Math.PI / 6d, renderModel.SteeringWheelVisualAngle);
         Assert.Equal("+30 deg", renderModel.SteeringText);

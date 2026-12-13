@@ -44,7 +44,7 @@ export const pages = {
     bodyClass: 'input-state-page',
     renderWhenTelemetryUnavailable: true,
     fadeWhenTelemetryUnavailable: true,
-    refreshIntervalMilliseconds: 50,
+    refreshIntervalMilliseconds: 33,
     modelRoute: '/api/overlay-model/input-state',
     settingsRoute: '/api/input-state',
     settingsProperty: 'inputStateSettings'
@@ -1542,6 +1542,11 @@ export function pitWallReviewModel(variant = 'current') {
       teamCarNumber: hasTiming ? '46' : null,
       teamDriverName: hasTiming ? 'Noor Evans' : null,
       timing,
+      ...(variant === 'tire-decision' ? { tireCrossover: {
+        status: 'Wet stop favored now', evidence: 'observed_pace', surfaceTrend: 'wetting',
+        wetMinusSlickSeconds: -3.5, netSecondsSaved: 9, actionRecommended: true,
+        reason: 'compared_with_staying_out'
+      } } : {}),
       localCar: hasTiming && variant !== 'spectator' ? {
         carIdx: 10, fuelLiters: 42, measuredBurnLitersPerLap: 3.2, inService: false,
         requestedFuelLiters: 25, requestedTires: 4, fastRepairRequested: false
@@ -2276,7 +2281,7 @@ function inputStateDisplayModel(page, live, settings) {
       hasGraph,
       hasRail,
       hasContent,
-      sampleIntervalMilliseconds: 50,
+      sampleIntervalMilliseconds: 33,
       maximumTracePoints: 180,
       tracePointCount: trace.length,
       trace

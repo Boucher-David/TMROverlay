@@ -15,7 +15,7 @@ namespace TmrOverlay.App.Overlays.InputState;
 
 internal sealed class InputStateOverlayForm : PersistentOverlayForm, IUnitSystemAwareOverlay
 {
-    private const int RefreshIntervalMilliseconds = 50;
+    private const int RefreshIntervalMilliseconds = InputStateRenderModelBuilder.RefreshIntervalMilliseconds;
     private const int MaximumTracePoints = 180;
     private const int CompactLayoutWidthThreshold = 320;
     private const int CompactLayoutHeightThreshold = 180;
@@ -148,7 +148,7 @@ internal sealed class InputStateOverlayForm : PersistentOverlayForm, IUnitSystem
             var snapshotSucceeded = false;
             try
             {
-                snapshot = _liveTelemetrySource.Snapshot();
+                snapshot = _liveTelemetrySource.SnapshotWithInputTrace();
                 snapshot = snapshot with { Models = snapshot.CompleteModels() };
                 snapshotSucceeded = true;
             }
@@ -183,7 +183,7 @@ internal sealed class InputStateOverlayForm : PersistentOverlayForm, IUnitSystem
                     FormatStatus(_latestInputs),
                     OverlayChromeTone.Normal,
                     "source: local car telemetry");
-                AddTracePoint(_latestInputs);
+                UpdateTrace(snapshot);
             }
 
             _lastRefreshSequence = snapshot.Sequence;
@@ -216,8 +216,17 @@ internal sealed class InputStateOverlayForm : PersistentOverlayForm, IUnitSystem
         }
     }
 
-    private void AddTracePoint(LiveInputTelemetryModel inputs)
+    private void UpdateTrace(LiveTelemetrySnapshot snapshot)
     {
+        if (snapshot.InputTrace is not null)
+        {
+            _trace.Clear();
+            _trace.AddRange(InputStateRenderModelBuilder.TraceFor(snapshot).Select(point => new InputTracePoint(
+                point.Throttle, point.Brake, point.Clutch, point.BrakeAbsActive, point.Position, point.StartsSegment)));
+            return;
+        }
+
+        var inputs = snapshot.Models.Inputs;
         _trace.Add(new InputTracePoint(
             Throttle: Clamp01(inputs.Throttle),
             Brake: Clamp01(inputs.Brake),
@@ -682,8 +691,9 @@ internal sealed class InputStateOverlayForm : PersistentOverlayForm, IUnitSystem
         var points = _trace
             .Select((point, index) => (Value: select(point), Index: index))
             .Where(point => point.Value is { } value && value >= 0d)
-            .Select(point =>
-                TracePoint(graph, point.Index, point.Value!.Value))
+            .Select(point => (
+                Point: TracePoint(graph, point.Index, point.Value!.Value),
+                StartsSegment: _trace[point.Index].StartsSegment))
             .ToArray();
         if (points.Length < 2)
         {
@@ -695,12 +705,6 @@ internal sealed class InputStateOverlayForm : PersistentOverlayForm, IUnitSystem
         try
         {
             graphics.SetClip(graph, CombineMode.Intersect);
-            if (points.Length < 3)
-            {
-                graphics.DrawLines(pen, points);
-                return;
-            }
-
             using var path = SmoothTracePath(points);
             graphics.DrawPath(pen, path);
         }
@@ -733,7 +737,7 @@ internal sealed class InputStateOverlayForm : PersistentOverlayForm, IUnitSystem
             graphics.SetClip(graph, CombineMode.Intersect);
             for (var index = 1; index < _trace.Count; index++)
             {
-                if (!isActive(_trace[index]))
+                if (!isActive(_trace[index]) || _trace[index].StartsSegment)
                 {
                     continue;
                 }
@@ -760,23 +764,30 @@ internal sealed class InputStateOverlayForm : PersistentOverlayForm, IUnitSystem
         }
     }
 
-    private static PointF TracePoint(Rectangle graph, int index, double value)
+    private PointF TracePoint(Rectangle graph, int index, double value)
     {
-        var x = graph.Left + (float)index / Math.Max(1, MaximumTracePoints - 1) * graph.Width;
+        var position = _trace[index].Position ?? index / (double)Math.Max(1, MaximumTracePoints - 1);
+        var x = graph.Left + (float)position * graph.Width;
         var y = graph.Bottom - (float)Math.Clamp(value, 0d, 1d) * graph.Height;
         return new PointF(x, y);
     }
 
-    private static GraphicsPath SmoothTracePath(IReadOnlyList<PointF> points)
+    private static GraphicsPath SmoothTracePath(IReadOnlyList<(PointF Point, bool StartsSegment)> points)
     {
         var path = new GraphicsPath();
         path.StartFigure();
         for (var index = 0; index < points.Count - 1; index++)
         {
-            var p0 = index == 0 ? points[index] : points[index - 1];
-            var p1 = points[index];
-            var p2 = points[index + 1];
-            var p3 = index + 2 < points.Count ? points[index + 2] : p2;
+            var p1 = points[index].Point;
+            var p2 = points[index + 1].Point;
+            if (points[index + 1].StartsSegment)
+            {
+                path.StartFigure();
+                continue;
+            }
+
+            var p0 = index == 0 || points[index].StartsSegment ? p1 : points[index - 1].Point;
+            var p3 = index + 2 < points.Count && !points[index + 2].StartsSegment ? points[index + 2].Point : p2;
             var control1 = new PointF(
                 p1.X + (p2.X - p0.X) / 6f,
                 ClampSmoothTraceControlY(p1.Y + (p2.Y - p0.Y) / 6f, p1.Y, p2.Y));
@@ -1010,5 +1021,7 @@ internal sealed class InputStateOverlayForm : PersistentOverlayForm, IUnitSystem
         _logger.LogWarning(exception, "Input overlay {Stage} failed.", stage);
     }
 
-    private sealed record InputTracePoint(double? Throttle, double? Brake, double? Clutch, bool BrakeAbsActive);
+    private sealed record InputTracePoint(
+        double? Throttle, double? Brake, double? Clutch, bool BrakeAbsActive,
+        double? Position = null, bool StartsSegment = false);
 }

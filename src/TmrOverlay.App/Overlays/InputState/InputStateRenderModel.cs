@@ -44,7 +44,15 @@ internal sealed record InputStateTracePoint(
     double Throttle,
     double Brake,
     double Clutch,
-    bool BrakeAbsActive);
+    bool BrakeAbsActive)
+{
+    public double? Position { get; init; }
+
+    public bool StartsSegment { get; init; }
+
+    public static double PositionAt(IReadOnlyList<InputStateTracePoint> trace, int index) =>
+        trace[index].Position ?? index / (double)Math.Max(1, trace.Count - 1);
+}
 
 internal static class InputStateRenderModelBuilder
 {
@@ -57,29 +65,11 @@ internal static class InputStateRenderModelBuilder
         LiveTelemetrySnapshot snapshot,
         DateTimeOffset now,
         string unitSystem,
-        OverlaySettings settings,
-        List<InputStateTracePoint> trace)
+        OverlaySettings settings)
     {
         var inputs = snapshot.Models.Inputs;
         var viewModel = InputStateOverlayViewModel.From(snapshot, now, unitSystem);
         var isAvailable = viewModel.Tone is not SimpleTelemetryTone.Waiting && inputs.HasData;
-        if (isAvailable)
-        {
-            trace.Add(new InputStateTracePoint(
-                Clamp01(inputs.Throttle),
-                Clamp01(inputs.Brake),
-                Clamp01(inputs.Clutch),
-                inputs.BrakeAbsActive == true));
-            if (trace.Count > MaximumTracePoints)
-            {
-                trace.RemoveRange(0, trace.Count - MaximumTracePoints);
-            }
-        }
-        else
-        {
-            trace.Clear();
-        }
-
         var sessionKind = OverlayAvailabilityEvaluator.CurrentSessionKind(snapshot);
         var showThrottleTrace = BlockEnabled(settings, OverlayContentColumnSettings.InputThrottleTraceBlockId, sessionKind);
         var showBrakeTrace = BlockEnabled(settings, OverlayContentColumnSettings.InputBrakeTraceBlockId, sessionKind);
@@ -130,8 +120,35 @@ internal static class InputStateRenderModelBuilder
             hasRail,
             hasContent,
             RefreshIntervalMilliseconds,
-            MaximumTracePoints,
-            trace.ToArray());
+            snapshot.InputTrace is null ? MaximumTracePoints : LiveInputTraceHistory.MaximumSamples,
+            hasGraph ? TraceFor(snapshot) : []);
+    }
+
+    internal static IReadOnlyList<InputStateTracePoint> TraceFor(LiveTelemetrySnapshot snapshot)
+    {
+        if (snapshot.InputTrace is not { } samples)
+        {
+            var inputs = snapshot.Models.Inputs;
+            return [new InputStateTracePoint(
+                Clamp01(inputs.Throttle), Clamp01(inputs.Brake), Clamp01(inputs.Clutch), inputs.BrakeAbsActive == true)];
+        }
+
+        if (samples.Count == 0)
+        {
+            return [];
+        }
+
+        var latestSeconds = snapshot.LatestSample?.SessionTime is { } seconds
+            && double.IsFinite(seconds) && seconds >= 0d
+            ? seconds
+            : samples[^1].Seconds;
+        var startSeconds = latestSeconds - LiveInputTraceHistory.WindowSeconds;
+        return samples.Select(point => new InputStateTracePoint(
+            Clamp01(point.Throttle), Clamp01(point.Brake), Clamp01(point.Clutch), point.BrakeAbsActive)
+        {
+            Position = Math.Clamp((point.Seconds - startSeconds) / LiveInputTraceHistory.WindowSeconds, 0d, 1d),
+            StartsSegment = point.StartsSegment
+        }).ToArray();
     }
 
     public static bool HasEnabledContent(OverlaySettings settings, OverlaySessionKind? sessionKind = null)

@@ -33,7 +33,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
     private readonly DiagnosticsBundleService _diagnosticsBundleService;
     private readonly OverlayForensicsPackageService _forensicsPackageService;
     private readonly ILiveTelemetrySink _liveTelemetrySink;
-    private readonly ILiveTelemetrySource _liveTelemetrySource;
+    private readonly LiveTelemetryStore _liveTelemetrySource;
     private readonly TelemetryCaptureState _state;
     private readonly AppPerformanceState _performance;
     private readonly TelemetryEdgeCaseRecorder _edgeCaseRecorder;
@@ -1785,6 +1785,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                 SteeringWheelAngle: ReadNullableFiniteDouble(sdk, "SteeringWheelAngle"),
                 PlayerYawNorthRadians: ReadNullableFiniteDouble(sdk, "YawNorth"),
                 BrakeAbsActive: ReadNullableBoolean(sdk, "BrakeABSactive"),
+                PitsOpen: ReadNullableBoolean(sdk, "PitsOpen"),
                 EngineWarnings: ReadNullableInt32(sdk, "EngineWarnings"),
                 Voltage: ReadNullableFiniteDouble(sdk, "Voltage"),
                 WaterTempC: ReadNullableFiniteDouble(sdk, "WaterTemp"),
@@ -1895,7 +1896,8 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
             SourceId: _activeSourceId ?? capture?.CaptureId,
             StartedAtUtc: _activeStartedAtUtc ?? capture?.StartedAtUtc,
             DroppedFrameCount: capture?.DroppedFrameCount ?? 0,
-            SessionInfoSnapshotCount: capture?.SessionInfoSnapshotCount ?? _sessionInfoSnapshotCount);
+            SessionInfoSnapshotCount: capture?.SessionInfoSnapshotCount ?? _sessionInfoSnapshotCount,
+            TireEvidence: _liveTelemetrySource.TireCrossoverEvidence());
     }
 
     private async Task FinalizeCollectionAsync(
@@ -1911,6 +1913,12 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
         try
         {
             _state.MarkCaptureStopped();
+            if (capture is not null && finalization.TireEvidence is { } evidence
+                && (evidence.Laps.Count > 0 || evidence.Decisions.Count > 0))
+            {
+                PostSessionEvidence.Save(capture.DirectoryPath, PostSessionEvidence.TireCrossover, evidence, _logger);
+                _liveTelemetrySource.RememberTirePace(capture.CaptureId, evidence);
+            }
             // Finalize the session-segment recorder before slower capture,
             // history, and analysis work. That minimizes the reconnect gap
             // during which the next source must defer its first Fuel V2 frame.
@@ -1969,6 +1977,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                         buildSummarySucceeded);
                 }
 
+                PostSessionEvidence.Save(capture?.DirectoryPath, PostSessionEvidence.SessionSummary, summary, _logger);
                 var saveHistoryStarted = Stopwatch.GetTimestamp();
                 var saveHistorySucceeded = false;
                 try
@@ -1988,7 +1997,11 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                 var saveAnalysisSucceeded = false;
                 try
                 {
-                    await _postRaceAnalysisPipeline.SaveFromSummaryAsync(summary, CancellationToken.None).ConfigureAwait(false);
+                    var analysis = await _postRaceAnalysisPipeline.SaveFromSummaryAsync(summary, CancellationToken.None).ConfigureAwait(false);
+                    if (analysis is not null)
+                    {
+                        PostSessionEvidence.Save(capture?.DirectoryPath, PostSessionEvidence.RaceAnalysis, analysis, _logger);
+                    }
                     saveAnalysisSucceeded = true;
                 }
                 finally
@@ -2414,6 +2427,8 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
         CancellationToken cancellationToken)
     {
         await _postSessionArtifactSemaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var state = "processing";
+        string? reason = null;
         try
         {
             if (!Directory.Exists(captureDirectory))
@@ -2421,6 +2436,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                 return;
             }
 
+            WriteStatus();
             if (!CaptureSynthesisService.HasStableSynthesis(captureDirectory))
             {
                 await WriteCaptureSynthesisAsync(captureDirectory, captureId, cancellationToken).ConfigureAwait(false);
@@ -2433,22 +2449,56 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                     var ibtReady = await WaitForIRacingExitAsync(captureDirectory, captureId, cancellationToken).ConfigureAwait(false);
                     if (!ibtReady)
                     {
+                        state = "deferred";
+                        reason = "awaiting_sim_exit";
                         return;
                     }
                 }
                 else if (IsIRacingStillRunning(out var blocker))
                 {
                     RecordIbtAnalysisSkippedForRunningSim(captureDirectory, captureId, blocker, "sim_running");
+                    state = "deferred";
+                    reason = "sim_running";
                     return;
                 }
 
                 await WriteIbtAnalysisAsync(captureDirectory, captureId, cancellationToken).ConfigureAwait(false);
             }
+            else if (!_ibtOptions.Enabled)
+            {
+                SaveTrackMapResult(captureDirectory, captureId, "not_attempted", "ibt_analysis_disabled");
+            }
+
+            state = "complete";
+        }
+        catch (OperationCanceledException)
+        {
+            state = "deferred";
+            reason = "cancelled";
+            throw;
+        }
+        catch (Exception exception)
+        {
+            state = "failed";
+            reason = exception.GetType().Name;
+            throw;
         }
         finally
         {
+            if (Directory.Exists(captureDirectory))
+            {
+                WriteStatus();
+            }
             _postSessionArtifactSemaphore.Release();
         }
+
+        void WriteStatus() => PostSessionEvidence.Save(captureDirectory, PostSessionEvidence.ArtifactStatus, new
+        {
+            captureId,
+            state,
+            reason,
+            updatedAtUtc = DateTimeOffset.UtcNow
+        }, _logger);
     }
 
     private async Task WriteCaptureSynthesisAsync(
@@ -2547,12 +2597,13 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                     captureDirectory,
                     result.SourcePath,
                     result.ElapsedMilliseconds);
-                await TryGenerateTrackMapAsync(result.SourcePath, captureId, cancellationToken).ConfigureAwait(false);
+                await TryGenerateTrackMapAsync(captureDirectory, result.SourcePath, captureId, cancellationToken).ConfigureAwait(false);
                 return;
             }
 
             if (string.Equals(result.Status, IbtAnalysisStatus.SucceededWithWarnings, StringComparison.OrdinalIgnoreCase))
             {
+                SaveTrackMapResult(captureDirectory, captureId, "not_attempted", "ibt_analysis_has_warnings");
                 _events.Record("ibt_analysis_saved_with_warnings", properties);
                 _state.RecordWarning($"IBT analysis completed with warnings: {result.Reason ?? "unknown"}");
                 _logger.LogWarning(
@@ -2563,6 +2614,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                 return;
             }
 
+            SaveTrackMapResult(captureDirectory, captureId, "not_attempted", result.Reason ?? result.Status);
             _events.Record(
                 string.Equals(result.Status, IbtAnalysisStatus.Failed, StringComparison.OrdinalIgnoreCase)
                     ? "ibt_analysis_failed"
@@ -2589,6 +2641,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
         }
         catch (Exception exception)
         {
+            SaveTrackMapResult(captureDirectory, captureId, "not_attempted", "ibt_analysis_failed");
             _state.RecordWarning($"IBT analysis failed: {exception.Message}");
             _events.Record("ibt_analysis_failed", new Dictionary<string, string?>
             {
@@ -2601,12 +2654,14 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
     }
 
     private Task TryGenerateTrackMapAsync(
+        string captureDirectory,
         string? ibtPath,
         string? captureId,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(ibtPath))
         {
+            SaveTrackMapResult(captureDirectory, captureId, "not_attempted", "ibt_source_unavailable");
             return Task.CompletedTask;
         }
 
@@ -2614,6 +2669,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
         {
             if (!IsTrackMapGenerationEnabled())
             {
+                SaveTrackMapResult(captureDirectory, captureId, "skipped", "disabled_by_user");
                 _events.Record("track_map_generation_skipped", new Dictionary<string, string?>
                 {
                     ["captureId"] = captureId,
@@ -2626,6 +2682,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
             var track = _trackMapBuilder.ReadTrackIdentity(ibtPath, cancellationToken);
             if (_trackMapStore.HasCompleteMap(track))
             {
+                SaveTrackMapResult(captureDirectory, captureId, "skipped", "complete_map_already_exists");
                 _events.Record("track_map_generation_skipped", new Dictionary<string, string?>
                 {
                     ["captureId"] = captureId,
@@ -2638,6 +2695,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
             var build = _trackMapBuilder.BuildFromIbt(ibtPath, captureId, cancellationToken);
             if (build.Document is null)
             {
+                SaveTrackMapResult(captureDirectory, captureId, "rejected", "quality_gate", build.RejectionReasons);
                 _events.Record("track_map_generation_rejected", new Dictionary<string, string?>
                 {
                     ["captureId"] = captureId,
@@ -2648,6 +2706,12 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
             }
 
             var save = _trackMapStore.SaveIfImproved(build.Document);
+            if (save.Saved)
+            {
+                PostSessionEvidence.Save(captureDirectory, PostSessionEvidence.Geometry, build.Document, _logger);
+            }
+            SaveTrackMapResult(captureDirectory, captureId, save.Saved ? "generated" : "skipped",
+                save.Reason, mapFileName: Path.GetFileName(save.Path));
             _events.Record(save.Saved ? "track_map_generated" : "track_map_generation_skipped", new Dictionary<string, string?>
             {
                 ["captureId"] = captureId,
@@ -2673,6 +2737,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
         }
         catch (Exception exception)
         {
+            SaveTrackMapResult(captureDirectory, captureId, "failed", exception.GetType().Name);
             _events.Record("track_map_generation_failed", new Dictionary<string, string?>
             {
                 ["captureId"] = captureId,
@@ -2684,6 +2749,19 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
 
         return Task.CompletedTask;
     }
+
+    private void SaveTrackMapResult(
+        string captureDirectory, string? captureId, string state, string? reason,
+        IReadOnlyList<string>? rejectionReasons = null, string? mapFileName = null) =>
+        PostSessionEvidence.Save(captureDirectory, PostSessionEvidence.TrackMap, new
+        {
+            captureId,
+            state,
+            reason,
+            rejectionReasons,
+            mapFileName,
+            updatedAtUtc = DateTimeOffset.UtcNow
+        }, _logger);
 
     private bool IsTrackMapGenerationEnabled()
     {
@@ -2862,7 +2940,8 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
         string? SourceId,
         DateTimeOffset? StartedAtUtc,
         int DroppedFrameCount,
-        int SessionInfoSnapshotCount)
+        int SessionInfoSnapshotCount,
+        TireCrossoverSessionEvidence? TireEvidence = null)
     {
         public static CaptureFinalizationContext Empty { get; } = new(null, null, 0, 0);
     }

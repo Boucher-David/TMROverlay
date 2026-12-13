@@ -126,6 +126,7 @@ function installCanvasMock(window) {
     'save',
     'setLineDash',
     'setTransform',
+    'drawImage',
     'stroke',
     'strokeRect'
   ];

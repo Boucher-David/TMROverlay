@@ -797,7 +797,8 @@ internal sealed record HistoricalTelemetrySample(
     bool? IsReplayPlaying = null,
     IReadOnlyList<HistoricalCarProximity>? AllCars = null,
     HistoricalTireConditionSnapshot? TireCondition = null,
-    HistoricalPitServiceTireRequest? PitServiceTireRequest = null);
+    HistoricalPitServiceTireRequest? PitServiceTireRequest = null,
+    bool? PitsOpen = null);
 
 internal sealed record HistoricalCarProximity(
     int CarIdx,

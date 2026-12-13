@@ -80,3 +80,23 @@ test('Pit Wall review distinguishes waiting, delayed, and spectator data', async
   await expect(page.locator('[data-pit-wall-team]')).toContainText('Local car fuel and requests unavailable');
   await expect(page.locator('[data-pit-wall-rows] tr')).toHaveCount(3);
 });
+
+test('tire strategy stays prominent for a verified stop and clears when timing goes stale', async ({ page }) => {
+  let model = pitWallReviewModel('tire-decision');
+  await page.route('**/api/overlay-model/pit-wall*', route => route.fulfill({ json: { model } }));
+  await page.goto(`${server.baseUrl}/overlays/pit-wall?preview=race&view=obs`);
+  const cell = page.locator('[data-pit-wall-tires]');
+  await expect(cell).toBeVisible();
+  await expect(cell).toHaveAttribute('data-action', 'true');
+  await expect(cell).toContainText('Wet stop favored now');
+  await expect(cell).toContainText('Live comparison');
+  await expect(cell).toContainText('9.0 s estimated gain vs staying out');
+  const bounds = await cell.boundingBox();
+  const board = await page.locator('[data-pit-wall-board]').boundingBox();
+  expect(bounds.y + bounds.height).toBeLessThanOrEqual(board.y);
+  expect(bounds.width).toBeGreaterThanOrEqual(board.width - 1);
+
+  model = pitWallReviewModel('delayed');
+  await expect(cell).toBeHidden();
+  await expect(cell).not.toContainText('Wet stop favored now');
+});

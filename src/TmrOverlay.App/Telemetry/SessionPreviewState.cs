@@ -106,6 +106,11 @@ internal sealed class SessionPreviewLiveTelemetrySource : ILiveTelemetrySource
         return _previewState.TryBuildSnapshot(DateTimeOffset.UtcNow) ?? _inner.Snapshot();
     }
 
+    public LiveTelemetrySnapshot SnapshotWithInputTrace()
+    {
+        return _previewState.TryBuildSnapshot(DateTimeOffset.UtcNow) ?? _inner.SnapshotWithInputTrace();
+    }
+
     public LiveTelemetrySnapshot? LastActiveSnapshot()
     {
         return _inner.LastActiveSnapshot();

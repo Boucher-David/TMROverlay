@@ -317,9 +317,11 @@ internal sealed class LocalhostOverlayHostedService : IHostedService
                     return;
                 }
 
-                var modelSnapshot = overlayPage.RequiresTelemetry
-                    ? _liveTelemetrySource.Snapshot()
-                    : LiveTelemetrySnapshot.Empty;
+                var modelSnapshot = !overlayPage.RequiresTelemetry
+                    ? LiveTelemetrySnapshot.Empty
+                    : overlayPage.Id == "input-state"
+                        ? _liveTelemetrySource.SnapshotWithInputTrace()
+                        : _liveTelemetrySource.Snapshot();
                 var modelSettings = _settingsStore.Load();
                 if (_browserModelFactory.TryBuild(
                     overlayModelId,

@@ -143,7 +143,7 @@ internal static class Program
                         EmitModelRow(
                             writers[overlayId],
                             modelFactory,
-                            snapshot,
+                            overlayId == "input-state" ? liveStore.SnapshotWithInputTrace() : snapshot,
                             settings,
                             replay.Manifest.CaptureId,
                             semanticFrame,

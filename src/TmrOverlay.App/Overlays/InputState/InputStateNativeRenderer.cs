@@ -9,7 +9,7 @@ using static TmrOverlay.App.Overlays.DesignV2.DesignV2RenderPrimitives;
 
 namespace TmrOverlay.App.Overlays.InputState;
 
-internal sealed class InputStateNativeRenderer(string fontFamily)
+internal sealed class InputStateNativeRenderer(string fontFamily) : IDisposable
 {
     private const float InputGraphMinimumWidth = InputGeometry.GraphMinimumWidth;
     private const float InputGraphRailGap = InputGeometry.GraphRailGap;
@@ -29,12 +29,13 @@ internal sealed class InputStateNativeRenderer(string fontFamily)
     private static Color Green => OverlayTheme.DesignV2.Green;
     private static Color Error => OverlayTheme.DesignV2.Error;
 
-    private readonly List<InputStateTracePoint> _trace = [];
+    private readonly GraphicsPath _grid = new();
+    private RectangleF _gridBounds;
 
     public DesignV2OverlayModel BuildModel(
         LiveTelemetrySnapshot snapshot, DateTimeOffset now, string unitSystem, OverlaySettings settings)
     {
-        var inputModel = InputStateRenderModelBuilder.Build(snapshot, now, unitSystem, settings, _trace);
+        var inputModel = InputStateRenderModelBuilder.Build(snapshot, now, unitSystem, settings);
         return new DesignV2OverlayModel(
             "Inputs",
             inputModel.Status,
@@ -179,13 +180,13 @@ internal sealed class InputStateNativeRenderer(string fontFamily)
             var absSegments = new List<DesignV2LayoutTraceCurveSegment>();
             for (var index = 1; index < body.Trace.Count; index++)
             {
-                if (!body.Trace[index].BrakeAbsActive)
+                if (!body.Trace[index].BrakeAbsActive || body.Trace[index].StartsSegment)
                 {
                     continue;
                 }
 
-                var start = InputTracePoint(body.Trace[index - 1].Brake, index - 1, body.Trace.Count, graphRect);
-                var end = InputTracePoint(body.Trace[index].Brake, index, body.Trace.Count, graphRect);
+                var start = InputTracePoint(body.Trace[index - 1].Brake, index - 1, body.Trace, graphRect);
+                var end = InputTracePoint(body.Trace[index].Brake, index, body.Trace, graphRect);
                 absSegments.Add(new DesignV2LayoutTraceCurveSegment(start, start, end, end));
             }
 
@@ -220,12 +221,12 @@ internal sealed class InputStateNativeRenderer(string fontFamily)
             }
 
             var points = body.Trace
-                .Select((point, index) => InputTracePoint(select(point), index, body.Trace.Count, graphRect))
+                .Select((point, index) => InputTracePoint(select(point), index, body.Trace, graphRect))
                 .ToArray();
             series.Add(new DesignV2LayoutInputTraceSeries(kind, ColorHex(color), 2f)
             {
                 Points = points,
-                Curves = BuildSmoothTraceCurves(points)
+                Curves = BuildSmoothTraceCurves(points, body.Trace)
             });
         }
     }
@@ -254,14 +255,16 @@ internal sealed class InputStateNativeRenderer(string fontFamily)
         return lines;
     }
 
-    private static DesignV2LayoutPoint InputTracePoint(double value, int index, int count, RectangleF rect)
+    private static DesignV2LayoutPoint InputTracePoint(
+        double value, int index, IReadOnlyList<InputStateTracePoint> trace, RectangleF rect)
     {
         return LayoutPoint(
-            rect.Left + index / (float)Math.Max(1, count - 1) * rect.Width,
+            rect.Left + (float)InputStateTracePoint.PositionAt(trace, index) * rect.Width,
             rect.Bottom - (float)Math.Clamp(value, 0d, 1d) * rect.Height);
     }
 
-    private static IReadOnlyList<DesignV2LayoutTraceCurveSegment> BuildSmoothTraceCurves(IReadOnlyList<DesignV2LayoutPoint> points)
+    private static IReadOnlyList<DesignV2LayoutTraceCurveSegment> BuildSmoothTraceCurves(
+        IReadOnlyList<DesignV2LayoutPoint> points, IReadOnlyList<InputStateTracePoint> trace)
     {
         if (points.Count < 2)
         {
@@ -271,10 +274,15 @@ internal sealed class InputStateNativeRenderer(string fontFamily)
         var curves = new List<DesignV2LayoutTraceCurveSegment>();
         for (var index = 0; index < points.Count - 1; index++)
         {
-            var p0 = index == 0 ? points[index] : points[index - 1];
+            if (trace[index + 1].StartsSegment)
+            {
+                continue;
+            }
+
+            var p0 = index == 0 || trace[index].StartsSegment ? points[index] : points[index - 1];
             var p1 = points[index];
             var p2 = points[index + 1];
-            var p3 = index + 2 < points.Count ? points[index + 2] : p2;
+            var p3 = index + 2 < points.Count && !trace[index + 2].StartsSegment ? points[index + 2] : p2;
             var control1 = LayoutPoint(
                 p1.X + (p2.X - p0.X) / 6f,
                 ClampSmoothInputControlY(p1.Y + (p2.Y - p0.Y) / 6f, p1.Y, p2.Y));
@@ -338,15 +346,25 @@ internal sealed class InputStateNativeRenderer(string fontFamily)
         }
     }
 
-    private static void DrawInputGrid(Graphics graphics, RectangleF rect)
+    private void DrawInputGrid(Graphics graphics, RectangleF rect)
     {
-        using var pen = new Pen(Color.FromArgb(46, TextMuted), 1);
-        for (var step = 1; step < 4; step++)
+        if (_gridBounds != rect)
         {
-            var y = rect.Top + rect.Height * step / 4f;
-            graphics.DrawLine(pen, rect.Left, y, rect.Right, y);
+            _gridBounds = rect;
+            _grid.Reset();
+            for (var step = 1; step < 4; step++)
+            {
+                var y = rect.Top + rect.Height * step / 4f;
+                _grid.StartFigure();
+                _grid.AddLine(rect.Left, y, rect.Right, y);
+            }
         }
+
+        using var pen = new Pen(Color.FromArgb(46, TextMuted), 1);
+        graphics.DrawPath(pen, _grid);
     }
+
+    public void Dispose() => _grid.Dispose();
 
     private static void DrawInputTrace(
         Graphics graphics,
@@ -368,36 +386,22 @@ internal sealed class InputStateNativeRenderer(string fontFamily)
             EndCap = LineCap.Round,
             LineJoin = LineJoin.Round
         };
-        var points = trace.Select((point, index) => new PointF(
-            rect.Left + index / (float)Math.Max(1, trace.Count - 1) * rect.Width,
-            rect.Bottom - (float)Math.Clamp(select(point), 0d, 1d) * rect.Height)).ToArray();
-        if (points.Length > 1)
+        var points = trace.Select((point, index) => InputTracePoint(select(point), index, trace, rect)).ToArray();
+        using var path = new GraphicsPath();
+        DesignV2LayoutPoint? last = null;
+        foreach (var curve in BuildSmoothTraceCurves(points, trace))
         {
-            using var path = SmoothInputTracePath(points);
-            graphics.DrawPath(pen, path);
-        }
-    }
+            if (last != curve.Start)
+            {
+                path.StartFigure();
+            }
 
-    private static GraphicsPath SmoothInputTracePath(IReadOnlyList<PointF> points)
-    {
-        var path = new GraphicsPath();
-        path.StartFigure();
-        for (var index = 0; index < points.Count - 1; index++)
-        {
-            var p0 = index == 0 ? points[index] : points[index - 1];
-            var p1 = points[index];
-            var p2 = points[index + 1];
-            var p3 = index + 2 < points.Count ? points[index + 2] : p2;
-            var control1 = new PointF(
-                p1.X + (p2.X - p0.X) / 6f,
-                ClampSmoothInputControlY(p1.Y + (p2.Y - p0.Y) / 6f, p1.Y, p2.Y));
-            var control2 = new PointF(
-                p2.X - (p3.X - p1.X) / 6f,
-                ClampSmoothInputControlY(p2.Y - (p3.Y - p1.Y) / 6f, p1.Y, p2.Y));
-            path.AddBezier(p1, control1, control2, p2);
+            path.AddBezier(curve.Start.X, curve.Start.Y, curve.Control1.X, curve.Control1.Y,
+                curve.Control2.X, curve.Control2.Y, curve.End.X, curve.End.Y);
+            last = curve.End;
         }
 
-        return path;
+        graphics.DrawPath(pen, path);
     }
 
     private static float ClampSmoothInputControlY(float value, float segmentStartY, float segmentEndY)
@@ -421,15 +425,15 @@ internal sealed class InputStateNativeRenderer(string fontFamily)
         };
         for (var index = 1; index < trace.Count; index++)
         {
-            if (!trace[index].BrakeAbsActive)
+            if (!trace[index].BrakeAbsActive || trace[index].StartsSegment)
             {
                 continue;
             }
 
             var previous = trace[index - 1];
             var current = trace[index];
-            var x1 = rect.Left + (index - 1) / (float)Math.Max(1, trace.Count - 1) * rect.Width;
-            var x2 = rect.Left + index / (float)Math.Max(1, trace.Count - 1) * rect.Width;
+            var x1 = rect.Left + (float)InputStateTracePoint.PositionAt(trace, index - 1) * rect.Width;
+            var x2 = rect.Left + (float)InputStateTracePoint.PositionAt(trace, index) * rect.Width;
             var y1 = rect.Bottom - (float)Math.Clamp(previous.Brake, 0d, 1d) * rect.Height;
             var y2 = rect.Bottom - (float)Math.Clamp(current.Brake, 0d, 1d) * rect.Height;
             graphics.DrawLine(pen, x1, y1, x2, y2);

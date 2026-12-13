@@ -382,7 +382,7 @@ BROWSER_ONLY_OVERLAY_IDS = {
 }
 
 BROWSER_WORKSPACE_OVERLAY_IDS = {"pit-wall"}
-PIT_WALL_SCREENSHOT_VARIANTS = ("spectator", "delayed", "waiting")
+PIT_WALL_SCREENSHOT_VARIANTS = ("spectator", "delayed", "waiting", "tire-decision")
 
 BROWSER_FULL_CANVAS_COMPARISON_OVERLAYS: set[str] = set()
 
@@ -2605,6 +2605,20 @@ def validate_pit_wall_manifest(path: str, screenshot: dict[str, object], failure
             failures.append(f"{path}: Pit Wall {field} should equal {expected!r}, got {evidence.get(field)!r}")
     if screenshot.get("bodyKind") != "pit-wall" or screenshot.get("status") != status or screenshot.get("shouldRender") is not True:
         failures.append(f"{path}: incorrect Pit Wall model kind, status, or availability")
+    if variant == "tire-decision":
+        require_equal(path, "Pit Wall tire decision visibility", evidence.get("tireDecisionVisible"), True, failures)
+        require_equal(path, "Pit Wall tire stop recommendation", evidence.get("tireStopRecommended"), True, failures)
+        require_equal(path, "Pit Wall tire decision", evidence.get("tireDecision"), "Wet stop favored now", failures)
+        if "Live comparison" not in str(evidence.get("tireEvidence")):
+            failures.append(f"{path}: Pit Wall tire strategy requires visible pace provenance")
+        strategy = typed_dict(evidence.get("tireDecisionBounds"))
+        board = typed_dict(evidence.get("boardBounds"))
+        if (strategy.get("width", 0) < board.get("width", 0) - 1
+                or strategy.get("height", 0) <= 0
+                or strategy.get("y", 0) + strategy.get("height", 0) > board.get("y", 0)):
+            failures.append(f"{path}: Pit Wall tire strategy must span the board above timing")
+    elif evidence.get("tireDecisionVisible") or evidence.get("tireDecision"):
+        failures.append(f"{path}: Pit Wall unexpectedly displayed a tire decision")
     team, pit, pinned = (str(evidence.get(key) or "") for key in ("team", "pit", "pinnedCar"))
     if live:
         if "#46" not in team or "#46" not in pinned:

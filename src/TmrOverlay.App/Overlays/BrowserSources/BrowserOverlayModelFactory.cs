@@ -86,7 +86,6 @@ internal sealed class BrowserOverlayModelFactory
     private readonly List<BrowserGapDriverChangeMarker> _gapDriverChanges = [];
     private readonly Dictionary<int, BrowserGapCarRenderState> _gapCarRenderStates = [];
     private readonly Dictionary<int, BrowserGapDriverIdentity> _gapDriverIdentities = [];
-    private readonly List<InputStateTracePoint> _inputTrace = [];
     private HistoricalComboIdentity? _cachedHistoryCombo;
     private SessionHistoryLookupResult? _cachedHistory;
     private DateTimeOffset _cachedHistoryAtUtc;
@@ -98,7 +97,7 @@ internal sealed class BrowserOverlayModelFactory
     private bool _cachedTrackMapIncludeUserMaps;
     private DateTimeOffset _nextTrackMapReloadAtUtc;
     private BrowserGapReferenceContext? _lastGapReferenceContext;
-    private long? _lastGapSequence;
+    private readonly GapHistoryCursor _gapHistory = new();
     private double? _latestGapAxisSeconds;
     private double? _gapTrendStartAxisSeconds;
     private double? _lastGapLapReferenceSeconds;
@@ -716,13 +715,9 @@ internal sealed class BrowserOverlayModelFactory
         IReadOnlyList<double> points;
         lock (_gapSync)
         {
-            if (isRace && hasLiveGapData)
-            {
-                RecordGapSnapshot(snapshot, gap, settings);
-            }
-
             if (isRace
                 && hasLiveGapData
+                && RecordGapSnapshot(snapshot, gap, settings)
                 && viewModel.FocusedTrendPointSeconds is { } seconds
                 && ShouldAcceptGapPoint(snapshot, seconds))
             {
@@ -824,7 +819,7 @@ internal sealed class BrowserOverlayModelFactory
     {
         var overlay = FindOverlay(settings, InputStateOverlayDefinition.Definition.Id)
             ?? new OverlaySettings { Id = InputStateOverlayDefinition.Definition.Id };
-        var inputModel = InputStateRenderModelBuilder.Build(snapshot, now, unitSystem, overlay, _inputTrace);
+        var inputModel = InputStateRenderModelBuilder.Build(snapshot, now, unitSystem, overlay);
         return new BrowserOverlayDisplayModel(
             InputStateOverlayDefinition.Definition.Id,
             InputStateOverlayDefinition.Definition.DisplayName,
@@ -992,18 +987,17 @@ internal sealed class BrowserOverlayModelFactory
         return Math.Abs(nextSeconds - previousSeconds) <= maximumJump;
     }
 
-    private void RecordGapSnapshot(LiveTelemetrySnapshot snapshot, LiveLeaderGapSnapshot gap, ApplicationSettings settings)
+    private bool RecordGapSnapshot(LiveTelemetrySnapshot snapshot, LiveLeaderGapSnapshot gap, ApplicationSettings settings)
     {
-        if (_lastGapSequence == snapshot.Sequence)
-        {
-            return;
-        }
-
         var modelSnapshot = snapshot with { Models = snapshot.CompleteModels() };
-        _lastGapSequence = snapshot.Sequence;
         var timestamp = snapshot.LastUpdatedAtUtc
             ?? DateTimeOffset.UtcNow;
         var axisSeconds = SelectGapAxisSeconds(timestamp, modelSnapshot.Models.Session.SessionTimeSeconds);
+        if (!_gapHistory.TryAdvance(snapshot, axisSeconds, out var newSession))
+        {
+            return false;
+        }
+
         _latestGapAxisSeconds = axisSeconds;
         if (_gapTrendStartAxisSeconds is null || axisSeconds < _gapTrendStartAxisSeconds.Value)
         {
@@ -1012,7 +1006,7 @@ internal sealed class BrowserOverlayModelFactory
 
         var lapReferenceSeconds = GapToLeaderLiveModelAdapter.SelectLapReferenceSeconds(modelSnapshot);
         var context = SelectGapReferenceContext(modelSnapshot);
-        if (_lastGapReferenceContext is not null && _lastGapReferenceContext != context)
+        if (newSession || (_lastGapReferenceContext is not null && _lastGapReferenceContext != context))
         {
             ResetGapReferenceContext(axisSeconds);
         }
@@ -1066,6 +1060,7 @@ internal sealed class BrowserOverlayModelFactory
 
         UpdateGapCarRenderStates(modelSnapshot, gap, settings, axisSeconds, lapReferenceSeconds);
         PruneGapSeries(axisSeconds);
+        return true;
     }
 
     private void ResetGapReferenceContext(double axisSeconds)

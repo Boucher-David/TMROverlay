@@ -39,7 +39,16 @@ public sealed class LanTelemetryShareTests
         var capture = new TelemetryCaptureState();
         var now = DateTimeOffset.UtcNow;
         var live = SessionPreviewTelemetryFixtures.Build(OverlaySessionKind.Race, now, 1);
-        live = live with { LatestSample = live.LatestSample! with { FuelUsePerHourKg = double.NaN } };
+        var strategy = TireCrossoverDecision.Evaluate("wetting", 0, 8, 0, 2.4) with
+        {
+            Audit = new TireCrossoverAudit(42, "fixture-car", 4, 0.11, false, null, null,
+                [new TireComparatorLap(42, false, 95d, 240d, false)])
+        };
+        live = live with
+        {
+            LatestSample = live.LatestSample! with { FuelUsePerHourKg = double.NaN },
+            TireCrossover = strategy
+        };
         using var failures = new OverlayFailureLogProvider();
         var history = new SessionHistoryQueryService(new SessionHistoryOptions
         {
@@ -55,7 +64,9 @@ public sealed class LanTelemetryShareTests
             new LiveOverlayWindowCaptureStore(storage),
             failures,
             NullLogger<LanTelemetryShare>.Instance,
-            findListenAddress: () => IPAddress.Loopback);
+            findListenAddress: () => IPAddress.Loopback,
+            postSession: new LanPostSessionArtifacts(storage, new IbtAnalysisOptions { TelemetryRoot = root },
+                new LiveModelParityOptions(), new LiveOverlayDiagnosticsOptions(), new FuelV2CaptureOptions()));
 
         try
         {
@@ -72,11 +83,19 @@ public sealed class LanTelemetryShareTests
             Assert.Equal(HttpStatusCode.Unauthorized, unauthorized.StatusCode);
             using var unauthorizedCrop = await client.GetAsync("/api/windows/flags");
             Assert.Equal(HttpStatusCode.Unauthorized, unauthorizedCrop.StatusCode);
+            using var unauthorizedResults = await client.GetAsync("/api/results");
+            Assert.Equal(HttpStatusCode.Unauthorized, unauthorizedResults.StatusCode);
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", url.Fragment[1..]);
             using var json = JsonDocument.Parse(await client.GetStringAsync("/api/live"));
             Assert.Equal("NaN", json.RootElement.GetProperty("live")
                 .GetProperty("latestSample").GetProperty("fuelUsePerHourKg").GetString());
             Assert.NotEmpty(json.RootElement.GetProperty("overlayModels").EnumerateObject());
+            var capturedStrategy = json.RootElement.GetProperty("live").GetProperty("tireCrossover");
+            var displayedStrategy = json.RootElement.GetProperty("overlayModels").GetProperty("pit-wall")
+                .GetProperty("model").GetProperty("pitWall").GetProperty("tireCrossover");
+            Assert.Equal("Wet option worth assessing", capturedStrategy.GetProperty("status").GetString());
+            Assert.Equal(capturedStrategy.GetRawText(), displayedStrategy.GetRawText());
+            Assert.Single(capturedStrategy.GetProperty("audit").GetProperty("laps").EnumerateArray());
 
             using var complete = await client.GetAsync("/api/raw/telemetry.bin");
             Assert.Equal(68, (await complete.Content.ReadAsByteArrayAsync()).Length);
@@ -87,6 +106,35 @@ public sealed class LanTelemetryShareTests
             Assert.Equal(HttpStatusCode.PartialContent, range.StatusCode);
             Assert.Equal(4, (await range.Content.ReadAsByteArrayAsync()).Length);
             Assert.Equal(68, range.Content.Headers.ContentRange?.Length);
+
+            capture.MarkCaptureStopped();
+            capture.MarkCaptureStarted(Path.Combine(storage.CaptureRoot, "capture-20261213-130000-000"), now.AddHours(1));
+            using (var emptyIndex = JsonDocument.Parse(await client.GetStringAsync("/api/results")))
+            {
+                Assert.Empty(emptyIndex.RootElement.GetProperty("captures").EnumerateArray());
+            }
+            PostSessionEvidence.Save(capturePath, PostSessionEvidence.TrackMap, new { State = "generated" },
+                NullLogger.Instance);
+            PostSessionEvidence.Save(capturePath, PostSessionEvidence.Geometry, new { TrackId = 352 },
+                NullLogger.Instance);
+            PostSessionEvidence.Save(capturePath, PostSessionEvidence.TireCrossover,
+                new TireCrossoverSessionEvidence([], [new TireCrossoverEvent(240d, strategy, 14501, 17)]),
+                NullLogger.Instance);
+            File.WriteAllText(Path.Combine(capturePath, "ignore-me.json"), "{}");
+            using var index = JsonDocument.Parse(await client.GetStringAsync("/api/results"));
+            var completed = Assert.Single(index.RootElement.GetProperty("captures").EnumerateArray());
+            Assert.Equal(captureId, completed.GetProperty("captureId").GetString());
+            Assert.Equal(3, completed.GetProperty("artifacts").GetArrayLength());
+            using var downloaded = await client.GetAsync($"/api/results/{captureId}/track-map-geometry");
+            Assert.Equal(HttpStatusCode.OK, downloaded.StatusCode);
+            Assert.Equal(captureId, Assert.Single(downloaded.Headers.GetValues("X-Tmr-Capture-Id")));
+            using var result = JsonDocument.Parse(await downloaded.Content.ReadAsStringAsync());
+            Assert.Equal(352, result.RootElement.GetProperty("trackId").GetInt32());
+            using var tireEvidence = JsonDocument.Parse(await client.GetStringAsync($"/api/results/{captureId}/tire-crossover"));
+            var savedDecision = Assert.Single(tireEvidence.RootElement.GetProperty("decisions").EnumerateArray());
+            Assert.Equal(14501, savedDecision.GetProperty("sdkTick").GetInt32());
+            Assert.Equal(17, savedDecision.GetProperty("sessionInfoUpdate").GetInt32());
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/results/{captureId}/ignore-me.json")).StatusCode);
             Assert.Null(await service.SetEnabledAsync(false));
             Assert.Null(service.Url);
         }

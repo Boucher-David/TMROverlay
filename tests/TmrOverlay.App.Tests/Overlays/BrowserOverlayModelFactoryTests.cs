@@ -1841,8 +1841,7 @@ SessionInfo:
         Assert.DoesNotContain(graph.DriverChanges, marker => marker.CarIdx == 63 && marker.IsReference);
     }
 
-    [KnownGapHistoryRegression]
-    [Trait("Category", "KnownLiveRegression")]
+    [Fact]
     public void GapToLeaderNewSession_ClearsHistoryWithSameFocusSlotAndClass()
     {
         var factory = new BrowserOverlayModelFactory(new SessionHistoryQueryService(new SessionHistoryOptions
@@ -1881,8 +1880,7 @@ SessionInfo:
         Assert.Collection(reference.Points, point => Assert.Equal(10d, point.AxisSeconds));
     }
 
-    [KnownGapHistoryRegression]
-    [Trait("Category", "KnownLiveRegression")]
+    [Fact]
     public void GapToLeaderLateObserver_DoesNotMutateHistoryAfterTheSameFrameWasPublished()
     {
         var history = new SessionHistoryQueryService(new SessionHistoryOptions
@@ -1914,17 +1912,6 @@ SessionInfo:
         ReadFocusSeries(observed, 101);
         var actual = ReadFocusSeries(observed, 102);
         Assert.Equal(expected, actual);
-    }
-
-    private sealed class KnownGapHistoryRegressionAttribute : FactAttribute
-    {
-        public KnownGapHistoryRegressionAttribute()
-        {
-            if (Environment.GetEnvironmentVariable("TMR_RUN_KNOWN_LIVE_REGRESSIONS") != "1")
-            {
-                Skip = "Set TMR_RUN_KNOWN_LIVE_REGRESSIONS=1 to reproduce the known Gap history defects.";
-            }
-        }
     }
 
     [Fact]

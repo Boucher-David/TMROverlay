@@ -296,7 +296,7 @@ internal sealed class LiveOverlayWindowCaptureStore
                     graphics.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size, CopyPixelOperation.SourceCopy);
                 }
 
-                bitmap.Save(path, ImageFormat.Png);
+                SaveCrop(bitmap, path);
                 return new LiveOverlayCaptureAttempt(fileName, "screen", capturedAtUtc, null, signature);
             }
             catch (Exception exception)
@@ -381,7 +381,7 @@ internal sealed class LiveOverlayWindowCaptureStore
             using var bitmap = new Bitmap(size.Width, size.Height);
             form.DrawToBitmap(bitmap, new Rectangle(Point.Empty, size));
             ApplyTransparencyKeyForCapture(bitmap, form.TransparencyKey);
-            bitmap.Save(path, ImageFormat.Png);
+            SaveCrop(bitmap, path);
             return new LiveOverlayCaptureAttempt(fileName, "form-render-fallback", capturedAtUtc, screenCaptureError, signature);
         }
         catch (Exception exception)
@@ -390,6 +390,20 @@ internal sealed class LiveOverlayWindowCaptureStore
                 ? exception.Message
                 : $"{screenCaptureError}; fallback: {exception.Message}";
             return new LiveOverlayCaptureAttempt(null, null, null, error, signature);
+        }
+    }
+
+    private static void SaveCrop(Bitmap bitmap, string path)
+    {
+        var temporaryPath = path + ".tmp";
+        try
+        {
+            bitmap.Save(temporaryPath, ImageFormat.Png);
+            File.Move(temporaryPath, path, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(temporaryPath);
         }
     }
 

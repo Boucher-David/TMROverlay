@@ -1,6 +1,6 @@
 # Capture Format
 
-Raw capture is normally an opt-in diagnostic/development mode. The current `v1.3` branch intentionally overrides that default with `TelemetryCapture:RawCaptureEnabled=true` and enables the factual `FuelV2Overlay` for Windows evidence collection; restore both settings to `false` before merging any PR. When raw capture is `true`, each live capture produces a directory with four core artifacts:
+Raw capture is an opt-in diagnostic and development mode. Enable Enhanced iRacing Telemetry Capture in Support or set `TMR_TelemetryCapture__RawCaptureEnabled=true` before starting the Windows app. The factual Fuel V2 display has its own opt-in. When raw capture is `true`, each live capture produces a directory with four core artifacts:
 
 - `capture-manifest.json`
 - `telemetry-schema.json`

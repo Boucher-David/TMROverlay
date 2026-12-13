@@ -35,7 +35,8 @@ internal sealed class LanTelemetryShare(
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals
     };
     private static readonly Regex SessionSnapshot = new(@"\Asession-info/session-[0-9]+\.yaml\z", RegexOptions.CultureInvariant);
     private readonly ILiveTelemetrySource _telemetry = telemetry;
@@ -166,7 +167,7 @@ internal sealed class LanTelemetryShare(
         context.Response.Headers.CacheControl = "no-store";
         context.Response.Headers["Referrer-Policy"] = "no-referrer";
         context.Response.Headers["X-Content-Type-Options"] = "nosniff";
-        context.Response.Headers["Content-Security-Policy"] = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'";
+        context.Response.Headers["Content-Security-Policy"] = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src blob:; frame-ancestors 'none'";
 
         if (!HttpMethods.IsGet(context.Request.Method))
         {
@@ -190,7 +191,11 @@ internal sealed class LanTelemetryShare(
         }
         else if (path.StartsWithSegments("/api/raw", out var file))
         {
-            response = feed.RawFile(file.Value?.TrimStart('/') ?? string.Empty);
+            response = feed.RawFile(file.Value?.TrimStart('/') ?? string.Empty, context.Response);
+        }
+        else if (path.StartsWithSegments("/api/windows", out var crop))
+        {
+            response = feed.WindowCrop(crop.Value?.TrimStart('/') ?? string.Empty);
         }
         else
         {
@@ -292,7 +297,33 @@ internal sealed class LanTelemetryShare(
             return _performance;
         }
 
-        public IResult RawFile(string relative)
+        public IResult WindowCrop(string overlayId)
+        {
+            if (!owner._windows.Options.CaptureScreenshots)
+            {
+                return Results.NotFound();
+            }
+
+            var window = owner._windows.Snapshot().Overlays.FirstOrDefault(
+                state => string.Equals(state.OverlayId, overlayId, StringComparison.Ordinal));
+            if (window?.ScreenshotPath is not { } fileName)
+            {
+                return Results.NotFound();
+            }
+
+            try
+            {
+                var stream = new FileStream(Path.Combine(owner._windows.CaptureRoot, fileName),
+                    FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+                return Results.File(stream, "image/png");
+            }
+            catch (IOException)
+            {
+                return Results.NotFound();
+            }
+        }
+
+        public IResult RawFile(string relative, HttpResponse response)
         {
             if (relative is not ("telemetry.bin" or "capture-manifest.json" or "telemetry-schema.json" or "latest-session.yaml")
                 && !SessionSnapshot.IsMatch(relative))
@@ -309,9 +340,23 @@ internal sealed class LanTelemetryShare(
                 try
                 {
                     var source = new FileStream(Path.Combine(_captureDirectory, relative), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                    return Results.File(source, "application/octet-stream", enableRangeProcessing: true);
+                    try
+                    {
+                        var length = relative == "telemetry.bin"
+                            ? RawCaptureReplayReader.GetCompleteFileLength(source)
+                            : source.Length;
+                        source.Position = 0;
+                        response.Headers["X-Tmr-Capture-Id"] = Path.GetFileName(_captureDirectory);
+                        return Results.File(new CaptureDownloadStream(source, length),
+                            "application/octet-stream", enableRangeProcessing: true);
+                    }
+                    catch
+                    {
+                        source.Dispose();
+                        throw;
+                    }
                 }
-                catch (IOException)
+                catch (Exception exception) when (exception is IOException or InvalidDataException)
                 {
                     return Results.NotFound();
                 }
@@ -333,10 +378,50 @@ internal sealed class LanTelemetryShare(
             {
                 return null;
             }
-            catch (Exception exception) when (exception is JsonException or InvalidOperationException)
+            catch (Exception exception) when (exception is JsonException or InvalidDataException or InvalidOperationException or ArgumentOutOfRangeException)
             {
                 return null;
             }
         }
+    }
+
+    // Raw writing can continue while ASP.NET sends the response. Seek and read against the
+    // length captured with the request so range metadata and the bytes sent stay consistent.
+    private sealed class CaptureDownloadStream(Stream source, long length) : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => true;
+        public override bool CanWrite => false;
+        public override long Length => length;
+        public override long Position { get => source.Position; set => source.Position = value; }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            ValidateBufferArguments(buffer, offset, count);
+            return source.Read(buffer, offset, Readable(count));
+        }
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+            => source.ReadAsync(buffer[..Readable(buffer.Length)], cancellationToken);
+
+        public override long Seek(long offset, SeekOrigin origin)
+            => origin == SeekOrigin.End
+                ? source.Seek(checked(length + offset), SeekOrigin.Begin)
+                : source.Seek(offset, origin);
+
+        public override void Flush() { }
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                source.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+
+        private int Readable(int requested) => (int)Math.Clamp(length - Position, 0L, requested);
     }
 }

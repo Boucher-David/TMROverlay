@@ -23,12 +23,13 @@ public sealed class TelemetryCaptureOptionsTests
     }
 
     [Fact]
-    public void AppSettingsJson_EnablesRawCaptureForV13BranchEvidence()
+    public void AppSettingsJson_LeavesEnhancedRawCaptureAndFuelV2OverlayOptIn()
     {
         var path = FindRepoRootFile("src/TmrOverlay.App/appsettings.json");
         var json = JsonNode.Parse(File.ReadAllText(path));
 
-        Assert.True(((bool?)json?["TelemetryCapture"]?["RawCaptureEnabled"]) == true);
+        Assert.False(((bool?)json?["TelemetryCapture"]?["RawCaptureEnabled"]) ?? true);
+        Assert.False(((bool?)json?["FuelV2Overlay"]?["Enabled"]) ?? true);
         Assert.False(((bool?)json?["TelemetryEdgeCases"]?["Enabled"]) ?? true);
         Assert.False(((bool?)json?["LiveModelParity"]?["Enabled"]) ?? true);
         Assert.True(((bool?)json?["LiveOverlayDiagnostics"]?["Enabled"]) == true);

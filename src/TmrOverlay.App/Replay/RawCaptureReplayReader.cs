@@ -35,6 +35,27 @@ internal sealed class RawCaptureReplayReader
 
     public IReadOnlyDictionary<string, TelemetryVariableSchema> Schema { get; }
 
+    internal static long GetCompleteFileLength(Stream stream)
+    {
+        var length = stream.Length;
+        if (length < FileHeaderSize)
+        {
+            return 0;
+        }
+
+        Span<byte> header = stackalloc byte[FileHeaderSize];
+        ReadExactly(stream, header);
+        ValidateFileHeader(header);
+        var payloadSize = BinaryPrimitives.ReadInt32LittleEndian(header[16..]);
+        if (payloadSize <= 0 || payloadSize > 1024 * 1024)
+        {
+            throw new InvalidDataException("Unsupported raw capture frame size.");
+        }
+
+        var recordSize = FrameHeaderSize + payloadSize;
+        return FileHeaderSize + (length - FileHeaderSize) / recordSize * recordSize;
+    }
+
     public TelemetryFrameEnvelope? ReadLatestCompleteFrame()
     {
         using var stream = new FileStream(_telemetryPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);

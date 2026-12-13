@@ -16,6 +16,24 @@ namespace TmrOverlay.App.Tests.Replay;
 public sealed class ReplayTelemetryHostedServiceTests
 {
     [Fact]
+    public void RawCaptureDownloadLength_EndsAtLastCompleteFrame()
+    {
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
+        writer.Write("TMRCAP01"u8);
+        writer.Write(1);
+        writer.Write(60);
+        writer.Write(4);
+        writer.Write(1);
+        writer.Write(0L);
+        writer.Write(new byte[32 + 4]);
+        writer.Write(new byte[16]);
+        stream.Position = 0;
+
+        Assert.Equal(68, RawCaptureReplayReader.GetCompleteFileLength(stream));
+    }
+
+    [Fact]
     public void FromConfiguration_ParsesReplayFilters()
     {
         var configuration = new ConfigurationBuilder()

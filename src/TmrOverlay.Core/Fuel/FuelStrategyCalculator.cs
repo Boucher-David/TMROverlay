@@ -24,7 +24,12 @@ internal static partial class FuelStrategyCalculator
     {
         ArgumentNullException.ThrowIfNull(activeTeamCar);
         var inputs = FuelStrategyInputs.FromCurrentRemoteActiveTeamCar(activeTeamCar);
-        return From(inputs, SessionHistoryLookupResult.Empty(HistoricalComboIdentity.From(inputs.Context)));
+        var strategy = From(inputs, SessionHistoryLookupResult.Empty(HistoricalComboIdentity.From(inputs.Context)));
+        return strategy with
+        {
+            FuelPerLapMinimumLiters = strategy.MeasuredFuelPerLapMinimumLiters,
+            FuelPerLapMaximumLiters = strategy.MeasuredFuelPerLapMaximumLiters
+        };
     }
 
     private static FuelStrategySnapshot From(FuelStrategyInputs inputs, SessionHistoryLookupResult history)

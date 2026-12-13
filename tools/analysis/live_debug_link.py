@@ -2,6 +2,7 @@
 """Send live Windows overlay evidence to a developer machine on the LAN."""
 
 import argparse
+from base64 import b64decode
 from datetime import datetime, timezone
 from getpass import getpass
 import hmac
@@ -317,7 +318,7 @@ def read_raw_fields(payload, schema, fields):
         value = None
         if field and (field["count"] == 1 or index is not None):
             element = int(index or 0)
-            layout = FIELD_FORMATS.get(field["typeName"].lower())
+            layout = FIELD_FORMATS.get(field["typeName"].lower().removeprefix("ir"))
             if layout and 0 <= element < field["count"]:
                 size = struct.calcsize(layout)
                 offset = field["offset"] + element * size
@@ -364,6 +365,9 @@ def latest_raw(output, fields):
 def watch(args):
     output = args.output.expanduser()
     fields = args.field or ["Speed", "FuelLevel", "Throttle", "Brake", "Gear", "SessionState"]
+    if args.lan:
+        watch_lan(args, fields)
+        return
     while True:
         try:
             received = json.loads((output / "latest.json").read_bytes())
@@ -397,6 +401,59 @@ def watch(args):
         if args.once:
             return
         time.sleep(1)
+
+
+def watch_lan(args, fields):
+    link = urlsplit(getpass("Paste the full Windows LAN Telemetry Debugging URL: ").strip())
+    if not re.fullmatch(r"[a-fA-F0-9]{48}", link.fragment):
+        raise ValueError("use the full URL copied from Windows Settings")
+    endpoint = receiver_url(link._replace(fragment="").geturl()) + "/api/live"
+    opener = build_opener(ProxyHandler({}), NoRedirects())
+    while True:
+        try:
+            snapshot = json.loads(request(opener, endpoint, token=link.fragment))
+        except OSError as error:
+            if args.once or getattr(error, "code", None) == 401:
+                raise
+            print(f"Debug link: {error}. Retrying…", file=sys.stderr, flush=True)
+        else:
+            print(json_bytes(lan_watch_snapshot(snapshot, fields)).decode("utf-8"), flush=True)
+        if args.once:
+            return
+        time.sleep(1)
+
+
+def lan_watch_snapshot(snapshot, fields):
+    raw = snapshot.get("raw") or {}
+    frame = raw.get("frame")
+    raw_summary = None
+    if frame:
+        raw_summary = {key: value for key, value in frame.items() if key != "payload"}
+        raw_summary["captureId"] = raw["captureId"]
+        raw_summary["fields"] = read_raw_fields(b64decode(frame["payload"]), raw["schema"], fields)
+    live = snapshot["live"]
+    sample = live.get("latestSample") or {}
+    diagnostics = snapshot["diagnostics"]
+    failures = diagnostics.get("recentOverlayFailures", [])
+    return {
+        "generatedAtUtc": snapshot["generatedAtUtc"],
+        "raw": raw_summary,
+        "interpreted": {
+            "sourceId": live.get("sourceId"),
+            "isConnected": live["isConnected"],
+            **{key: sample.get(key) for key in (
+                "capturedAtUtc", "sessionTick", "sessionTime", "speedMetersPerSecond",
+                "fuelLevelLiters", "throttle", "brake", "gear",
+            )},
+        },
+        "overlayModels": {
+            overlay: {key: result["model"].get(key) for key in ("status", "source", "shouldRender")}
+            for overlay, result in snapshot["overlayModels"].items()
+        },
+        "cpu": (diagnostics.get("performance") or {}).get("process", {}).get("cpu"),
+        "overlayErrors": diagnostics.get("overlayErrors", {}),
+        "latestOverlayFailure": failures[-1] if failures else None,
+    }
 
 
 def receive(args, token):
@@ -503,6 +560,7 @@ def main():
     crops.add_argument("--receiver", required=True, type=receiver_url)
     crops.add_argument("bundle", type=Path)
     monitor = modes.add_parser("watch", help="show recent raw and interpreted telemetry on the Mac")
+    monitor.add_argument("--lan", action="store_true", help="watch the Windows Settings URL directly")
     monitor.add_argument("--output", type=Path, default=Path("~/tmr-live-debug"))
     monitor.add_argument("--field", action="append", default=[], help="raw field, optionally indexed as Name[0]")
     monitor.add_argument("--once", action="store_true")

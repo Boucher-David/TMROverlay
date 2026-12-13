@@ -276,6 +276,7 @@ jobs:
         run: dotnet build tmrOverlay.sln --configuration Release --no-restore
 
       - name: Overlay Bridge developer workbench self-test
+        timeout-minutes: 5
         run: |
           dotnet restore tools\TmrOverlay.OverlayBridgeWorkbench\TmrOverlay.OverlayBridgeWorkbench.csproj
           dotnet run --project tools\TmrOverlay.OverlayBridgeWorkbench\TmrOverlay.OverlayBridgeWorkbench.csproj --configuration Release --no-restore -- --self-test
@@ -306,7 +307,7 @@ jobs:
           dotnet test tmrOverlay.sln `
             --configuration Release `
             --no-restore `
-            --logger "trx;LogFileName=native.trx" `
+            --logger "trx" `
             --results-directory $results
           $testExitCode = $LASTEXITCODE
           if ($testExitCode -ne 0) {

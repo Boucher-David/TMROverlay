@@ -40,7 +40,9 @@ internal sealed record StandingsOverlayViewModel(
             ?? timing.FocusRow?.CarIdx
             ?? timing.FocusCarIdx
             ?? snapshot.Models.DriverDirectory.FocusCarIdx;
-        if (referenceCarIdx is null)
+        var hasCurrentScoring = scoring.HasData && snapshot.HasFrameForCurrentContext
+            && snapshot.HasSessionInfoForCurrentCollection;
+        if (referenceCarIdx is null && !hasCurrentScoring)
         {
             return Waiting("waiting for focus car");
         }
@@ -315,7 +317,7 @@ internal sealed record StandingsOverlayViewModel(
             }
         }
 
-        return orderedGroups.FirstOrDefault(group => group.IsReferenceClass);
+        return referenceCarIdx.HasValue ? orderedGroups.FirstOrDefault(group => group.IsReferenceClass) : null;
     }
 
     private static LiveTimingRow SelectTimingRow(IEnumerable<LiveTimingRow> group)

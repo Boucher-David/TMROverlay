@@ -54,6 +54,45 @@ public sealed class StandingsOverlayViewModelTests
         Assert.Empty(viewModel.Rows);
     }
 
+    [Theory]
+    [InlineData(true, true, 2)]
+    [InlineData(false, true, 0)]
+    [InlineData(true, false, 0)]
+    public void From_PracticeShowsCurrentScoringWithoutCameraProgress(
+        bool currentFrame, bool currentSessionInfo, int expectedRows)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var scoring = new[]
+        {
+            ScoringRow(1, 1, 1, "1", "Fastest", bestLapTimeSeconds: 100d),
+            ScoringRow(2, 2, 2, "2", "Second", bestLapTimeSeconds: 103d),
+            ScoringRow(3, 3, 3, "3", "Untimed")
+        };
+        var snapshot = Snapshot(now, LiveRaceModels.Empty with
+        {
+            Session = LiveSessionModel.Empty with { HasData = true, SessionType = "Practice" },
+            Scoring = LiveScoringModel.Empty with
+            {
+                HasData = true,
+                Source = LiveScoringSource.SessionResults,
+                Rows = scoring
+            }
+        }) with
+        {
+            HasFrameForCurrentContext = currentFrame,
+            HasSessionInfoForCurrentCollection = currentSessionInfo
+        };
+
+        var rows = StandingsOverlayViewModel.From(snapshot, now, showClassSeparators: false).Rows;
+        Assert.Equal(expectedRows, rows.Count);
+        Assert.DoesNotContain(rows, row => row.IsReference);
+        Assert.DoesNotContain(rows, row => row.Driver == "Untimed");
+        if (expectedRows > 0)
+        {
+            Assert.Equal(new[] { "Fastest", "Second" }, rows.Select(row => row.Driver));
+        }
+    }
+
     [Fact]
     public void From_FormatsClassTimingRows()
     {

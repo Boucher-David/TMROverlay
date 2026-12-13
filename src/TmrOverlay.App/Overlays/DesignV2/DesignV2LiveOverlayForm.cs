@@ -3539,6 +3539,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
                 {
                     Bounds = ScaleRect(item.Bounds, scale),
                     StrokeWidth = ScaleNullableValue(item.StrokeWidth, scale),
+                    PenaltyBadgeBounds = ScaleRect(item.PenaltyBadgeBounds, scale),
                     AlertRingBounds = ScaleRect(item.AlertRingBounds, scale),
                     AlertRingStrokeWidth = ScaleNullableValue(item.AlertRingStrokeWidth, scale)
                 }).ToArray(),
@@ -4907,7 +4908,8 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             AlertKind = marker.AlertKind,
             Penalty = marker.PenaltyBadge?.Penalty,
             PenaltyBadgeBounds = marker.PenaltyBadge is { Bounds: var badgeBounds }
-                ? LayoutRect(ScaleRect(target, badgeBounds.X, badgeBounds.Y, badgeBounds.Width, badgeBounds.Height, scaleX, scaleY))
+                ? LayoutRect(CarRadarNativeRenderer.ScaleRect(
+                    target, badgeBounds.X, badgeBounds.Y, badgeBounds.Width, badgeBounds.Height, scaleX, scaleY))
                 : null,
             AlertRingBounds = alertRingBounds,
             AlertRingStroke = marker.AlertRingStroke is { } ringStroke ? ColorHex(RenderTrackMapColor(ringStroke)) : null,

@@ -205,9 +205,10 @@ def smoke(
 
 
 def install_msi(package: Path, destination: Path, log: Path) -> Path:
+    # The pinned Velopack version uses the WiX directory property in quiet mode.
     result = subprocess.run(
         ["msiexec.exe", "/i", str(package.resolve(strict=True)), "/qn", "/norestart",
-         "ALLUSERS=2", "MSIINSTALLPERUSER=1", f"VELOPACK_INSTALLDIR={destination}",
+         "ALLUSERS=2", "MSIINSTALLPERUSER=1", f"INSTALLFOLDER={destination}",
          "/l*v", str(log)],
         timeout=120,
         check=False,

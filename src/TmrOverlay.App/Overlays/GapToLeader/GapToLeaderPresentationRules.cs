@@ -103,9 +103,10 @@ internal static class GapToLeaderPresentationRules
             return false;
         }
 
-        return deltaSecondsToReference is { } delta
-            && IsFinite(delta)
-            && Math.Abs(delta) <= Math.Max(1d, rangeSeconds);
+        // A selected comparison can have a gap to the scored leader while
+        // the focus has no comparable gap of its own.
+        return deltaSecondsToReference is not { } delta
+            || (IsFinite(delta) && Math.Abs(delta) <= Math.Max(1d, rangeSeconds));
     }
 
     private static bool IsValidLapReference(double? seconds)

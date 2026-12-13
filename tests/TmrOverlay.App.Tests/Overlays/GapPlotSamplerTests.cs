@@ -22,6 +22,16 @@ public sealed class GapPlotSamplerTests
         Assert.Equal(30d, GapToLeaderPresentationRules.ScaleCeiling(26.85d));
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void GraphScale_IncludesActiveClassTimingWhenTheFocusGapIsMissing(bool sticky, bool expected)
+    {
+        Assert.Equal(expected, GapToLeaderPresentationRules.ShouldUseForFocusScale(
+            isReference: false, isClassLeader: false, isStale: false, isStickyExit: sticky,
+            isCurrentlyDesired: !sticky, deltaSecondsToReference: null, rangeSeconds: 15d));
+    }
+
     [Fact]
     public void DenseTraceKeepsExtremaLapEdgesAndSegmentsWithinPlotResolution()
     {

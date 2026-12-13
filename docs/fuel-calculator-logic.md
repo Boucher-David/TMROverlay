@@ -60,7 +60,7 @@ service-order rule, or permit strategy. The section disappears for that combo
 after its explicit collection goals are complete; it never appears in race,
 qualifying, or the V2 camera fallback.
 
-V1 continues to require the normal local player/focus context. V2 alone may
+Both Fuel versions require the normal local player/focus context for strategy. V2 alone may
 display the factual `Fuel State` in Test, Practice, Qualifying, or Race when
 fresh telemetry proves the non-spectator session `DriverCarIdx` is exactly the
 raw camera car and the only missing focus condition is that camera's
@@ -74,6 +74,12 @@ spectator data. The persisted Fuel Calculator **Visible** setting remains the
 outermost gate: the developer V2 flag and factual fallback can never render an
 overlay the user disabled.
 
+## Active local pit service
+
+Both Fuel versions stay visible after switching the camera to another car during a confirmed local stop. The display requires a fresh frame from the current session and collection, a non-spectator session driver matching the SDK player index, the SDK car-presence signal `IsOnTrackCar`, pit road, pit stall, active service, and a positive finite fuel reading. Garage, stale, and spectator samples keep the existing waiting behavior.
+
+The stop display continues to show the live fuel level. It shows estimated range when that Fuel version has usable burn evidence. Race plans, fuel-to-finish, refill recommendations, stint targets, and fuel publishing still require the normal strategy context. Other overlays continue to use their own local-player gates. Pit Service uses the same display exception and shows its requested fuel separately from Fuel Calculator’s measured tank level.
+
 ## Refresh Loop
 
 The Windows fuel overlay refreshes once per second.
@@ -83,7 +89,7 @@ Each refresh:
 1. Reads the latest `LiveTelemetrySnapshot`.
 2. Skips the expensive path when the live snapshot sequence and relevant display options are unchanged.
 3. Verifies the local active driver/team strategy context through `LiveLocalStrategyContext`.
-4. Native overlay management hides the window before refresh when focus is unavailable, focus is another car, the player car is unavailable, the user is in garage/setup context, or there is no active local/pit context. Browser/model callers still receive a waiting state for the same condition instead of strategy rows.
+4. Native overlay management and the browser model use the same display eligibility. The overlay shows waiting or hides when normal local focus, verified V2 fuel context, and active local pit service are all unavailable.
 5. Looks up exact combo history with a 30 second cache.
 6. Builds a `FuelStrategySnapshot`.
 7. Converts the snapshot to display text and rows.

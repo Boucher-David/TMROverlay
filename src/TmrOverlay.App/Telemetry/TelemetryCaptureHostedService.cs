@@ -1659,6 +1659,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                 IsReplayPlaying: ReadNullableBoolean(sdk, "IsReplayPlaying"),
                 SessionTimeRemain: ReadNullableDouble(sdk, "SessionTimeRemain"),
                 SessionTimeTotal: ReadNullableDouble(sdk, "SessionTimeTotal"),
+                IsOnTrackCar: ReadNullableBoolean(sdk, "IsOnTrackCar"),
                 SessionTimeOfDaySeconds: ReadNullableFiniteDouble(sdk, "SessionTimeOfDay"),
                 SessionLapsRemainEx: ReadInt32(sdk, "SessionLapsRemainEx"),
                 SessionLapsTotal: ReadInt32(sdk, "SessionLapsTotal"),

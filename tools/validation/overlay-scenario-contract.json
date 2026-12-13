@@ -860,10 +860,33 @@
       },
       "tierStatus": {
         "tier1-ci-contract-fixtures": "partial",
-        "tier2-capture-derived-replay": "missing",
+        "tier2-capture-derived-replay": "partial",
         "tier3-release-native-parity": "partial"
       },
       "scenarios": [
+        {
+          "id": "fuel-calculator-active-local-pit-camera-switch",
+          "family": "real-data-window",
+          "tier": "tier2-capture-derived-replay",
+          "status": "partial",
+          "surfaces": [
+            "compactReplay",
+            "browserReview",
+            "localhostObs",
+            "windowsNative"
+          ],
+          "testFiles": [
+            "tests/TmrOverlay.App.Tests/Overlays/ActiveLocalPitServiceTests.cs"
+          ],
+          "assertions": [
+            "A current matching local player in active stall service stays visible after the camera switches away.",
+            "A spectator with no local service, mismatched identity, no valid fuel, or stale frame stays hidden.",
+            "Fuel V1 and V2 present rising measured fuel and supported range without a spectated-car strategy."
+          ],
+          "gaps": [
+            "Windows native visual evidence for the camera-switch transition remains to be collected."
+          ]
+        },
         {
           "id": "fuel-populated-and-no-data",
           "family": "populated",
@@ -1046,10 +1069,33 @@
       },
       "tierStatus": {
         "tier1-ci-contract-fixtures": "partial",
-        "tier2-capture-derived-replay": "missing",
+        "tier2-capture-derived-replay": "partial",
         "tier3-release-native-parity": "partial"
       },
       "scenarios": [
+        {
+          "id": "pit-service-active-local-pit-camera-switch",
+          "family": "real-data-window",
+          "tier": "tier2-capture-derived-replay",
+          "status": "partial",
+          "surfaces": [
+            "compactReplay",
+            "browserReview",
+            "localhostObs",
+            "windowsNative"
+          ],
+          "testFiles": [
+            "tests/TmrOverlay.App.Tests/Overlays/ActiveLocalPitServiceTests.cs"
+          ],
+          "assertions": [
+            "A current matching local player in active stall service stays visible after the camera switches away.",
+            "A spectator with no local service, mismatched identity, no valid fuel, or stale frame stays hidden.",
+            "Pit Service keeps requested fuel and the active-service hold visible without claiming delivery completed."
+          ],
+          "gaps": [
+            "Windows native visual evidence for the camera-switch transition remains to be collected."
+          ]
+        },
         {
           "id": "pit-populated-idle-and-no-data",
           "family": "populated",

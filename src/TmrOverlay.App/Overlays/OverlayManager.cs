@@ -1283,21 +1283,11 @@ internal sealed class OverlayManager : IDisposable
         OverlayDefinition definition,
         LiveTelemetrySnapshot snapshot)
     {
-        if (_fuelV2OverlayOptions.Enabled
-            && string.Equals(
-                definition.Id,
-                FuelCalculatorOverlayDefinition.Definition.Id,
-                StringComparison.Ordinal))
-        {
-            return LiveLocalStrategyContext.ForFuelV2FactualDisplay(
-                snapshot,
-                DateTimeOffset.UtcNow);
-        }
-
-        return LiveLocalStrategyContext.ForRequirement(
+        return LiveLocalStrategyContext.ForOverlayDisplay(
             snapshot,
             DateTimeOffset.UtcNow,
-            definition.ContextRequirement);
+            definition,
+            _fuelV2OverlayOptions.Enabled);
     }
 
     private bool ApplyLiveTelemetryFade(
@@ -1470,10 +1460,13 @@ internal sealed class OverlayManager : IDisposable
         {
             return FuelContentPolicy.From(settings, sessionKind).HasV2RenderableContent(
                 sessionKind,
-                factualStateOnly: string.Equals(
-                    contextAvailability.Reason,
-                    "session_driver_camera_identity_fallback",
-                    StringComparison.Ordinal));
+                factualStateOnly: contextAvailability.RequiresFactualFuelStateOnly);
+        }
+
+        if (contextAvailability.IsActiveLocalPitService
+            && definition.Id == FuelCalculatorOverlayDefinition.Definition.Id)
+        {
+            return FuelContentPolicy.From(settings, sessionKind).ShowFuelState(sessionKind);
         }
 
         return (OverlayContentSizing.HasRenderableContent(definition, settings, sessionKind)

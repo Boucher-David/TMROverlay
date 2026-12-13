@@ -593,7 +593,7 @@ internal sealed class BrowserOverlayModelFactory
             overlay,
             snapshot,
             viewModel.Status,
-            FuelLapsWorkbenchViewModel.Enabled ? "info" : FuelChromeTone(strategyModel.Strategy));
+            FuelLapsWorkbenchViewModel.Enabled || strategyModel.PitFuel is not null ? "info" : FuelChromeTone(strategyModel.Strategy));
 
         return BrowserOverlayDisplayModel.MetricRows(
             FuelCalculatorOverlayDefinition.Definition.Id,
@@ -2850,20 +2850,19 @@ internal sealed class BrowserOverlayModelFactory
             return "hidden | no enabled content";
         }
 
-        var fuelV2Context = isFuelV2
-            ? LiveLocalStrategyContext.ForFuelV2FactualDisplay(snapshot, now)
-            : null;
-        if (!(isFuelV2
-                ? HasFuelV2RenderableContent(overlay, sessionKind, fuelV2Context!)
-                : OverlayContentSizing.HasRenderableContent(definition, overlay, sessionKind))
+        var context = LiveLocalStrategyContext.ForOverlayDisplay(snapshot, now, definition, isFuelV2);
+        var hasContent = isFuelV2
+            ? FuelContentPolicy.From(overlay, sessionKind).HasV2RenderableContent(
+                sessionKind, context.RequiresFactualFuelStateOnly)
+            : context.IsActiveLocalPitService && definition.Id == FuelCalculatorOverlayDefinition.Definition.Id
+                ? FuelContentPolicy.From(overlay, sessionKind).ShowFuelState(sessionKind)
+                : OverlayContentSizing.HasRenderableContent(definition, overlay, sessionKind);
+        if (!hasContent
             && !CanRenderChromeWithoutBodyData(definition, overlay, snapshot))
         {
             return "hidden | no enabled content";
         }
 
-        var context = isFuelV2
-            ? fuelV2Context!
-            : LiveLocalStrategyContext.ForRequirement(snapshot, now, definition.ContextRequirement);
         if (!context.IsAvailable)
         {
             return $"hidden | {context.StatusText}";
@@ -2885,19 +2884,6 @@ internal sealed class BrowserOverlayModelFactory
                 definition.Id,
                 FuelCalculatorOverlayDefinition.Definition.Id,
                 StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static bool HasFuelV2RenderableContent(
-        OverlaySettings settings,
-        OverlaySessionKind? sessionKind,
-        LiveLocalStrategyContextSnapshot context)
-    {
-        return FuelContentPolicy.From(settings, sessionKind).HasV2RenderableContent(
-            sessionKind,
-            factualStateOnly: string.Equals(
-                context.Reason,
-                "session_driver_camera_identity_fallback",
-                StringComparison.Ordinal));
     }
 
     private static bool CanRenderChromeWithoutBodyData(

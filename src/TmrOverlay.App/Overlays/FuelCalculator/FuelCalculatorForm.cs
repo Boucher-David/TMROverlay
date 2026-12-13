@@ -357,7 +357,7 @@ internal sealed class FuelCalculatorForm : PersistentOverlayForm, IUnitSystemAwa
                     _titleLabel,
                     _statusLabel,
                     _sourceLabel,
-                    ChromeStateFor(viewModel, ChromeTone(strategyModel.Strategy), live, _settings),
+                    ChromeStateFor(viewModel, strategyModel.PitFuel is not null ? OverlayChromeTone.Info : ChromeTone(strategyModel.Strategy), live, _settings),
                     titleWidth: 150,
                     timeRemainingLabel: _timeRemainingLabel);
                 uiChanged |= OverlayChrome.SetTextIfChanged(_overviewValueLabel, viewModel.Overview);

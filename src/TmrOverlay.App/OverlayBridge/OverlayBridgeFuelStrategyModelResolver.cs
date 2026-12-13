@@ -1,13 +1,13 @@
 using TmrOverlay.Core.Fuel;
 using TmrOverlay.Core.History;
+using TmrOverlay.Core.Overlays;
 using TmrOverlay.Core.Telemetry.Live;
 
 namespace TmrOverlay.App.OverlayBridge;
 
 /// <summary>
-/// Routes Fuel through Core's single source-selection boundary. The direct local model remains
-/// authoritative whenever it is usable; a current, complete Bridge projection is considered only
-/// by <see cref="FuelStrategyCalculator.FromSelectedSource"/> after that Core check.
+/// Resolves the Fuel display from the strict local strategy model, a verified factual local pit
+/// readout, or an accepted remote team car. Core owns the strategy source selection.
 /// </summary>
 internal static class OverlayBridgeFuelStrategyModelResolver
 {
@@ -27,6 +27,27 @@ internal static class OverlayBridgeFuelStrategyModelResolver
         if (local.IsAvailable)
         {
             return local;
+        }
+
+        var display = LiveLocalStrategyContext.ForFuelV1Display(snapshot, now);
+        if (display.IsActiveLocalPitService && snapshot.LatestSample is { } sample)
+        {
+            var fuel = snapshot.Fuel.HasValidFuel ? snapshot.Fuel : snapshot.CompleteModels().FuelPit.Fuel;
+            double? range = fuel.FuelPerLapLiters is > 0d and var burn
+                && double.IsFinite(burn)
+                && fuel.MeasuredFuelPerLapSampleCount > 0
+                ? sample.FuelLevelLiters / burn
+                : null;
+            return new LiveFuelStrategyModel(
+                IsAvailable: true,
+                Status: display.StatusText,
+                Reason: display.Reason,
+                History: SessionHistoryLookupResult.Empty(snapshot.Combo),
+                Strategy: null,
+                PitFuel: new LocalPitFuelDisplay(
+                    sample.FuelLevelLiters,
+                    range,
+                    OverlayAvailabilityEvaluator.CurrentSessionKind(snapshot)));
         }
 
         var remoteProjection = fuelInputSource.ObserveFuelInput(now);

@@ -803,7 +803,8 @@ internal sealed record HistoricalTelemetrySample(
     HistoricalTireConditionSnapshot? TireCondition = null,
     HistoricalPitServiceTireRequest? PitServiceTireRequest = null,
     bool? PitsOpen = null,
-    double? SessionTimeOfDaySeconds = null);
+    double? SessionTimeOfDaySeconds = null,
+    bool? IsOnTrackCar = null);
 
 internal sealed record HistoricalCarProximity(
     int CarIdx,

@@ -6,7 +6,12 @@ namespace TmrOverlay.Core.Overlays;
 internal sealed record LiveLocalStrategyContextSnapshot(
     bool IsAvailable,
     string Reason,
-    string StatusText);
+    string StatusText)
+{
+    public bool IsActiveLocalPitService => Reason == "active_local_pit_service";
+
+    public bool RequiresFactualFuelStateOnly => Reason == "session_driver_camera_identity_fallback";
+}
 
 internal static class LiveLocalStrategyContext
 {
@@ -14,6 +19,29 @@ internal static class LiveLocalStrategyContext
     public const string PitServiceWaitingStatus = "waiting for local pit-service context";
     public const string LocalInCarWaitingStatus = "waiting for local in-car context";
     public const string LocalInCarOrPitWaitingStatus = "waiting for local in-car or pit context";
+
+    public static LiveLocalStrategyContextSnapshot ForOverlayDisplay(
+        LiveTelemetrySnapshot snapshot,
+        DateTimeOffset now,
+        OverlayDefinition definition,
+        bool fuelV2Enabled = false)
+    {
+        return definition.Id switch
+        {
+            "fuel-calculator" when fuelV2Enabled => ForFuelV2FactualDisplay(snapshot, now),
+            "fuel-calculator" => ForFuelV1Display(snapshot, now),
+            "pit-service" => WithActiveLocalPitService(
+                snapshot, now, Evaluate(snapshot, now, LocalInCarOrPitWaitingStatus)),
+            _ => ForRequirement(snapshot, now, definition.ContextRequirement)
+        };
+    }
+
+    public static LiveLocalStrategyContextSnapshot ForFuelV1Display(
+        LiveTelemetrySnapshot snapshot,
+        DateTimeOffset now)
+    {
+        return WithActiveLocalPitService(snapshot, now, Evaluate(snapshot, now, LocalInCarOrPitWaitingStatus));
+    }
 
     public static LiveLocalStrategyContextSnapshot ForFuelCalculator(
         LiveTelemetrySnapshot snapshot,
@@ -33,7 +61,8 @@ internal static class LiveLocalStrategyContext
         LiveTelemetrySnapshot snapshot,
         DateTimeOffset now)
     {
-        var localContext = ForFuelV2FactualLocalContext(snapshot, now);
+        var localContext = WithActiveLocalPitService(
+            snapshot, now, ForFuelV2FactualLocalContext(snapshot, now));
         if (!localContext.IsAvailable)
         {
             return localContext;
@@ -92,6 +121,13 @@ internal static class LiveLocalStrategyContext
         DateTimeOffset now)
     {
         return Evaluate(snapshot, now, PitServiceWaitingStatus, allowPitContext: true);
+    }
+
+    public static LiveLocalStrategyContextSnapshot ForPitServiceDisplay(
+        LiveTelemetrySnapshot snapshot,
+        DateTimeOffset now)
+    {
+        return WithActiveLocalPitService(snapshot, now, ForPitService(snapshot, now));
     }
 
     public static LiveLocalStrategyContextSnapshot ForRequirement(
@@ -167,6 +203,40 @@ internal static class LiveLocalStrategyContext
             IsAvailable: true,
             Reason: "available",
             StatusText: "live");
+    }
+
+    private static LiveLocalStrategyContextSnapshot WithActiveLocalPitService(
+        LiveTelemetrySnapshot snapshot,
+        DateTimeOffset now,
+        LiveLocalStrategyContextSnapshot normalContext)
+    {
+        if (normalContext.IsAvailable
+            || normalContext.Reason is not ("focus_on_another_car" or "focus_unavailable" or "not_in_car")
+            || !snapshot.HasFrameForCurrentContext
+            || !snapshot.HasSessionInfoForCurrentCollection
+            || snapshot.LatestSample is not
+            {
+                PlayerCarIdx: >= 0 and var playerCarIdx,
+                IsOnTrackCar: true,
+                IsInGarage: false,
+                IsGarageVisible: not true,
+                OnPitRoad: true,
+                PlayerCarInPitStall: true,
+                PitstopActive: true,
+                FuelLevelLiters: > 0d and var fuelLiters
+            } sample
+            || (now - sample.CapturedAtUtc).Duration() > OverlayAvailabilityEvaluator.DefaultFreshTelemetryWindow
+            || !double.IsFinite(fuelLiters)
+            || snapshot.Context.DriverCarIdx != playerCarIdx
+            || !snapshot.Context.Drivers.Any(driver => driver.CarIdx == playerCarIdx && driver.IsSpectator == false))
+        {
+            return normalContext;
+        }
+
+        return new LiveLocalStrategyContextSnapshot(
+            IsAvailable: true,
+            Reason: "active_local_pit_service",
+            StatusText: "live local pit service");
     }
 
     private static bool IsGarageContext(LiveRaceModels models)

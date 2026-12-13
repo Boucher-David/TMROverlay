@@ -52,7 +52,7 @@ internal static class PitServiceOverlayViewModel
         }
 
         snapshot = snapshot with { Models = snapshot.CompleteModels() };
-        var localContext = LiveLocalStrategyContext.ForPitService(snapshot, now);
+        var localContext = LiveLocalStrategyContext.ForPitServiceDisplay(snapshot, now);
         if (!localContext.IsAvailable)
         {
             changeTracker?.Reset();
@@ -124,7 +124,7 @@ internal static class PitServiceOverlayViewModel
         var model = new SimpleTelemetryOverlayViewModel(
             Title: "Pit Service",
             Status: status,
-            Source: BuildSource(),
+            Source: localContext.IsActiveLocalPitService ? "source: current local pit service telemetry" : BuildSource(),
             Tone: tone,
             Rows: metricSections.SelectMany(section => section.Rows).ToArray(),
             MetricSections: metricSections,

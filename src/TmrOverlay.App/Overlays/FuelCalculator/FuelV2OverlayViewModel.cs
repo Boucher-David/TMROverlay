@@ -59,13 +59,14 @@ internal sealed record FuelV2OverlayViewModel(
             OverlayAvailabilityEvaluator.CurrentSessionKind(snapshot));
         var isRace = OverlayAvailabilityEvaluator.NormalizeSessionKind(
             OverlayAvailabilityEvaluator.CurrentSessionKind(snapshot)) == OverlaySessionKind.Race;
-        var isFactualFallback = string.Equals(
-            localContext.Reason,
-            "session_driver_camera_identity_fallback",
-            StringComparison.Ordinal);
+        var isFactualFallback = localContext.RequiresFactualFuelStateOnly;
         var sections = new List<SimpleTelemetryMetricSectionViewModel>();
 
-        if (!isFactualFallback && isRace && content.ShowRacePlan && HasLapContext(composed.LapBudget))
+        if (!isFactualFallback
+            && !localContext.IsActiveLocalPitService
+            && isRace
+            && content.ShowRacePlan
+            && HasLapContext(composed.LapBudget))
         {
             sections.Add(new SimpleTelemetryMetricSectionViewModel(
                 "Race Information",
@@ -151,8 +152,10 @@ internal sealed record FuelV2OverlayViewModel(
         return new FuelV2OverlayViewModel(
             Overlay: new SimpleTelemetryOverlayViewModel(
                 Title: "Fuel Calculator",
-                Status: Status(composed),
-                Source: "source: Fuel V2 factual live composition",
+                Status: localContext.IsActiveLocalPitService ? localContext.StatusText : Status(composed),
+                Source: localContext.IsActiveLocalPitService
+                    ? "source: Fuel V2 local fuel during active pit service"
+                    : "source: Fuel V2 factual live composition",
                 Tone: SimpleTelemetryTone.Info,
                 Rows: rows,
                 MetricSections: sections,

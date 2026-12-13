@@ -77,3 +77,8 @@ Track Map badges and the Standings and Relative Penalty columns use the current 
 | Furled | `0x00080000` | Warning | `!` |
 
 When multiple recognized bits are set, the first matching row in the table determines the label. The current corpus has no verified dedicated per-car slowdown channel. A generic black flag keeps its SDK meaning, and ordinary race flags and serviceable alone leave these indicators empty. [iRacing SDK flags reference](https://sajax.github.io/irsdkdocs/telemetry/sessionflags.html)
+
+
+## Active local pit service
+
+Fuel Calculator and Pit Service share a display exception for a confirmed local stop while the camera is away from the player. iRacing can set `IsOnTrack=false` while `IsOnTrackCar`, `OnPitRoad`, `PlayerCarInPitStall`, and `PitstopActive` still confirm local service. The exception requires fresh matching player and non-spectator session identity with usable current fuel. The normalized sample preserves `IsOnTrackCar` from both the live SDK and raw replay for bridge inspection. [Fuel Calculator logic](fuel-calculator-logic.md#active-local-pit-service)

@@ -760,6 +760,7 @@ internal sealed class RawCaptureTelemetrySampleBuilder
             IsReplayPlaying: reader.ReadNullableBoolean("IsReplayPlaying"),
             SessionTimeRemain: reader.ReadNullableDouble("SessionTimeRemain"),
             SessionTimeTotal: reader.ReadNullableDouble("SessionTimeTotal"),
+            IsOnTrackCar: reader.ReadNullableBoolean("IsOnTrackCar"),
             SessionTimeOfDaySeconds: reader.ReadNullableFiniteDouble("SessionTimeOfDay"),
             SessionLapsRemainEx: reader.ReadInt32("SessionLapsRemainEx"),
             SessionLapsTotal: reader.ReadInt32("SessionLapsTotal"),

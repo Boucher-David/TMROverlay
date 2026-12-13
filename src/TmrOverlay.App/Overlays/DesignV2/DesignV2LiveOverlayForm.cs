@@ -1101,7 +1101,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             "Fuel Calculator",
             viewModel.Status,
             viewModel.Source,
-            DesignV2Evidence.Modeled,
+            strategyModel.PitFuel is not null ? DesignV2Evidence.Live : DesignV2Evidence.Modeled,
             new DesignV2MetricRowsBody(rows, metricSections, []),
             ShouldRender: rows.Length > 0 || metricSections.Any(section => section.Rows.Count > 0));
     }

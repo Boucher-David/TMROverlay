@@ -60,9 +60,47 @@ internal sealed record FuelCalculatorViewModel(
             return FuelLapsWorkbenchViewModel.Create();
         }
 
+        if (model.PitFuel is { } pitFuel)
+        {
+            return FromLocalPitFuel(model, pitFuel, unitSystem, contentSettings);
+        }
+
         return model.Strategy is { } strategy
             ? From(strategy, model.History, showAdvice, unitSystem, maximumRows, contentSettings)
             : Waiting(model.Status);
+    }
+
+    private static FuelCalculatorViewModel FromLocalPitFuel(
+        LiveFuelStrategyModel model,
+        LocalPitFuelDisplay pitFuel,
+        string unitSystem,
+        OverlaySettings? contentSettings)
+    {
+        var content = FuelContentPolicy.From(contentSettings, pitFuel.SessionKind);
+        if (!content.ShowFuelState(pitFuel.SessionKind))
+        {
+            return Waiting("no enabled fuel content");
+        }
+
+        var fuel = FormatFuelVolume(pitFuel.CurrentFuelLiters, unitSystem);
+        var range = FuelStrategyCalculator.FormatNumber(pitFuel.EstimatedRangeLaps, " laps");
+        var segments = new List<SimpleTelemetryMetricSegmentViewModel>
+        {
+            Segment("Current", fuel, SimpleTelemetryTone.Info)
+        };
+        if (range != "--")
+        {
+            segments.Add(Segment("Est. range", range, SimpleTelemetryTone.Info));
+        }
+
+        return new FuelCalculatorViewModel(
+            model.Status,
+            fuel,
+            "source: local fuel during active pit service",
+            range == "--" ? [] : [new FuelDisplayRow("Est. range", range, string.Empty)],
+            [new SimpleTelemetryMetricSectionViewModel(
+                "Fuel State",
+                [new SimpleTelemetryRowViewModel("Fuel", fuel, SimpleTelemetryTone.Info) { Segments = segments }])]);
     }
 
     private static string BuildOverview(FuelStrategySnapshot strategy, string unitSystem)

@@ -540,7 +540,7 @@
     .support-stack {
       width: var(--tmr-settings-panel-wide-width, 834px);
       display: grid;
-      gap: 22px;
+      gap: var(--tmr-settings-general-grid-gap);
     }
 
     .support-grid {
@@ -551,6 +551,44 @@
 
     .support-grid .panel {
       height: var(--tmr-settings-support-panel-height, 278px);
+    }
+
+    .support-lan-panel {
+      position: relative;
+      height: var(--tmr-settings-support-lan-panel-height);
+    }
+
+    .support-lan-enable,
+    .support-lan-url,
+    .support-lan-panel [data-evidence-key="support.lan.copy"] {
+      position: absolute;
+    }
+
+    .support-lan-enable {
+      top: var(--tmr-settings-panel-padding-y);
+      right: var(--tmr-settings-panel-padding-x);
+      width: var(--tmr-settings-support-lan-toggle-width);
+      height: var(--tmr-settings-field-row-height);
+      display: flex;
+      gap: var(--tmr-settings-check-size);
+      align-items: center;
+    }
+
+    .support-lan-url,
+    .support-lan-panel [data-evidence-key="support.lan.copy"] {
+      top: var(--tmr-settings-support-lan-row-offset-y);
+    }
+
+    .support-lan-url {
+      left: var(--tmr-settings-panel-padding-x);
+      width: var(--tmr-settings-support-lan-url-width);
+      line-height: var(--tmr-settings-copy-button-height);
+    }
+
+    .support-lan-panel [data-evidence-key="support.lan.copy"] {
+      right: var(--tmr-settings-panel-padding-x);
+      width: var(--tmr-settings-copy-button-width);
+      height: var(--tmr-settings-copy-button-height);
     }
 
     .support-capture-panel .field-label {

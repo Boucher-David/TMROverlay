@@ -264,7 +264,7 @@ public sealed class FuelV2OverlayViewModelTests
 
         var row = Assert.Single(viewModel.Overlay.MetricSections
             .Single(section => section.Title == "Model Readiness").Rows);
-        Assert.Equal("Stationary local service · current session", row.Detail);
+        Assert.Equal("Stationary local service · current session", row.Value);
         Assert.Contains(row.Segments, segment => segment.Label == "Small fill" && segment.Value == "measured");
         Assert.DoesNotContain(viewModel.Overlay.Rows, row => row.Label.Contains("Plan", StringComparison.OrdinalIgnoreCase));
     }

@@ -27,6 +27,7 @@ using TmrOverlay.Core.Telemetry.Live;
 using TmrOverlay.App.History;
 using Microsoft.Extensions.Logging;
 using TmrOverlay.App.Diagnostics;
+using TmrOverlay.App.Diagnostics.Lan;
 using TmrOverlay.App.OverlayBridge;
 using TmrOverlay.App.Events;
 using TmrOverlay.App.Localhost;
@@ -54,9 +55,11 @@ internal sealed class OverlayManager : IDisposable
     private readonly SessionPreviewState _sessionPreviewState;
     private readonly LocalhostOverlayOptions _localhostOverlayOptions;
     private readonly LocalhostOverlayState _localhostOverlayState;
+    private readonly LanTelemetryShare _lanTelemetryShare;
     private readonly TrackMapStore _trackMapStore;
     private readonly StreamChatOverlaySource _streamChatSource;
     private readonly ILiveTelemetrySource _liveTelemetrySource;
+    private readonly IOverlayBridgeFuelInputSource _overlayBridgeFuelInputSource;
     private readonly SessionHistoryQueryService _historyQueryService;
     private readonly FuelV2OverlayOptions _fuelV2OverlayOptions;
     private readonly FuelV2PitServiceTireHistoryQueryService? _fuelV2TireHistoryQueryService;
@@ -106,9 +109,11 @@ internal sealed class OverlayManager : IDisposable
         SessionPreviewState sessionPreviewState,
         LocalhostOverlayOptions localhostOverlayOptions,
         LocalhostOverlayState localhostOverlayState,
+        LanTelemetryShare lanTelemetryShare,
         TrackMapStore trackMapStore,
         StreamChatOverlaySource streamChatSource,
         ILiveTelemetrySource liveTelemetrySource,
+        IOverlayBridgeFuelInputSource overlayBridgeFuelInputSource,
         SessionHistoryQueryService historyQueryService,
         AppEventRecorder events,
         ILogger<CarRadarForm> carRadarLogger,
@@ -138,9 +143,11 @@ internal sealed class OverlayManager : IDisposable
         _sessionPreviewState = sessionPreviewState;
         _localhostOverlayOptions = localhostOverlayOptions;
         _localhostOverlayState = localhostOverlayState;
+        _lanTelemetryShare = lanTelemetryShare;
         _trackMapStore = trackMapStore;
         _streamChatSource = streamChatSource;
         _liveTelemetrySource = liveTelemetrySource;
+        _overlayBridgeFuelInputSource = overlayBridgeFuelInputSource;
         _historyQueryService = historyQueryService;
         _fuelV2OverlayOptions = fuelV2OverlayOptions ?? FuelV2OverlayOptions.Disabled;
         _fuelV2TireHistoryQueryService = fuelV2TireHistoryQueryService;
@@ -222,6 +229,7 @@ internal sealed class OverlayManager : IDisposable
                 _storageOptions,
                 _localhostOverlayOptions,
                 _localhostOverlayState,
+                _lanTelemetryShare,
                 _liveTelemetrySource,
                 _diagnosticsBundleService,
                 _events,
@@ -376,7 +384,8 @@ internal sealed class OverlayManager : IDisposable
                     settings,
                     SelectedFontFamily,
                     SelectedUnitSystem,
-                    SaveSettings)),
+                    SaveSettings,
+                    _overlayBridgeFuelInputSource)),
             24,
             550),
         new OverlayRegistration(
@@ -578,7 +587,8 @@ internal sealed class OverlayManager : IDisposable
             _fuelV2OverlayOptions,
             _fuelV2TireHistoryQueryService,
             _fuelV2NormalHistoryQueryService,
-            _fuelV2ModelReadinessQueryService);
+            _fuelV2ModelReadinessQueryService,
+            _overlayBridgeFuelInputSource);
     }
 
     private static bool UseDesignV2LiveOverlays
@@ -1078,8 +1088,12 @@ internal sealed class OverlayManager : IDisposable
                     hasRenderedHeader: HasRenderedHeaderTimeRemaining(settings, snapshot));
             }
 
-            var strategyModel = LiveFuelStrategyModel.From(snapshot, now, LookupFuelSizingHistory);
-            if (!strategyModel.IsAvailable && !FuelLapsWorkbenchViewModel.Enabled)
+            var strategyModel = OverlayBridgeFuelStrategyModelResolver.Resolve(
+                snapshot,
+                now,
+                LookupFuelSizingHistory,
+                _overlayBridgeFuelInputSource);
+            if (!strategyModel.IsAvailable)
             {
                 return null;
             }

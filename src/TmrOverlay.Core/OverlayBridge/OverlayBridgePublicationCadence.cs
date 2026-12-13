@@ -105,19 +105,23 @@ internal sealed class OverlayBridgePublicationCadenceTracker
                     : OverlayBridgePublicationCadenceDecision.None;
         }
 
+        // `isEligible` proves this marker was present. Hold that proof in a non-null local so
+        // the cadence fields below cannot silently regress to a nullable marker path.
+        var eligibleMarker = marker!;
+
         var firstEligibility = !_wasEligible;
         if (firstEligibility)
         {
             // Eligibility can begin part way through the current lap. Do not allow its already
             // in-progress burn delta to cross the Bridge boundary; the next completed lap is
             // the first one that can be exported as current-epoch measured evidence.
-            _firstFullyEligibleCompletedLapNumber = marker.CompletedLapNumber + 1;
+            _firstFullyEligibleCompletedLapNumber = eligibleMarker.CompletedLapNumber + 1;
         }
 
         _wasEligible = true;
         var reason = forceImmediatePublication || firstEligibility || _lastPublishedMarker is null
             ? OverlayBridgePublicationCadenceReason.ImmediateJoinOrHandoff
-            : marker.Equals(_lastPublishedMarker)
+            : eligibleMarker.Equals(_lastPublishedMarker)
                 ? OverlayBridgePublicationCadenceReason.None
                 : OverlayBridgePublicationCadenceReason.SectorBoundary;
 
@@ -126,10 +130,10 @@ internal sealed class OverlayBridgePublicationCadenceTracker
             return OverlayBridgePublicationCadenceDecision.None;
         }
 
-        _lastPublishedMarker = marker;
+        _lastPublishedMarker = eligibleMarker;
         return new OverlayBridgePublicationCadenceDecision(
             reason,
-            marker,
+            eligibleMarker,
             _firstFullyEligibleCompletedLapNumber);
     }
 

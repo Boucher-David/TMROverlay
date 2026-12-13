@@ -28,6 +28,7 @@
       const designWidth = settingsGeometryNumber('designWidth', 1152);
       const designHeight = settingsGeometryNumber('designHeight', 608);
       const state = {
+        lanPreviewEnabled: false,
         selectedTab: initialTab(),
         selectedRegion: initialRegion(),
         reviewComponent: config.reviewComponent || null,
@@ -354,6 +355,20 @@
                   ])
                 )))
               ])
+            ]),
+            panel('LAN Telemetry Debugging', 'support-lan-panel', [
+              node('label', 'support-lan-enable', {}, [
+                checkbox(state.lanPreviewEnabled, enabled => {
+                  state.lanPreviewEnabled = enabled;
+                  render();
+                }, { 'aria-label': 'Enable LAN Telemetry Debugging', 'data-evidence-key': 'support.lan.enabled' }),
+                'Enable'
+              ]),
+              node('code', 'support-lan-url', { 'data-evidence-key': 'support.lan.url' }, [state.lanPreviewEnabled
+                ? 'http://192.0.2.10:8765/' : 'Off · Enable on a trusted home network.']),
+              button('Copy', () => copyTextToClipboard('http://192.0.2.10:8765/'), {
+                'data-evidence-key': 'support.lan.copy', disabled: !state.lanPreviewEnabled
+              })
             ])
           ])
         ];

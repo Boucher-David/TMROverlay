@@ -25,6 +25,7 @@ SECTION_RECORDS = {
     "settingsGeometry": "SettingsGeometryContract",
     "overlaySizes": "OverlaySizesGeometryContract",
     "tableGeometry": "TableGeometryContract",
+    "pitWall": "PitWallGeometryContract",
 }
 
 

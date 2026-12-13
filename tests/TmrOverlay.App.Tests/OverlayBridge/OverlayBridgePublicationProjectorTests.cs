@@ -218,12 +218,12 @@ public sealed class OverlayBridgePublicationProjectorTests
     }
 
     [Theory]
-    [InlineData(false, false, OverlayBridgePublicationProjectionDeclineReason.DirectInCarEvidenceUnavailable)]
-    [InlineData(true, true, OverlayBridgePublicationProjectionDeclineReason.DriverHandoffInProgress)]
+    [InlineData(false, false, (int)OverlayBridgePublicationProjectionDeclineReason.DirectInCarEvidenceUnavailable)]
+    [InlineData(true, true, (int)OverlayBridgePublicationProjectionDeclineReason.DriverHandoffInProgress)]
     public void TryProject_DeclinesWhenPublisherEligibilityIsNotSafe(
         bool confirmedInCar,
         bool driverChangeInProgress,
-        OverlayBridgePublicationProjectionDeclineReason expectedReason)
+        int expectedReason)
     {
         var input = CreateInput() with
         {
@@ -236,7 +236,7 @@ public sealed class OverlayBridgePublicationProjectorTests
 
         Assert.False(result.IsPublished);
         Assert.Null(result.Publication);
-        Assert.Equal(expectedReason, result.DeclineReason);
+        Assert.Equal((OverlayBridgePublicationProjectionDeclineReason)expectedReason, result.DeclineReason);
     }
 
     [Fact]

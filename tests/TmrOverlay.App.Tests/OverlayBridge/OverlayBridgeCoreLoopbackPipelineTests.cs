@@ -270,7 +270,7 @@ public sealed class OverlayBridgeCoreLoopbackPipelineTests
                         new SslClientAuthenticationOptions
                         {
                             TargetHost = "overlay-bridge.test",
-                            ClientCertificates = new X509CertificateCollection(receiverCertificate),
+                            ClientCertificates = new X509CertificateCollection { receiverCertificate },
                             EnabledSslProtocols = SslProtocols.Tls12,
                             CertificateRevocationCheckMode = X509RevocationMode.NoCheck
                         },

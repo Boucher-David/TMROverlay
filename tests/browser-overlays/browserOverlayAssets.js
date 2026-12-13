@@ -73,6 +73,12 @@ export const pages = {
     fadeWhenTelemetryUnavailable: true,
     modelRoute: '/api/overlay-model/flags'
   }),
+  'pit-wall': pageDefinition('pit-wall', 'Pit Wall', '/overlays/pit-wall', {
+    bodyClass: 'pit-wall-page',
+    renderWhenTelemetryUnavailable: true,
+    refreshIntervalMilliseconds: 500,
+    modelRoute: '/api/overlay-model/pit-wall'
+  }),
   'garage-cover': pageDefinition('garage-cover', 'Garage Cover', '/overlays/garage-cover', {
     bodyClass: 'garage-cover-page',
     renderWhenTelemetryUnavailable: true,
@@ -1489,6 +1495,9 @@ function defaultDisplayModel(page, live, settings) {
     case 'flags':
       model = flagsDisplayModel(page, live, settings);
       break;
+    case 'pit-wall':
+      model = pitWallReviewModel('waiting');
+      break;
     case 'garage-cover':
       model = garageCoverDisplayModel(page, live, settings);
       break;
@@ -1504,6 +1513,37 @@ function defaultDisplayModel(page, live, settings) {
   }
 
   return withBrowserRootOpacity(model, page.page.id, settings);
+}
+
+export function pitWallReviewModel(variant = 'current') {
+  const delayed = variant === 'delayed';
+  const waiting = variant === 'waiting';
+  const hasTiming = !delayed && !waiting;
+  const status = delayed ? 'Timing delayed' : waiting ? 'Waiting for iRacing' : 'Timing current';
+  const timing = hasTiming ? [
+    { carIdx: 21, carNumber: '12', driverName: 'Maya Lee', carClass: 1, className: 'GTP', overallPosition: 1, classPosition: 1, classGapSeconds: 0, lastLapSeconds: 71.214, completedLaps: 26, onPitRoad: false },
+    { carIdx: 5, carNumber: '88', driverName: 'Eli Ward', carClass: 2, className: 'GT3', overallPosition: 2, classPosition: 1, classGapSeconds: 0, lastLapSeconds: 79.512, completedLaps: 24, onPitRoad: true },
+    { carIdx: 10, carNumber: '46', driverName: 'Noor Evans', carClass: 2, className: 'GT3', overallPosition: 3, classPosition: 2, classGapSeconds: 2.8, lastLapSeconds: 79.851, completedLaps: 24, onPitRoad: false },
+    { carIdx: 32, carNumber: '93', driverName: 'Luca Romano', carClass: 2, className: 'GT3', overallPosition: 4, classPosition: 3, classGapLaps: 1, lastLapSeconds: 80.053, completedLaps: 23, onPitRoad: false }
+  ] : [];
+  return {
+    overlayId: 'pit-wall', title: 'Pit Wall', status, source: 'iRacing session telemetry', bodyKind: 'pit-wall',
+    columns: [], rows: [], metrics: [], points: [], headerItems: [], shouldRender: true, rootOpacity: 1,
+    pitWall: {
+      sessionKey: 'fixture-pit-wall', status, unitSystem: 'Metric', telemetryAgeSeconds: delayed ? 8 : waiting ? null : 0.2,
+      session: hasTiming ? { name: 'Race', track: 'Road Atlanta', elapsedSeconds: 2120, timeRemainingSeconds: 1480, phase: 'Racing', flags: 'Green', surface: 'Dry' } : null,
+      teamCarIdx: hasTiming ? 10 : null,
+      cameraCarIdx: hasTiming ? variant === 'spectator' ? 21 : 10 : null,
+      rosterCount: timing.length,
+      teamCarNumber: hasTiming ? '46' : null,
+      teamDriverName: hasTiming ? 'Noor Evans' : null,
+      timing,
+      localCar: hasTiming && variant !== 'spectator' ? {
+        carIdx: 10, fuelLiters: 42, measuredBurnLitersPerLap: 3.2, inService: false,
+        requestedFuelLiters: 25, requestedTires: 4, fastRepairRequested: false
+      } : null
+    }
+  };
 }
 
 function withBrowserRootOpacity(model, overlayId, settings = {}) {

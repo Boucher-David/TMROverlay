@@ -9,6 +9,9 @@ internal sealed class AppPerformanceState
     private const int RecentSampleCapacity = 512;
 
     private readonly object _sync = new();
+    private readonly object _processCpuSync = new();
+    private readonly ProcessCpuSampler _processCpuSampler = new();
+    private ProcessCpuSample? _lastProcessCpu;
     private readonly DateTimeOffset _startedAtUtc = DateTimeOffset.UtcNow;
     private readonly Dictionary<string, RollingPerformanceMetric> _metrics = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, RollingValueMetric> _iracingSystemMetrics = new(StringComparer.OrdinalIgnoreCase);
@@ -64,6 +67,16 @@ internal sealed class AppPerformanceState
     public void RecordOperation(string metricId, long startedTimestamp, bool succeeded = true)
     {
         RecordOperation(metricId, Stopwatch.GetElapsedTime(startedTimestamp), succeeded);
+    }
+
+    public void RecordOverlayProcessCpu(string overlayId, string processName, ProcessCpuSample sample)
+    {
+        var prefix = $"overlay.{NormalizeMetricSegment(overlayId)}.{NormalizeMetricSegment(processName)}.cpu";
+        lock (_sync)
+        {
+            RecordOverlayUpdateValue($"{prefix}.percent_of_one_processor", sample.PercentOfOneLogicalProcessor, sample.TimestampUtc);
+            RecordOverlayUpdateValue($"{prefix}.percent_of_available_processors", sample.PercentOfAvailableLogicalProcessors, sample.TimestampUtc);
+        }
     }
 
     public void RecordIRacingSystemTelemetry(
@@ -476,6 +489,15 @@ internal sealed class AppPerformanceState
 
     public AppPerformanceSnapshot Snapshot()
     {
+        using var process = Process.GetCurrentProcess();
+        ProcessCpuSample? processCpu;
+        lock (_processCpuSync)
+        {
+            _lastProcessCpu = _processCpuSampler.TrySample(process) ?? _lastProcessCpu;
+            processCpu = _lastProcessCpu;
+        }
+        var processSnapshot = ProcessPerformanceSnapshot.Capture(process, processCpu);
+
         lock (_sync)
         {
             var timestampUtc = DateTimeOffset.UtcNow;
@@ -516,7 +538,7 @@ internal sealed class AppPerformanceState
                     LastTelemetryFileBytes: _lastTelemetryFileBytes,
                     LastWriteAtUtc: _lastCaptureWriteAtUtc,
                     LastWriteError: _lastCaptureWriteError),
-                Process: ProcessPerformanceSnapshot.Capture());
+                Process: processSnapshot);
         }
     }
 
@@ -911,6 +933,7 @@ internal static class AppPerformanceMetricIds
     public const string OverlaySettingsRefreshBrowserSizes = "overlay.settings.refresh_browser_sizes";
     public const string OverlayManagerApplySettings = "overlay.manager.apply_settings";
     public const string LocalhostRequest = "localhost.request";
+    public const string LanTelemetrySnapshot = "lan_debug.snapshot";
     public const string DiagnosticsBundleCreate = "diagnostics.bundle.create";
     public const string DiagnosticsBundleMetadata = "diagnostics.bundle.metadata";
     public const string DiagnosticsBundleRuntimeSettings = "diagnostics.bundle.runtime_settings";
@@ -1155,14 +1178,14 @@ internal sealed record ProcessPerformanceSnapshot(
     int? UserObjectCount,
     int Gen0Collections,
     int Gen1Collections,
-    int Gen2Collections)
+    int Gen2Collections,
+    ProcessCpuSample? Cpu)
 {
     private const int GrGdiObjects = 0;
     private const int GrUserObjects = 1;
 
-    public static ProcessPerformanceSnapshot Capture()
+    public static ProcessPerformanceSnapshot Capture(Process process, ProcessCpuSample? cpu)
     {
-        using var process = Process.GetCurrentProcess();
         return new ProcessPerformanceSnapshot(
             WorkingSetBytes: process.WorkingSet64,
             PrivateMemoryBytes: process.PrivateMemorySize64,
@@ -1171,7 +1194,8 @@ internal sealed record ProcessPerformanceSnapshot(
             UserObjectCount: TryGetGuiResourceCount(process, GrUserObjects),
             Gen0Collections: GC.CollectionCount(0),
             Gen1Collections: GC.CollectionCount(1),
-            Gen2Collections: GC.CollectionCount(2));
+            Gen2Collections: GC.CollectionCount(2),
+            Cpu: cpu);
     }
 
     private static int? TryGetGuiResourceCount(Process process, int flag)

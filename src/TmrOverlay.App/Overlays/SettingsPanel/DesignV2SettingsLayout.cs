@@ -121,6 +121,33 @@ internal static class DesignV2SettingsLayout
         return new Rectangle(PanelX, PanelNoRegionsY, PanelWideWidth, SettingsGeometry.SupportPanelHeight);
     }
 
+    public static Rectangle SupportLanPanelBounds()
+    {
+        var capture = SupportCapturePanelBounds();
+        return new Rectangle(capture.Left, capture.Bottom + GeneralGridGap, PanelWideWidth, SettingsGeometry.SupportLanPanelHeight);
+    }
+
+    public static Rectangle SupportLanToggleBounds()
+    {
+        var panel = SupportLanPanelBounds();
+        return new Rectangle(panel.Right - PanelPaddingX - SettingsGeometry.SupportLanToggleWidth,
+            panel.Top + PanelPaddingY, SettingsGeometry.SupportLanToggleWidth, SettingsGeometry.FieldRowHeight);
+    }
+
+    public static Rectangle SupportLanUrlBounds()
+    {
+        var panel = SupportLanPanelBounds();
+        return new Rectangle(panel.Left + PanelPaddingX, panel.Top + SettingsGeometry.SupportLanRowOffsetY,
+            SettingsGeometry.SupportLanUrlWidth, SettingsGeometry.CopyButtonHeight);
+    }
+
+    public static Rectangle SupportLanCopyBounds()
+    {
+        var panel = SupportLanPanelBounds();
+        return new Rectangle(panel.Right - PanelPaddingX - SettingsGeometry.CopyButtonWidth,
+            panel.Top + SettingsGeometry.SupportLanRowOffsetY, SettingsGeometry.CopyButtonWidth, SettingsGeometry.CopyButtonHeight);
+    }
+
     public static Rectangle SupportBridgeColumnBounds(int columnIndex)
     {
         if (columnIndex is < 0 or > 1)

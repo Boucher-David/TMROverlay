@@ -149,6 +149,31 @@ internal sealed class OverlayBridgeRelayCircuit
         }
     }
 
+    /// <summary>
+    /// Applies a remote lifecycle decision only after the outer control-plane host has verified
+    /// it. The signal must name this ticket-derived admission, circuit, room instance, and policy
+    /// epoch exactly; local/test-only bindings with no admission id cannot be closed this way.
+    /// No protected frame can reach this method.
+    /// </summary>
+    public OverlayBridgeRelayCircuitAdmissionLifecycleResult ApplyVerifiedAdmissionLifecycle(
+        OverlayBridgeVerifiedCircuitAdmissionLifecycleSignal? signal)
+    {
+        lock (_gate)
+        {
+            if (signal is null || !signal.Matches(Binding))
+            {
+                return new OverlayBridgeRelayCircuitAdmissionLifecycleResult(
+                    IsApplied: false,
+                    BuildState());
+            }
+
+            Close(OverlayBridgeRelayCircuitCloseReason.AdmissionInvalidated);
+            return new OverlayBridgeRelayCircuitAdmissionLifecycleResult(
+                IsApplied: true,
+                BuildState());
+        }
+    }
+
     internal OverlayBridgeRelayForwardResult NoFrameForCurrentCircuit()
     {
         lock (_gate)

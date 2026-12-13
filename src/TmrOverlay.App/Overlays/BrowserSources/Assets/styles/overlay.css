@@ -1365,3 +1365,123 @@
       font-weight: 800;
       letter-spacing: 0;
     }
+
+    body.pit-wall-page {
+      padding: 0;
+      overflow: auto;
+    }
+
+    .pit-wall-page .overlay {
+      width: 100%;
+      min-width: 0;
+      max-width: none;
+      min-height: 100vh;
+      border: 0;
+      border-radius: 0;
+      box-shadow: none;
+    }
+
+    .pit-wall-page .overlay::before { display: none; }
+    .pit-wall-page .content { padding: 0; }
+
+    .pit-wall {
+      display: grid;
+      gap: var(--pit-wall-gap);
+      padding: var(--pit-wall-padding);
+      color: var(--tmr-text);
+    }
+
+    .pit-wall-heading,
+    .pit-wall-panel-heading,
+    .pit-wall-controls,
+    .pit-wall-pin {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--pit-wall-gap);
+      justify-content: space-between;
+    }
+
+    .pit-wall-heading { border-bottom: 1px solid var(--tmr-border); padding-bottom: var(--pit-wall-panel); }
+    .pit-wall h1, .pit-wall h2, .pit-wall p { margin: 0; }
+    .pit-wall h1 { font-size: 1.75rem; letter-spacing: -.035em; }
+    .pit-wall h2 { font-size: 1rem; }
+    .pit-wall p, .pit-wall-race { font-size: .875rem; }
+    .pit-wall-heading > div:first-child > p,
+    .pit-wall-panel-heading p,
+    .pit-wall-panel-heading span,
+    .pit-wall-placeholder,
+    .pit-wall-empty { color: var(--tmr-text-muted); }
+
+    .pit-wall-state {
+      border-radius: var(--pit-wall-radius);
+      border: 1px solid var(--tmr-border);
+      background: var(--tmr-surface-raised);
+      padding: .375rem .75rem;
+      font-weight: 700;
+    }
+
+    .pit-wall-state[data-live="true"] { color: var(--tmr-green); }
+    .pit-wall-race, .pit-wall td, .pit-wall dd { font-variant-numeric: tabular-nums; }
+
+    .pit-wall-board:not([hidden]) {
+      display: grid;
+      gap: var(--pit-wall-gap);
+      grid-template-columns: minmax(0, 2fr) minmax(var(--pit-wall-column), 1fr);
+      grid-template-areas: "timing team" "timing stop" "events events";
+      align-items: stretch;
+    }
+
+    .pit-wall-team { grid-area: team; }
+    .pit-wall-timing { grid-area: timing; }
+    .pit-wall-stop { grid-area: stop; }
+    .pit-wall-events { grid-area: events; }
+
+    .pit-wall-page .overlay[data-compact="true"] .pit-wall-board:not([hidden]) {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: "team" "timing" "stop" "events";
+    }
+
+    .pit-wall-panel {
+      min-width: 0;
+      padding: var(--pit-wall-panel);
+      border: 1px solid var(--tmr-border);
+      border-radius: var(--pit-wall-radius);
+      background: var(--tmr-surface-raised);
+    }
+
+    .pit-wall-panel > *, .pit-wall-panel dl { margin-block: 0 var(--pit-wall-gap); }
+    .pit-wall-panel > :last-child { margin-bottom: 0; }
+    .pit-wall-controls { justify-content: flex-start; gap: .25rem; }
+
+    .pit-wall-controls button,
+    .pit-wall-pin select {
+      font: inherit;
+      background: var(--tmr-surface);
+      color: var(--tmr-text);
+      border: 1px solid var(--tmr-border);
+      border-radius: .375rem;
+      padding: .375rem .5rem;
+    }
+
+    .pit-wall-controls button[aria-pressed="true"] {
+      border-color: var(--tmr-cyan);
+      color: var(--tmr-cyan);
+    }
+
+    .pit-wall-pin select { min-width: 0; max-width: 100%; }
+    .pit-wall-table-scroll { overflow: auto; }
+    .pit-wall-timing table { width: 100%; border-collapse: collapse; }
+    .pit-wall-timing th, .pit-wall-timing td { padding: .5rem .375rem; text-align: left; white-space: nowrap; }
+    .pit-wall-timing th { color: var(--tmr-text-muted); font-size: .8rem; font-weight: 700; }
+    .pit-wall-timing tbody tr { border-top: 1px solid var(--tmr-border); font-size: .875rem; }
+    .pit-wall-timing tbody tr[data-pinned="true"] { color: var(--tmr-cyan); background: var(--tmr-surface); }
+    .pit-wall-car { font-weight: 750; }
+
+    .pit-wall-facts { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .35rem .75rem; }
+    .pit-wall-facts dt { color: var(--tmr-text-muted); }
+    .pit-wall-facts dd { margin: 0; font-weight: 650; text-align: right; }
+
+    .pit-wall-events ol { margin: 0; padding: 0; list-style: none; }
+    .pit-wall-events li { display: flex; gap: var(--pit-wall-gap); font-size: .875rem; padding: .2rem 0; }
+    .pit-wall-events li span { color: var(--tmr-text-muted); min-width: 3.5rem; font-variant-numeric: tabular-nums; }

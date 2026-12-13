@@ -230,7 +230,8 @@ public sealed class LocalhostOverlayHostedServiceTests
         var service = CreateService(options, state, storage, source, settingsStore, factory);
 
         var settings = AppSettingsMigrator.Migrate(new ApplicationSettings());
-        foreach (var page in BrowserOverlayCatalog.Pages)
+        var settingsPages = BrowserOverlayCatalog.Pages.Where(page => page.Id != "pit-wall").ToArray();
+        foreach (var page in settingsPages)
         {
             var overlay = settings.GetOrAddOverlay(page.Id, 640, 360);
             overlay.Enabled = true;
@@ -244,7 +245,7 @@ public sealed class LocalhostOverlayHostedServiceTests
             using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
             var generation = 2L;
 
-            foreach (var page in BrowserOverlayCatalog.Pages)
+            foreach (var page in settingsPages)
             {
                 // Overlay availability deliberately rejects stale telemetry
                 // after 1.5 seconds. Refresh every request so this transition
@@ -302,6 +303,71 @@ public sealed class LocalhostOverlayHostedServiceTests
                 Directory.Delete(storage.AppDataRoot, recursive: true);
             }
         }
+    }
+
+    [Fact]
+    public async Task PitWallModelRouteKeepsStatusVisibleAndClearsOldTiming()
+    {
+        var storage = CreateStorageOptions();
+        var options = new LocalhostOverlayOptions
+        {
+            Enabled = true,
+            Host = IPAddress.Loopback.ToString(),
+            Port = ReserveLoopbackPort()
+        };
+        var state = new LocalhostOverlayState(options);
+        var source = new MutableLiveTelemetrySource(LiveTelemetrySnapshot.Empty);
+        var service = CreateService(options, state, storage, source);
+        const string obs = "Mozilla/5.0 OBS Studio/32.1.2";
+        var modelUrl = $"{options.Prefix}api/overlay-model/pit-wall?clientKind=obs";
+
+        try
+        {
+            await service.StartAsync(CancellationToken.None);
+            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+            await SendGetAsync(client, $"{options.Prefix}overlays/pit-wall?view=obs", obs);
+
+            using var waiting = await ReadPitWallModelAsync(client, modelUrl, obs);
+            AssertPitWallUnavailable(waiting.RootElement.GetProperty("model"), "Waiting for iRacing");
+
+            var now = DateTimeOffset.UtcNow;
+            var snapshot = OnTrackV2Preview(now, generation: 1);
+            source.SetSnapshot(snapshot);
+            using var current = await ReadPitWallModelAsync(client, modelUrl, obs);
+            var model = current.RootElement.GetProperty("model");
+            Assert.True(model.GetProperty("shouldRender").GetBoolean());
+            Assert.Equal("Timing current", model.GetProperty("status").GetString());
+            Assert.NotEmpty(model.GetProperty("pitWall").GetProperty("timing").EnumerateArray());
+
+            source.SetSnapshot(snapshot with { LastUpdatedAtUtc = now.AddSeconds(-10) });
+            using var delayed = await ReadPitWallModelAsync(client, modelUrl, obs);
+            AssertPitWallUnavailable(delayed.RootElement.GetProperty("model"), "Timing delayed");
+        }
+        finally
+        {
+            await service.StopAsync(CancellationToken.None);
+            if (Directory.Exists(storage.AppDataRoot))
+            {
+                Directory.Delete(storage.AppDataRoot, recursive: true);
+            }
+        }
+    }
+
+    private static async Task<JsonDocument> ReadPitWallModelAsync(HttpClient client, string modelUrl, string userAgent)
+    {
+        using var response = await SendGetResponseAsync(client, modelUrl, userAgent);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+    }
+
+    private static void AssertPitWallUnavailable(JsonElement model, string status)
+    {
+        Assert.True(model.GetProperty("shouldRender").GetBoolean());
+        Assert.Equal("pit-wall", model.GetProperty("bodyKind").GetString());
+        Assert.Equal(status, model.GetProperty("status").GetString());
+        var pitWall = model.GetProperty("pitWall");
+        Assert.Empty(pitWall.GetProperty("timing").EnumerateArray());
+        Assert.False(pitWall.TryGetProperty("localCar", out var localCar) && localCar.ValueKind != JsonValueKind.Null);
     }
 
     private static void AssertVisibleModel(string overlayId, JsonElement model)

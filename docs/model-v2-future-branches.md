@@ -25,6 +25,10 @@ Current evidence/tooling shape:
 
 ## Active Hot Start Notes
 
+- 2026-12-13: The development branch adds the [Pit Wall overlay](pit-wall-overlay.md) and an opt-in [SteamVR Flags pilot](vr-support-assessment.md). Pit Wall uses the Windows localhost feed for read-only timing and qualified local-car data. SteamVR uses a separate renderer process and the existing normalized flag rules. Windows and headset acceptance remain release evidence for these pilots.
+- 2026-12-13: Started the [Windows renderer modularization](windows-renderer-modularization.md) with Input / Car State and Settings → General. Support keeps its controls in place on status refreshes when their state is unchanged. [LAN telemetry diagnostics](live-debug-link.md) carries app and VR worker CPU samples, overlay timing, and feed-build cost for before-and-after investigation.
+- 2026-12-13: Windows Support now exposes session-scoped LAN Telemetry Debugging. It arms raw capture and publishes a copyable link with live raw frames, normalized input, browser display models and app/window diagnostics. The Python link remains available for recording onto the Mac.
+- 2026-12-13: Added a [LAN live debugging tool](live-debug-link.md) that samples the Windows app's existing localhost telemetry and selected display models on the Mac. It can mirror append-only raw captures and session metadata, show raw SDK fields next to interpreted samples in a terminal, and send the existing Windows crop manifest and PNGs from an explicit diagnostics export. This is a developer tool outside the teammate Overlay Bridge runtime.
 - 2026-12-13: Integrated the former `v1.3` Fuel V2 branch for development and testing. The active v1.3 target is Overlay Bridge. Fuel V2 display, strategy use, and enhanced raw telemetry capture retain explicit opt-ins.
 - 2026-07-14: Fuel V2 visibility hardening keeps `FocusCarIdx` null when timing/spatial progress is absent; raw camera identity is never promoted into reference, Radar, Pit Service, Inputs, or strategy context. The factual Fuel V2 exception now accepts only the observed `cam_car_progress_unavailable` identity shape and requires a current collection frame, current session info, and usable current fuel before native, localhost, or browser review may render. The persisted Visible setting is explicit outermost authority across the managed-overlay policy matrix. A Windows capture made from the older `0c1aac` installer predates this behavior and must be retested using a fresh current-SHA installer.
 - 2026-07-14: Fuel-history family decision is implemented: exact car + exact track-layout scope gives clean `Offline Testing` laps their own explicitly labeled `test`/practice-like evidence family under the same accepted-lap quality gates as Practice. The normal-history selector is `race → practice → test`, `practice → test`, and `test → practice`; the selected family remains explicit and is never relabeled as race. Legacy `other` records remain diagnostic-only.
@@ -472,6 +476,49 @@ The current Core loopback is deliberately not a network transport. Before a room
 - Keep numerical validation relational and domain-bounded before calculation. The current fact validator binds active facts to the session team-car key, requires fuel plus physical capacity, checks known capacity limits, and requires ordered epoch-local clean-burn samples; future receiver calculations still need overflow defenses.
 
 These gates, policy/lease binding tests, rate-limited/bounded claim replay handling, and real Windows transport validation are required before Oracle provisioning is considered an implementation task. A 2026-07-19 adversarial review reaffirmed this boundary: a green PR build is the next checkpoint, not permission to connect a throwaway browser or LAN transport to Oracle. The current checkpoint implements the production-shaped local vertical slice (platform-kept identity seam, signed owner policy and one-time approval/revocation, role-correct policy-bound mTLS options/Hello, bounded relay circuit/queues, normalized-live publisher coordination, and a separate authenticated Core receiver ingress). It is **not** a deployed remote service: before provisioning, the next implementation phase must add a durable room-policy/revocation authority, authenticated remote admission/lease issuance, circuit closure on expiry/revocation, a shipping app host wired to the live publisher and receiver ingress, and strict outer-WSS/inner-TLS integration tests. Windows CI and the documented native-key validation are necessary gates for that work, not substitutes for it.
+
+#### Production relay implementation boundary (2026-07-19 review)
+
+The remote relay can be implemented and tested locally without Oracle credentials, but must
+remain disabled and undistributed until the following boundary is complete:
+
+- Create an isolated, Linux-targeting `TmrOverlay.OverlayBridgeRelay` process. It may reference
+  the narrowly exposed Bridge contracts in Core, but never App, iRacing, captures, history,
+  overlay models, or decoded inner-TLS content. It owns normal public outer TLS/WSS, bounded
+  connection/circuit supervision, and no public management, metrics, or debug endpoint.
+- Require client device mTLS on the outer WSS connection. Its first bounded binary message is a
+  signed admission-ticket CBOR envelope, never a URL, query, header, or log field. The relay
+  verifies the presented certificate SPKI against the ticket and current Owner-signed policy
+  before atomically consuming the endpoint claim; a stolen ticket alone must not permit a
+  denial-of-service claim.
+- Carry each Publisher/Viewer pair on a ticket-bound **duplex** opaque circuit. TLS handshake,
+  protected Hello, and close signals travel in both directions, so a publisher-to-viewer-only
+  queue is insufficient. Independently bound both directions by byte count, frame count,
+  frame size, deadline, ordering, and backpressure; an expiry, policy change, endpoint
+  disconnect, or limit violation closes and discards both queues.
+- Persist the relay's public control-plane state in a durable transactional store. It must make
+  admission endpoint claims/tombstones, lease epochs, policy epochs, and revocation effects
+  survive restart and reject wall-clock rollback. Updating a newer Owner-signed policy must in
+  the same transaction tombstone affected admissions, then make the circuit supervisor close
+  the matching live pairs. A restart kills live circuits but never resurrects a consumed ticket.
+- Pin the relay admission-authority public key/key id in Owner-signed room configuration before
+  clients accept a remote ticket. The relay admission API accepts one authenticated endpoint
+  identity plus role at a time; it cannot rely on a local process knowing both peer identities.
+- The Windows app owns only an outbound `OverlayBridgeRemoteClient`: it establishes the outer
+  client-mTLS WSS connection, retains one inner protected session per viewer, sends separately
+  encrypted fan-out bytes, and feeds the existing authenticated receiver ingress. The runtime
+  coordinator remains the only connection to normalized local telemetry and never implements
+  relay protocol state.
+- CI must prove this end-to-end on loopback with real Kestrel and `ClientWebSocket`: outer mTLS
+  and wrong-SPKI rejection, no ticket in URL/log output, concurrent duplicate-claim behavior,
+  durable restart/tombstone behavior, policy revoke closing active circuits, real inner mTLS +
+  ALPN + Hello across duplex WSS, direction ordering/limits/close behavior, and independent
+  Publisher-to-two-Viewer ciphertext. CI has no Oracle account, credentials, or Internet-race
+  dependency. A separately enabled Windows integration stage is required before teammate use.
+
+The Oracle operator setup may therefore prepare the tenancy, compartment, locked-down VM,
+stable hostname, and certificate path, but the VM must not expose a bridge relay until these
+deterministic gates are green.
 
 #### Product intent
 

@@ -15,6 +15,7 @@ import {
   renderInstallerReviewHtml,
   renderSettingsGeneralReviewHtml,
   overlayGeometry,
+  pitWallReviewModel,
   settingsBrowserSourceSize
 } from '../../tests/browser-overlays/browserOverlayAssets.js';
 import { renderBridgeWorkbenchHtml } from './bridge-workbench/render.mjs';
@@ -923,6 +924,11 @@ function reviewApiResponse(path, searchParams = new URLSearchParams()) {
     const replayResponse = productionModelReplayResponse(overlayId, searchParams);
     if (replayResponse) {
       return replayResponse;
+    }
+
+    if (overlayId === 'pit-wall') {
+      const variant = fixtureVariant(searchParams) || (previewMode === 'off' ? 'waiting' : 'current');
+      return { model: pitWallReviewModel(variant) };
     }
 
     const page = browserOverlayPage(overlayId);

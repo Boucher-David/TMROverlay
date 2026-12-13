@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using TmrOverlay.Core.OverlayBridge;
+using Xunit;
 
 namespace TmrOverlay.App.Tests.OverlayBridge;
 
@@ -93,8 +94,10 @@ public sealed class OverlayBridgeTlsPeerValidationTests
         Assert.False(client.AllowRenegotiation);
         Assert.Equal(SslProtocols.Tls12 | SslProtocols.Tls13, server.EnabledSslProtocols);
         Assert.Equal(SslProtocols.Tls12 | SslProtocols.Tls13, client.EnabledSslProtocols);
-        Assert.Equal(OverlayBridgeTlsOptions.AlpnIdentifier, Encoding.ASCII.GetString(server.ApplicationProtocols.Single().Protocol.Span));
-        Assert.Equal(OverlayBridgeTlsOptions.AlpnIdentifier, Encoding.ASCII.GetString(client.ApplicationProtocols.Single().Protocol.Span));
+        Assert.NotNull(server.ApplicationProtocols);
+        Assert.NotNull(client.ApplicationProtocols);
+        Assert.Equal(OverlayBridgeTlsOptions.AlpnIdentifier, Encoding.ASCII.GetString(Assert.Single(server.ApplicationProtocols).Protocol.Span));
+        Assert.Equal(OverlayBridgeTlsOptions.AlpnIdentifier, Encoding.ASCII.GetString(Assert.Single(client.ApplicationProtocols).Protocol.Span));
     }
 
     private static OverlayBridgeSignedRoomPolicy CreatePolicy(

@@ -23,6 +23,7 @@ internal sealed class OverlayBridgeAuthenticatedReceiverIngress
     private readonly OverlayBridgeReceiverAuthorizedCircuit authorization;
     private readonly OverlayBridgeChannelHelloValidator helloValidator;
     private readonly OverlayBridgeActiveTeamCarReceiverPipeline receiverPipeline;
+    private readonly OverlayBridgeCircuitAdmissionTicket? admissionTicket;
     private OverlayBridgeReceiverIngressPhase phase = OverlayBridgeReceiverIngressPhase.AwaitingPublisherHello;
     private long lastObservedMonotonicMilliseconds;
 
@@ -30,7 +31,9 @@ internal sealed class OverlayBridgeAuthenticatedReceiverIngress
         OverlayBridgeReceiverAuthorizedCircuit authorization,
         IOverlayBridgeReceiverClock receiverClock,
         OverlayBridgeActiveTeamCarFreshnessPolicy freshnessPolicy,
-        OverlayBridgeChannelNonceReplayCache nonceReplayCache)
+        OverlayBridgeChannelNonceReplayCache nonceReplayCache,
+        OverlayBridgeCircuitAdmissionTicket? admissionTicket,
+        long initialObservedMonotonicMilliseconds = 0)
     {
         this.authorization = authorization;
         this.receiverClock = receiverClock;
@@ -47,6 +50,8 @@ internal sealed class OverlayBridgeAuthenticatedReceiverIngress
                 AllowedCapabilities: authorization.CircuitBinding.GrantedCapabilities,
                 AllowsRawCaptureReplay: false),
             freshnessPolicy);
+        this.admissionTicket = admissionTicket;
+        lastObservedMonotonicMilliseconds = initialObservedMonotonicMilliseconds;
     }
 
     /// <summary>
@@ -87,11 +92,96 @@ internal sealed class OverlayBridgeAuthenticatedReceiverIngress
             return false;
         }
 
+        // This direct-binding seam is retained solely for deterministic local/pre-authenticated
+        // tests. A remote endpoint must use the ticket-backed overload below so it cannot skip
+        // durable-current policy, one-time endpoint claim, or clock-binding validation.
         ingress = new OverlayBridgeAuthenticatedReceiverIngress(
             authorization!,
             receiverClock,
             freshnessPolicy,
-            nonceReplayCache);
+            nonceReplayCache,
+            admissionTicket: null);
+        return true;
+    }
+
+    /// <summary>
+    /// Ticket-backed construction for a remote host. The host validates outer mTLS identities,
+    /// supplies its one monotonic timebase in the request and receiver clock, then receives an
+    /// ingress which enforces ticket expiry and verified lifecycle closure on every operation.
+    /// This overload deliberately does not accept an arbitrary relay binding.
+    /// </summary>
+    public static bool TryCreate(
+        OverlayBridgeSignedCircuitAdmissionTicket? ticket,
+        IOverlayBridgeCircuitAdmissionVerifier? admissionVerifier,
+        OverlayBridgeCircuitAdmissionVerificationRequest? admissionRequest,
+        IOverlayBridgeReceiverClock? receiverClock,
+        OverlayBridgeActiveTeamCarFreshnessPolicy? freshnessPolicy,
+        OverlayBridgeChannelNonceReplayCache? nonceReplayCache,
+        out OverlayBridgeAuthenticatedReceiverIngress? ingress,
+        out OverlayBridgeReceiverCircuitAuthorizationError error)
+    {
+        ingress = null;
+        if (admissionVerifier is null || admissionRequest is null)
+        {
+            error = OverlayBridgeReceiverCircuitAuthorizationError.MissingRequiredEvidence;
+            return false;
+        }
+
+        if (receiverClock is null || freshnessPolicy is null || nonceReplayCache is null)
+        {
+            error = OverlayBridgeReceiverCircuitAuthorizationError.MissingRequiredDependency;
+            return false;
+        }
+
+        // Only a viewer connection can construct receiver ingress. Reject a cross-wired
+        // publisher claim before it consumes the one-time registry slot.
+        if (admissionRequest.ClaimingEndpointRole != OverlayBridgeCircuitAdmissionEndpointRole.Viewer
+            || !string.Equals(receiverClock.ClockId, admissionRequest.MonotonicClockId, StringComparison.Ordinal))
+        {
+            error = OverlayBridgeReceiverCircuitAuthorizationError.AdmissionClockBindingMismatch;
+            return false;
+        }
+
+        var admission = admissionVerifier.Validate(ticket, admissionRequest);
+        if (!admission.IsAccepted)
+        {
+            error = OverlayBridgeReceiverCircuitAuthorizationError.AdmissionTicketRejected;
+            return false;
+        }
+
+        var initialReading = receiverClock.Read();
+        if (!string.Equals(receiverClock.ClockId, admission.MonotonicClockId, StringComparison.Ordinal)
+            || admission.ValidatedAtMonotonicMilliseconds is null
+            || admission.ExpiresAtMonotonicMilliseconds is null
+            || initialReading is null
+            || initialReading.ElapsedMonotonicMilliseconds < admission.ValidatedAtMonotonicMilliseconds.Value
+            || initialReading.ElapsedMonotonicMilliseconds >= admission.ExpiresAtMonotonicMilliseconds.Value
+            || initialReading.ReceiverObservedAtUtc == default)
+        {
+            error = OverlayBridgeReceiverCircuitAuthorizationError.AdmissionClockBindingMismatch;
+            return false;
+        }
+
+        if (!OverlayBridgeReceiverAuthorizedCircuit.TryCreate(
+                admission.CircuitBinding,
+                admissionRequest.SignedPolicy,
+                admissionRequest.ExpectedOwnerIdentity,
+                admissionRequest.AuthenticatedPublisherIdentity,
+                admissionRequest.LocalViewerIdentity,
+                admissionRequest.VerifiedAtUtc,
+                out var authorization,
+                out error))
+        {
+            return false;
+        }
+
+        ingress = new OverlayBridgeAuthenticatedReceiverIngress(
+            authorization!,
+            receiverClock,
+            freshnessPolicy,
+            nonceReplayCache,
+            admission.Ticket,
+            initialReading.ElapsedMonotonicMilliseconds);
         return true;
     }
 
@@ -276,6 +366,11 @@ internal sealed class OverlayBridgeAuthenticatedReceiverIngress
                     OverlayBridgeReceiverPublicationBindingError.None);
             }
 
+            if (TryCloseForExpiredAdmission(reading, out var expiryResult))
+            {
+                return expiryResult!;
+            }
+
             if (!frame.IsDecoded)
             {
                 return CreateRejectedFrameResult(
@@ -332,6 +427,11 @@ internal sealed class OverlayBridgeAuthenticatedReceiverIngress
                     bindingError: OverlayBridgeReceiverPublicationBindingError.None);
             }
 
+            if (TryCloseForExpiredAdmission(reading, out var expiryResult))
+            {
+                return expiryResult!;
+            }
+
             var pipeline = receiverPipeline.ApplyLocalDirectPrecedence(
                 hasFreshDirectInCarTelemetry,
                 reading.ReceiverObservedAtUtc);
@@ -368,7 +468,10 @@ internal sealed class OverlayBridgeAuthenticatedReceiverIngress
             }
 
             var pipeline = receiverPipeline.Invalidate(reason, reading.ReceiverObservedAtUtc);
-            if (reason == OverlayBridgeReceiverTerminalReason.Revoked)
+            if (reason is OverlayBridgeReceiverTerminalReason.Revoked
+                or OverlayBridgeReceiverTerminalReason.CircuitPolicySuperseded
+                or OverlayBridgeReceiverTerminalReason.CircuitAdmissionExpired
+                or OverlayBridgeReceiverTerminalReason.CircuitClosed)
             {
                 phase = OverlayBridgeReceiverIngressPhase.Closed;
             }
@@ -381,6 +484,43 @@ internal sealed class OverlayBridgeAuthenticatedReceiverIngress
                 OverlayBridgeCborDecodeError.None,
                 OverlayBridgeReceiverPublicationBindingError.None,
                 pipeline);
+        }
+    }
+
+    /// <summary>
+    /// Applies a verified remote lifecycle event only when it names the exact signed admission
+    /// currently held by this ingress. A host must authenticate the control-plane event before
+    /// constructing this signal; protected fact frames cannot invoke this boundary.
+    /// </summary>
+    public OverlayBridgeReceiverIngressFrameResult ApplyVerifiedAdmissionLifecycle(
+        OverlayBridgeVerifiedCircuitAdmissionLifecycleSignal? signal)
+    {
+        lock (gate)
+        {
+            var reading = receiverClock.Read();
+            if (!TryAdvanceClock(reading))
+            {
+                return CreateRejectedFrameResult(
+                    OverlayBridgeReceiverIngressFrameOutcome.RejectedClockRegression,
+                    reading,
+                    frameStatus: null,
+                    decodeError: OverlayBridgeCborDecodeError.None,
+                    bindingError: OverlayBridgeReceiverPublicationBindingError.None);
+            }
+
+            if (admissionTicket is null
+                || signal is null
+                || !signal.Matches(admissionTicket))
+            {
+                return CreateRejectedFrameResult(
+                    OverlayBridgeReceiverIngressFrameOutcome.RejectedAdmissionLifecycle,
+                    reading,
+                    frameStatus: null,
+                    decodeError: OverlayBridgeCborDecodeError.None,
+                    bindingError: OverlayBridgeReceiverPublicationBindingError.None);
+            }
+
+            return CloseForAdmissionLifecycle(signal.Reason, reading);
         }
     }
 
@@ -397,6 +537,11 @@ internal sealed class OverlayBridgeAuthenticatedReceiverIngress
                     frameStatus: null,
                     decodeError: OverlayBridgeCborDecodeError.None,
                     bindingError: OverlayBridgeReceiverPublicationBindingError.None);
+            }
+
+            if (TryCloseForExpiredAdmission(reading, out var expiryResult))
+            {
+                return expiryResult!;
             }
 
             return new OverlayBridgeReceiverIngressFrameResult(
@@ -440,6 +585,51 @@ internal sealed class OverlayBridgeAuthenticatedReceiverIngress
                 decodeError: OverlayBridgeCborDecodeError.None,
                 bindingError: OverlayBridgeReceiverPublicationBindingError.None);
         }
+    }
+
+    private bool TryCloseForExpiredAdmission(
+        OverlayBridgeReceiverClockReading reading,
+        out OverlayBridgeReceiverIngressFrameResult? result)
+    {
+        result = null;
+        if (admissionTicket is null
+            || phase == OverlayBridgeReceiverIngressPhase.Closed
+            || reading.ElapsedMonotonicMilliseconds < authorization.CircuitBinding.ExpiresAtMonotonicMilliseconds)
+        {
+            return false;
+        }
+
+        result = CloseForAdmissionLifecycle(
+            OverlayBridgeCircuitAdmissionTerminalReason.AdmissionExpired,
+            reading);
+        return true;
+    }
+
+    private OverlayBridgeReceiverIngressFrameResult CloseForAdmissionLifecycle(
+        OverlayBridgeCircuitAdmissionTerminalReason reason,
+        OverlayBridgeReceiverClockReading reading)
+    {
+        var receiverReason = reason switch
+        {
+            OverlayBridgeCircuitAdmissionTerminalReason.Revoked => OverlayBridgeReceiverTerminalReason.Revoked,
+            OverlayBridgeCircuitAdmissionTerminalReason.PolicySuperseded => OverlayBridgeReceiverTerminalReason.CircuitPolicySuperseded,
+            OverlayBridgeCircuitAdmissionTerminalReason.AdmissionExpired => OverlayBridgeReceiverTerminalReason.CircuitAdmissionExpired,
+            OverlayBridgeCircuitAdmissionTerminalReason.CircuitClosed => OverlayBridgeReceiverTerminalReason.CircuitClosed,
+            _ => throw new ArgumentOutOfRangeException(nameof(reason))
+        };
+
+        var pipeline = receiverPipeline.Invalidate(receiverReason, reading.ReceiverObservedAtUtc);
+        phase = OverlayBridgeReceiverIngressPhase.Closed;
+        return new OverlayBridgeReceiverIngressFrameResult(
+            reason == OverlayBridgeCircuitAdmissionTerminalReason.AdmissionExpired
+                ? OverlayBridgeReceiverIngressFrameOutcome.AdmissionExpired
+                : OverlayBridgeReceiverIngressFrameOutcome.AdmissionLifecycleCompleted,
+            phase,
+            reading.ElapsedMonotonicMilliseconds,
+            null,
+            OverlayBridgeCborDecodeError.None,
+            OverlayBridgeReceiverPublicationBindingError.None,
+            pipeline);
     }
 
     private OverlayBridgeReceiverIngressHandshakeResult CloseHandshake(
@@ -584,7 +774,7 @@ internal sealed class OverlayBridgeReceiverAuthorizedCircuit
         }
 
         var viewerHelloBinding = new OverlayBridgeChannelHelloExpectedBinding(
-            OverlayBridgeProtocolVersion.Current,
+            circuitBinding.NegotiatedProtocolVersion,
             circuitBinding.Scope.RoomId,
             circuitBinding.Scope.StreamId,
             circuitBinding.Session,
@@ -695,7 +885,9 @@ internal enum OverlayBridgeReceiverCircuitAuthorizationError
     PublisherNotAuthorized = 6,
     ViewerNotAuthorized = 7,
     CapabilityGrantMismatch = 8,
-    InvalidCircuitBinding = 9
+    InvalidCircuitBinding = 9,
+    AdmissionTicketRejected = 10,
+    AdmissionClockBindingMismatch = 11
 }
 
 internal enum OverlayBridgeReceiverPublicationBindingError
@@ -764,7 +956,10 @@ internal enum OverlayBridgeReceiverIngressFrameOutcome
     RejectedClockRegression = 4,
     RejectedFrame = 5,
     RejectedPublicationBinding = 6,
-    RejectedTransportFailure = 7
+    RejectedTransportFailure = 7,
+    AdmissionExpired = 8,
+    AdmissionLifecycleCompleted = 9,
+    RejectedAdmissionLifecycle = 10
 }
 
 /// <summary>

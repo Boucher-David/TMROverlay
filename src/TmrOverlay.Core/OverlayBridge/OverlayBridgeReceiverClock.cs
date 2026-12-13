@@ -19,6 +19,13 @@ internal sealed record OverlayBridgeReceiverClockReading(
 /// </summary>
 internal interface IOverlayBridgeReceiverClock
 {
+    /// <summary>
+    /// Stable, process-local identity for this monotonic timebase. A remote admission is bound
+    /// to this identifier so its expiry cannot be calculated on one stopwatch and later
+    /// interpreted on an unrelated stopwatch with the same numeric value.
+    /// </summary>
+    string ClockId { get; }
+
     OverlayBridgeReceiverClockReading Read();
 }
 
@@ -28,11 +35,18 @@ internal sealed class OverlayBridgeStopwatchReceiverClock : IOverlayBridgeReceiv
     private readonly DateTimeOffset _originUtc;
     private long _lastElapsedMilliseconds;
 
-    public OverlayBridgeStopwatchReceiverClock(DateTimeOffset? originUtc = null)
+    public OverlayBridgeStopwatchReceiverClock(DateTimeOffset? originUtc = null, string? clockId = null)
     {
         _startedTimestamp = Stopwatch.GetTimestamp();
         _originUtc = (originUtc ?? DateTimeOffset.UtcNow).ToUniversalTime();
+        ClockId = clockId ?? $"receiver-clock-{Guid.NewGuid():N}";
+        if (!OverlayBridgeChannelHelloContracts.IsValidOpaqueIdentifier(ClockId))
+        {
+            throw new ArgumentException("Receiver clock identifiers must be compact opaque identifiers.", nameof(clockId));
+        }
     }
+
+    public string ClockId { get; }
 
     public OverlayBridgeReceiverClockReading Read()
     {

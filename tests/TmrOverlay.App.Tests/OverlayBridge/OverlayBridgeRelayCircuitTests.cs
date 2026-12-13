@@ -227,14 +227,14 @@ public sealed class OverlayBridgeRelayCircuitTests
 
         Assert.Equal(
             OverlayBridgeRelayForwardOutcome.Enqueued,
-            first.ForwardFromPublisher(FrameFor(first, [0x01]), 2).Outcome);
-        var overflow = first.ForwardFromPublisher(FrameFor(first, [0x02]), 3);
+            first.ForwardFromPublisher(FrameFor(first, new byte[] { 0x01 }), 2).Outcome);
+        var overflow = first.ForwardFromPublisher(FrameFor(first, new byte[] { 0x02 }), 3);
         Assert.Equal(OverlayBridgeRelayForwardOutcome.ViewerDisconnectedForBackpressure, overflow.Outcome);
         Assert.Equal(OverlayBridgeRelayCircuitCloseReason.ViewerBackpressure, overflow.State.CloseReason);
 
         Assert.Equal(
             OverlayBridgeRelayForwardOutcome.Enqueued,
-            second.ForwardFromPublisher(FrameFor(second, [0x03]), 3).Outcome);
+            second.ForwardFromPublisher(FrameFor(second, new byte[] { 0x03 }), 3).Outcome);
     }
 
     private static OverlayBridgeRelayCircuit CreateCircuit(

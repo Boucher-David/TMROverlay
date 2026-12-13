@@ -408,6 +408,8 @@ public sealed class OverlayBridgeAuthenticatedReceiverIngressTests
             this.readings = new Queue<long>(readings);
         }
 
+        public string ClockId => "authenticated-ingress-test-clock";
+
         public OverlayBridgeReceiverClockReading Read()
         {
             if (readings.TryDequeue(out var next))

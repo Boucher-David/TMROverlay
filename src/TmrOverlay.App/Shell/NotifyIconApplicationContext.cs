@@ -5,7 +5,9 @@ using Microsoft.Extensions.Logging;
 using TmrOverlay.App.Brand;
 using TmrOverlay.App.Diagnostics;
 using TmrOverlay.App.Events;
+using TmrOverlay.App.Localhost;
 using TmrOverlay.App.Overlays;
+using TmrOverlay.App.Overlays.BrowserSources;
 using TmrOverlay.App.Performance;
 using TmrOverlay.App.Storage;
 using TmrOverlay.App.Telemetry;
@@ -26,6 +28,7 @@ internal sealed class NotifyIconApplicationContext : ApplicationContext
     private readonly TelemetryCaptureOptions _options;
     private readonly TelemetryCaptureState _state;
     private readonly OverlayManager _overlayManager;
+    private readonly LocalhostOverlayState _localhostOverlays;
     private readonly NotifyIcon _notifyIcon;
     private readonly ToolStripMenuItem _statusItem;
     private readonly ToolStripMenuItem _captureItem;
@@ -47,7 +50,8 @@ internal sealed class NotifyIconApplicationContext : ApplicationContext
         ILogger<NotifyIconApplicationContext> logger,
         TelemetryCaptureOptions options,
         TelemetryCaptureState state,
-        OverlayManager overlayManager)
+        OverlayManager overlayManager,
+        LocalhostOverlayState localhostOverlays)
     {
         _applicationLifetime = applicationLifetime;
         _storageOptions = storageOptions;
@@ -60,6 +64,7 @@ internal sealed class NotifyIconApplicationContext : ApplicationContext
         _options = options;
         _state = state;
         _overlayManager = overlayManager;
+        _localhostOverlays = localhostOverlays;
         _overlayManager.ApplicationExitRequested += OnOverlayManagerApplicationExitRequested;
 
         _statusItem = new ToolStripMenuItem("Waiting for iRacing")
@@ -89,11 +94,13 @@ internal sealed class NotifyIconApplicationContext : ApplicationContext
         }
         var logsItem = new ToolStripMenuItem("Open Logs", null, (_, _) => OpenDirectory(_storageOptions.LogsRoot));
         var settingsItem = new ToolStripMenuItem("Open Settings", null, (_, _) => _overlayManager.OpenSettingsOverlay());
+        var pitWallItem = new ToolStripMenuItem("Open Pit Wall", null, (_, _) => OpenPitWall());
         _disableOverlaysItem = new ToolStripMenuItem("Disable All Overlays", null, (_, _) => DisableAllOverlays());
         var diagnosticsItem = new ToolStripMenuItem("Create Diagnostics Bundle", null, (_, _) => CreateDiagnosticsBundle());
         var exitItem = new ToolStripMenuItem("Exit", null, (_, _) => ExitApplication());
 
         var contextMenu = new ContextMenuStrip();
+        contextMenu.Opening += (_, _) => pitWallItem.Enabled = _localhostOverlays.ListeningPrefix is not null;
         contextMenu.Items.AddRange(
         [
             _statusItem,
@@ -102,6 +109,7 @@ internal sealed class NotifyIconApplicationContext : ApplicationContext
             _rootItem,
             logsItem,
             settingsItem,
+            pitWallItem,
             _disableOverlaysItem,
             new ToolStripSeparator(),
             _updateStatusItem,
@@ -364,6 +372,21 @@ internal sealed class NotifyIconApplicationContext : ApplicationContext
             });
             _logger.LogError(exception, "Failed to create diagnostics bundle.");
         }
+    }
+
+    private void OpenPitWall()
+    {
+        if (_localhostOverlays.ListeningPrefix is not { } prefix
+            || !BrowserOverlayCatalog.TryGetRouteForOverlayId("pit-wall", out var route))
+        {
+            return;
+        }
+
+        Process.Start(new ProcessStartInfo
+        {
+            FileName = new Uri(new Uri(prefix), route).AbsoluteUri,
+            UseShellExecute = true
+        });
     }
 
     private static void OpenDirectory(string path)

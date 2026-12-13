@@ -299,6 +299,10 @@
     "previewPanelHeight": 196,
     "previewPanelMarginTop": 28,
     "supportPanelHeight": 278,
+    "supportLanPanelHeight": 112,
+    "supportLanRowOffsetY": 57,
+    "supportLanUrlWidth": 639,
+    "supportLanToggleWidth": 88,
     "supportBridgeColumnWidth": 379,
     "supportBridgeColumnGap": 30,
     "supportBridgeRowHeight": 28,
@@ -495,6 +499,17 @@
     "sessionCheckColumnWidth": 100,
     "sessionCheckColumnGap": 16,
     "overlayControlsPanelBottomPadding": 19
+  },
+  "pitWall": {
+    "sourceWidth": 1280,
+    "sourceHeight": 720,
+    "outerPadding": 16,
+    "panelGap": 12,
+    "panelPadding": 14,
+    "panelRadius": 12,
+    "minimumPanelWidth": 300,
+    "timingRows": 8,
+    "recentEvents": 5
   },
   "overlaySizes": {
     "standingsWidth": 665,

@@ -25,6 +25,7 @@ public sealed class BrowserOverlayPageRendererTests
     [InlineData("/overlays/gap-to-leader", "gap-to-leader")]
     [InlineData("/overlays/track-map", "track-map")]
     [InlineData("/overlays/flags", "flags")]
+    [InlineData("/overlays/pit-wall", "pit-wall")]
     [InlineData("/overlays/stream-chat", "stream-chat")]
     [InlineData("/overlays/garage-cover", "garage-cover")]
     public void TryRender_RendersKnownOverlayRoutes(string route, string expectedId)

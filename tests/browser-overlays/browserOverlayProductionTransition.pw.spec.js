@@ -12,7 +12,7 @@ import {
 // compact sequence only proves that the shared browser asset clears stale DOM
 // and can render again for every supported body family.
 test.describe('browser overlay visible-hidden-visible renderer protocol', () => {
-  for (const pageDefinition of browserOverlayPages()) {
+  for (const pageDefinition of browserOverlayPages().filter(({ page }) => page.id !== 'pit-wall')) {
     const overlayId = pageDefinition.page.id;
 
     test(`${overlayId} clears stale DOM and restores a new model`, async ({ page }) => {

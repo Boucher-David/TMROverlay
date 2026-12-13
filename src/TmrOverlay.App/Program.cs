@@ -6,6 +6,7 @@ using Velopack;
 using TmrOverlay.Core.AppInfo;
 using TmrOverlay.App.Analysis;
 using TmrOverlay.App.Diagnostics;
+using TmrOverlay.App.Diagnostics.Lan;
 using TmrOverlay.App.Events;
 using TmrOverlay.App.History;
 using TmrOverlay.App.Installation;
@@ -14,6 +15,7 @@ using TmrOverlay.App.Logging;
 using TmrOverlay.App.Overlays;
 using TmrOverlay.App.Overlays.BrowserSources;
 using TmrOverlay.App.Overlays.FuelCalculator;
+using TmrOverlay.App.Overlays.SteamVr;
 using TmrOverlay.App.Overlays.StreamChat;
 using TmrOverlay.App.Overlays.Styling;
 using TmrOverlay.App.OverlayBridge;
@@ -35,8 +37,14 @@ namespace TmrOverlay.App;
 internal static class Program
 {
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
+        if (args is [SteamVrFlagsWorker.Argument])
+        {
+            Environment.ExitCode = (int)SteamVrFlagsWorker.RunAsync().GetAwaiter().GetResult();
+            return;
+        }
+
         VelopackApp.Build()
             .SetAutoApplyOnStartup(false)
             .OnBeforeUninstallFastCallback(_ => InstallerCleanup.RemoveUserDataForUninstall())
@@ -159,6 +167,10 @@ internal static class Program
                 services.AddSingleton(LocalhostOverlayOptions.FromConfiguration(context.Configuration));
                 services.AddSingleton(ReleaseUpdateOptions.FromConfiguration(context.Configuration));
                 services.AddSingleton<LocalhostOverlayState>();
+                services.AddSingleton<OverlayFailureLogProvider>();
+                services.AddSingleton<ILoggerProvider>(services => services.GetRequiredService<OverlayFailureLogProvider>());
+                services.AddSingleton<LanTelemetryShare>();
+                services.AddHostedService(services => services.GetRequiredService<LanTelemetryShare>());
                 services.AddSingleton<AppEventRecorder>();
                 services.AddSingleton<AppSettingsStore>();
                 services.AddSingleton<SessionHistoryStore>();
@@ -197,6 +209,9 @@ internal static class Program
                 services.AddSingleton<SessionPreviewLiveTelemetrySource>();
                 services.AddSingleton<ILiveTelemetrySource>(services => services.GetRequiredService<SessionPreviewLiveTelemetrySource>());
                 services.AddSingleton<ILiveTelemetrySink>(services => services.GetRequiredService<LiveTelemetryStore>());
+                services.AddSingleton<OverlayBridgeRuntimeCoordinator>();
+                services.AddSingleton<IOverlayBridgeFuelInputSource>(services => services.GetRequiredService<OverlayBridgeRuntimeCoordinator>());
+                services.AddHostedService(services => services.GetRequiredService<OverlayBridgeRuntimeCoordinator>());
                 services.AddSingleton<OverlayManager>();
                 services.AddSingleton<NotifyIconApplicationContext>();
                 services.AddSingleton<RuntimeStateService>();
@@ -208,6 +223,10 @@ internal static class Program
                 services.AddHostedService<LocalhostOverlayHostedService>();
                 services.AddHostedService(services => services.GetRequiredService<ReleaseUpdateService>());
                 services.AddTelemetryProvider(replayOptions);
+                if (!replayOptions.Enabled && bool.TryParse(context.Configuration["SteamVrFlags:Enabled"], out var enabledVr) && enabledVr)
+                {
+                    services.AddHostedService<SteamVrFlagsHostedService>();
+                }
             });
     }
 

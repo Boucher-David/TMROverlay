@@ -222,6 +222,23 @@
       ]
     },
     {
+      "id": "settings-support-lan-telemetry",
+      "area": "support",
+      "family": "settings-actions",
+      "tier": "tier1-ci-contract-fixtures",
+      "status": "partial",
+      "surfaces": ["settingsUi"],
+      "artifacts": ["settings/support/general.png", "states/settings-support.png"],
+      "testFiles": ["tests/browser-overlays/browserOverlayPlaywright.pw.spec.js:uses native settings geometry for shell gaps and controls"],
+      "validatorRules": ["tools/validate_overlay_screenshots.py:support.lan.url"],
+      "assertions": [
+        "Support exposes LAN Telemetry Debugging with its checkbox off, URL status visible, and Copy disabled at startup",
+        "Browser review uses a documentation address for its enabled preview",
+        "Windows enables its LAN listener and raw capture only on request, displays the address, and copies the session link"
+      ],
+      "gaps": ["Native enabled-state screenshot and Windows-to-Mac LAN acceptance require a Windows run."]
+    },
+    {
       "id": "settings-support-overlay-bridge-unavailable",
       "area": "overlay-bridge-settings",
       "family": "platform-status",
@@ -1398,6 +1415,16 @@
           "assertions": ["default flags surface is reduced from the legacy 360x170 baseline through the shared geometry contract", "single-flag rendering uses a compact count-driven surface instead of reserving the full default bounds", "browser SVG viewBox and Windows native capture size follow the displayed flag count", "browser review, localhost, and Windows native fixture variants share the same count-sized surface"]
         },
         {
+          "id": "flags-steamvr-pilot",
+          "family": "headset-rendering",
+          "tier": "tier1-ci-contract-fixtures",
+          "status": "partial",
+          "surfaces": ["windowsNative"],
+          "testFiles": ["tests/TmrOverlay.App.Tests/Overlays/SteamVrFlagsTests.cs"],
+          "assertions": ["the opt-in SteamVR worker uses the existing local flag priority and session rules", "stale requests, loss of the active iRacing scene, and pipe closure hide the panel"],
+          "gaps": ["the automated tests cover the worker protocol and image buffer; actual SteamVR compositor visibility, seated position, and timing require a supported headset and iRacing session"]
+        },
+        {
           "id": "flags-confirmed-meatball-real-data",
           "family": "real-data-window",
           "tier": "tier2-capture-derived-replay",
@@ -1451,6 +1478,63 @@
           "artifacts": ["browser-overlays/flags/min-scale.png", "localhost-overlays/flags/min-scale.png", "native-overlays/flags-min-scale.png"],
           "testFiles": ["tools/browser-review/render-screenshots.mjs", "tools/TmrOverlay.WindowsScreenshots/Program.cs", "tools/validate_overlay_screenshots.py"],
           "assertions": ["scalePercent=60 keeps active flag icons and labels visible without clipping"]
+        }
+      ]
+    },
+    {
+      "id": "pit-wall",
+      "bodyKind": "pit-wall",
+      "surfaces": {
+        "browserReview": "supported",
+        "localhostObs": "supported",
+        "windowsNative": "not_applicable"
+      },
+      "tierStatus": {
+        "tier1-ci-contract-fixtures": "covered",
+        "tier2-capture-derived-replay": "missing",
+        "tier3-release-native-parity": "not_applicable"
+      },
+      "scenarios": [
+        {
+          "id": "pit-wall-populated-multiclass",
+          "family": "populated",
+          "tier": "tier1-ci-contract-fixtures",
+          "status": "covered",
+          "surfaces": ["browserReview", "localhostObs"],
+          "artifacts": ["browser-overlays/pit-wall/default.png", "localhost-overlays/pit-wall/default.png"],
+          "testFiles": ["tests/TmrOverlay.App.Tests/Overlays/PitWallViewModelTests.cs", "tests/browser-overlays/pitWall.pw.spec.js"],
+          "validatorRules": ["tools/validate_overlay_screenshots.py:validate_pit_wall_manifest"],
+          "assertions": ["team car, class position and gap use normalized timing", "local fuel and requests use the eligible pinned car", "second-screen results default to pinned class and the passive source displays overall timing"]
+        },
+        {
+          "id": "pit-wall-spectator-and-unavailable",
+          "family": "no-data-or-unavailable",
+          "tier": "tier1-ci-contract-fixtures",
+          "status": "covered",
+          "surfaces": ["browserReview", "localhostObs"],
+          "artifacts": ["browser-overlays/pit-wall/spectator.png", "browser-overlays/pit-wall/delayed.png", "browser-overlays/pit-wall/waiting.png", "localhost-overlays/pit-wall/spectator.png", "localhost-overlays/pit-wall/delayed.png", "localhost-overlays/pit-wall/waiting.png"],
+          "testFiles": ["tests/TmrOverlay.App.Tests/Overlays/PitWallViewModelTests.cs", "tests/browser-overlays/pitWall.pw.spec.js"],
+          "validatorRules": ["tools/validate_overlay_screenshots.py:validate_pit_wall_manifest"],
+          "assertions": ["camera changes preserve the watched car and unavailable local signals stay absent", "waiting and delayed states retain the source status and clear timing, strategy and observed events", "the current car can be restored without resurrecting old event state"]
+        },
+        {
+          "id": "pit-wall-localhost-passive",
+          "family": "localhost-route-and-aliases",
+          "tier": "tier1-ci-contract-fixtures",
+          "status": "covered",
+          "surfaces": ["browserReview", "localhostObs"],
+          "testFiles": ["tests/TmrOverlay.App.Tests/Localhost/LocalhostOverlayPageRendererTests.cs", "tests/TmrOverlay.App.Tests/Localhost/LocalhostOverlayHostedServiceTests.cs", "tests/browser-overlays/pitWall.pw.spec.js"],
+          "validatorRules": ["tools/validate_overlay_screenshots.py:validate_pit_wall_manifest"],
+          "assertions": ["the canonical localhost route serves the shared renderer", "the OBS view has no pin or scope controls and fits the configured source canvas"]
+        },
+        {
+          "id": "pit-wall-windows-endurance-replay",
+          "family": "real-data-window",
+          "tier": "tier2-capture-derived-replay",
+          "status": "missing",
+          "surfaces": ["compactReplay", "localhostObs"],
+          "assertions": ["replay a live multiclass pit entry, exit, and camera or driver change with independent race and local strategy state"],
+          "gaps": ["requires a fresh Windows endurance capture and actual OBS browser-source inspection"]
         }
       ]
     },

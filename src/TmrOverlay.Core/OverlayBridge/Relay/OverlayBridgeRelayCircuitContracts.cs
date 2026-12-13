@@ -59,7 +59,9 @@ internal sealed record OverlayBridgeRelayAuthenticatedCircuitBinding
         long publisherLeaseEpoch,
         long publicationEpoch,
         OverlayBridgeCapability grantedCapabilities,
-        long expiresAtMonotonicMilliseconds)
+        long expiresAtMonotonicMilliseconds,
+        OverlayBridgeProtocolVersion? negotiatedProtocolVersion = null,
+        Guid admissionId = default)
     {
         if (circuitId == Guid.Empty)
         {
@@ -108,7 +110,18 @@ internal sealed record OverlayBridgeRelayAuthenticatedCircuitBinding
                 "Circuit expiry must be a positive elapsed monotonic timestamp.");
         }
 
+        negotiatedProtocolVersion ??= OverlayBridgeProtocolVersion.Current;
+        if (negotiatedProtocolVersion.Major != OverlayBridgeProtocolVersion.Current.Major
+            || negotiatedProtocolVersion.Minor < 0
+            || negotiatedProtocolVersion.Minor > OverlayBridgeProtocolVersion.Current.Minor)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(negotiatedProtocolVersion),
+                "The circuit must carry a supported, post-negotiation Overlay Bridge protocol version.");
+        }
+
         CircuitId = circuitId;
+        AdmissionId = admissionId;
         Scope = scope;
         Session = session;
         PublisherDeviceKeyId = publisherDeviceKeyId;
@@ -121,9 +134,16 @@ internal sealed record OverlayBridgeRelayAuthenticatedCircuitBinding
         PublicationEpoch = publicationEpoch;
         GrantedCapabilities = grantedCapabilities;
         ExpiresAtMonotonicMilliseconds = expiresAtMonotonicMilliseconds;
+        NegotiatedProtocolVersion = negotiatedProtocolVersion;
     }
 
     public Guid CircuitId { get; }
+
+    /// <summary>
+    /// Present only when the binding was derived from a signed remote admission ticket. Legacy
+    /// local seams deliberately leave it empty and cannot consume remote lifecycle signals.
+    /// </summary>
+    public Guid AdmissionId { get; }
 
     public OverlayBridgeRelayCircuitScope Scope { get; }
 
@@ -154,6 +174,13 @@ internal sealed record OverlayBridgeRelayAuthenticatedCircuitBinding
     public OverlayBridgeCapability GrantedCapabilities { get; }
 
     public long ExpiresAtMonotonicMilliseconds { get; }
+
+    /// <summary>
+    /// The exact protocol version selected before this circuit was admitted. Both protected
+    /// Hello records and every fact header must match it; a relay never infers a version from
+    /// opaque frame bytes.
+    /// </summary>
+    public OverlayBridgeProtocolVersion NegotiatedProtocolVersion { get; }
 
     /// <summary>
     /// Produces the publisher-side portion shared by every independently protected viewer
@@ -188,6 +215,8 @@ internal sealed record OverlayBridgeRelayAuthenticatedCircuitBinding
     public bool MatchesChannelHello(OverlayBridgeChannelHello? hello)
     {
         return hello is not null
+            && hello.ProtocolVersion.Major == NegotiatedProtocolVersion.Major
+            && hello.ProtocolVersion.Minor == NegotiatedProtocolVersion.Minor
             && hello.EndpointRole == OverlayBridgeChannelEndpointRole.Publisher
             && hello.ExpectedPeerRole == OverlayBridgeChannelEndpointRole.Viewer
             && string.Equals(Scope.RoomId, hello.RoomId, StringComparison.Ordinal)
@@ -327,7 +356,8 @@ internal enum OverlayBridgeRelayCircuitCloseReason
     None = 0,
     Explicit = 1,
     Expired = 2,
-    ViewerBackpressure = 3
+    ViewerBackpressure = 3,
+    AdmissionInvalidated = 4
 }
 
 internal enum OverlayBridgeRelayForwardOutcome
@@ -362,6 +392,11 @@ internal sealed record OverlayBridgeRelayCircuitState(
 {
     public bool IsClosed => CloseReason != OverlayBridgeRelayCircuitCloseReason.None;
 }
+
+/// <summary>Result of a verified control-plane lifecycle close; rejected signals leave a circuit untouched.</summary>
+internal sealed record OverlayBridgeRelayCircuitAdmissionLifecycleResult(
+    bool IsApplied,
+    OverlayBridgeRelayCircuitState State);
 
 internal sealed record OverlayBridgeRelayForwardResult(
     string ViewerDeviceKeyId,

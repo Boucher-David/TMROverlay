@@ -1,0 +1,47 @@
+[Unit]
+Description=TmrOverlay Overlay Bridge payload-blind relay scaffold
+Documentation=https://github.com/Boucher-David/TMROverlay/tree/main/src/TmrOverlay.OverlayBridgeRelay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=tmroverlay-bridge
+Group=tmroverlay-bridge
+WorkingDirectory=/opt/tmroverlay-overlay-bridge-relay
+ExecStart=/usr/bin/dotnet /opt/tmroverlay-overlay-bridge-relay/TmrOverlay.OverlayBridgeRelay.dll
+Environment=DOTNET_ENVIRONMENT=Production
+EnvironmentFile=/etc/tmroverlay-overlay-bridge-relay/relay.env
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=20s
+
+# The relay process is non-root. This one capability is needed only when PublicWss:Port is below
+# 1024, such as the intended TCP 443 listener.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+
+# The service has no business need to write outside these two systemd-managed directories. The
+# current scaffold writes neither telemetry nor encrypted Bridge payloads to disk.
+StateDirectory=tmroverlay-overlay-bridge-relay
+LogsDirectory=tmroverlay-overlay-bridge-relay
+UMask=0077
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/etc/tmroverlay-overlay-bridge-relay
+ReadWritePaths=/var/lib/tmroverlay-overlay-bridge-relay /var/log/tmroverlay-overlay-bridge-relay
+PrivateTmp=true
+PrivateDevices=true
+ProtectControlGroups=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectHostname=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictRealtime=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

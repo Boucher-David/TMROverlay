@@ -308,7 +308,7 @@ function screenshotRoutes(surface) {
       settingsRoute(settingsAppScreenshotPath('update-failed'), '/review/app?update=failed', { tab: 'general', region: 'general', updateStatus: 'failed' }),
       settingsRoute(settingsTabScreenshotPath('support', 'diagnostics'), '/review/app?tab=support', { tab: 'support', region: 'general' }),
       settingsRoute(settingsTabScreenshotPath('support'), '/review/app?tab=support', { tab: 'support', region: 'general', pathAlias: 'windows-settings-support' }),
-      settingsRoute(settingsTabScreenshotPath('overlay-bridge'), '/review/app?tab=overlay-bridge', { tab: 'overlay-bridge', region: null, comparisonMode: 'browser-review-settings-vs-native-code-path', comparisonLimit: 'Windows-native screenshot requires a Windows run' }),
+      settingsRoute(settingsTabScreenshotPath('overlay-bridge'), '/review/app?tab=overlay-bridge', { tab: 'overlay-bridge', region: 'general', comparisonMode: 'browser-review-settings-vs-native-code-path', comparisonLimit: 'Windows-native screenshot requires a Windows run' }),
       settingsRoute(settingsTabScreenshotPath('input-state'), '/review/app?tab=input-state', { tab: 'input-state', overlayId: 'input-state', region: 'general', pathAlias: 'windows-settings-inputs' }),
       settingsRoute(settingsTabScreenshotPath('input-state', 'content'), '/review/app?tab=input-state&region=content', { tab: 'input-state', overlayId: 'input-state', region: 'content', pathAlias: 'windows-settings-inputs-content' }),
       ...settingsComponentRoutes(),
@@ -327,7 +327,7 @@ function screenshotRoutes(surface) {
     routes.push(...bridgeBrowserSimulationScreenshotCases.map(([slug, caseId]) =>
       bridgeBrowserSimulationRoute(`bridge-browser-simulation/${slug}.png`, caseId)));
 
-    for (const overlayId of overlayIds) {
+    for (const overlayId of overlayIds.filter(id => id !== 'pit-wall')) {
       for (const region of regionsForOverlay(overlayId)) {
         const suffix = region === 'general' ? '' : `-${region}`;
         routes.push(settingsRoute(
@@ -339,6 +339,27 @@ function screenshotRoutes(surface) {
   }
 
   for (const overlayId of overlayIds) {
+    if (overlayId === 'pit-wall') {
+      const viewport = { width: geometry.pitWall.sourceWidth, height: geometry.pitWall.sourceHeight };
+      const cases = [
+        { surface: 'browser-review', prefix: 'browser-overlays', route: '/review/overlays/pit-wall' },
+        { surface: 'localhost', prefix: 'localhost-overlays', route: '/overlays/pit-wall' }
+      ];
+      for (const target of cases.filter(item => surface === 'all' || surface === item.surface)) {
+        for (const slug of ['default', 'spectator', 'delayed', 'waiting']) {
+          const previewMode = slug === 'waiting' ? 'off' : 'race';
+          const query = new URLSearchParams({ preview: previewMode });
+          if (slug !== 'default') query.set('fixture', slug);
+          if (target.surface === 'localhost') query.set('view', 'obs');
+          routes.push(overlayRoute(
+            webOverlayScreenshotPath(target.prefix, overlayId, slug),
+            `${target.route}?${query}`,
+            { surface: target.surface === 'localhost' ? 'localhost-overlay' : 'browser-review-overlay',
+              overlayId, previewMode, fixtureVariant: slug === 'default' ? null : slug, viewport }));
+        }
+      }
+      continue;
+    }
     if (surface === 'browser-review' || surface === 'all') {
       routes.push(overlayRoute(
         webOverlayScreenshotPath('browser-overlays', overlayId, 'default'),
@@ -728,6 +749,7 @@ async function captureRoute(page, route, manifest) {
   const runtimeAssets = await readRuntimeAssetEvidence(page, route);
   const bridgeWorkbenchEvidence = await readBridgeWorkbenchEvidence(page, route);
   const bridgeBrowserSimulationEvidence = await readBridgeBrowserSimulationEvidence(page, route);
+  const pitWallEvidence = route.overlayId === 'pit-wall' ? await readPitWallEvidence(page) : null;
 
   const screenshotPath = join(outputRoot, route.relativePath);
   mkdirSync(dirname(screenshotPath), { recursive: true });
@@ -806,10 +828,30 @@ async function captureRoute(page, route, manifest) {
     runtimeAssets,
     bridgeWorkbenchEvidence,
     bridgeBrowserSimulationEvidence,
+    ...(pitWallEvidence ? { pitWallEvidence } : {}),
     scenarioEvidence: scenarioEvidence(route, model, dom.layout),
     width: artifact.width,
     height: artifact.height,
     bytes: artifact.bytes
+  });
+}
+
+async function readPitWallEvidence(page) {
+  return page.locator('[data-pit-wall]').evaluate((workspace) => {
+    const find = name => workspace.querySelector(`[data-pit-wall-${name}]`);
+    const text = element => element?.innerText.trim().replace(/\s+/g, ' ') || '';
+    const board = find('board');
+    const { x, y, width, height } = board.getBoundingClientRect();
+    return {
+      status: text(find('status')),
+      boardVisible: !board.hidden,
+      boardBounds: { x, y, width, height },
+      pinControl: Boolean(find('pin')),
+      timingRows: find('rows').rows.length,
+      pinnedCar: text(find('rows').querySelector('[data-pinned]')),
+      team: text(find('team')),
+      pit: text(find('stop'))
+    };
   });
 }
 
@@ -1225,7 +1267,7 @@ async function readDomDiagnostics(element) {
       ['settings-panel-title', '.panel h2'],
       ['settings-field-row', '.field-row, .status-row, .analysis-control-row, .support-bridge-row, .browser-details'],
       ['settings-field-label', '.field-label, .analysis-copy strong, .support-bridge-label'],
-      ['settings-field-value', '.field-value, .value-code, .support-status, .analysis-state, .analysis-copy span, .support-bridge-value, .browser-url, .browser-details span'],
+      ['settings-field-value', '.field-value, .value-code, .support-status, .analysis-state, .analysis-copy span, .support-bridge-value, .support-lan-url, .browser-url, .browser-details span'],
       ['settings-button', '.action-button, .close-button'],
       ['settings-toggle', '.toggle'],
       ['settings-check', '.check'],

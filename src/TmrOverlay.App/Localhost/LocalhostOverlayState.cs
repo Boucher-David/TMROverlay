@@ -68,6 +68,17 @@ internal sealed class LocalhostOverlayState
         _status = options.Enabled ? StatusNotStarted : StatusDisabled;
     }
 
+    public string? ListeningPrefix
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _status == StatusListening ? _options.Prefix : null;
+            }
+        }
+    }
+
     public void RecordDisabled()
     {
         lock (_sync)

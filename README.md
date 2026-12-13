@@ -4,11 +4,13 @@ TmrOverlay is a Windows companion app for iRacing. It runs as a tray application
 
 The production app is Windows-only because it talks to iRacing through the SDK. The browser review UI is the primary local parity surface for localhost/OBS behavior and generated review screenshots; the tracked macOS harness is deprecated secondary native-shell scaffolding for cases that still need it.
 
+New to the codebase? The [repository map](docs/repo-surface.md) shows where to find an overlay, change its design, reuse a telemetry model, or run a review.
+
 TmrOverlay is not affiliated with or endorsed by iRacing.
 
 ## Current Status
 
-This project is at the private-team V1.0 candidate stage. Expect active teammate-driven changes to overlay behavior, release packaging, diagnostics, and internal data contracts while the first team release is validated.
+See [version history](VERSION.md) for the active branch target and [Git tags](https://github.com/Boucher-David/TMROverlay/tags) for published milestones.
 
 Current releases focus on:
 
@@ -27,6 +29,8 @@ Current releases focus on:
 - **Telemetry model:** normalized live snapshot models for timing, relative, spatial/radar, weather, fuel/pit, race events, inputs, race projection, and track-map state.
 - **Local history:** compact per-car/track/session summaries for fuel and stint context without making raw telemetry the normal data path.
 - **Diagnostics:** support bundles, rolling logs, performance snapshots, model parity evidence, live overlay diagnostics, and opt-in raw capture for deeper investigation.
+- **Pit Wall pilot:** open it from the Windows tray for read-only race, class, team-car, and pit-stop context. The localhost route also works as an OBS browser source. [Pit Wall usage](docs/pit-wall-overlay.md)
+- **SteamVR Flags pilot:** opt in to a small flag panel for iRacing sessions running through SteamVR/OpenVR. [VR setup and hardware checks](docs/vr-support-assessment.md)
 - **Release channel:** Velopack installer/update assets from public GitHub Releases, with a portable zip kept as a fallback.
 
 ## Install

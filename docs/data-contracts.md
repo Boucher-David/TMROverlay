@@ -20,6 +20,7 @@ compatibly, or explicitly skip unsupported versions without destroying them:
 - `history/user/fuel-v2/cars/.../summaries/*.json`
 - `history/user/fuel-v2/cars/.../aggregate.json`
 - `track-maps/user/*.json`
+- `settings/overlay-bridge/rooms/<public-room-instance-hash>.json`
 
 ### Versioned Diagnostics
 
@@ -45,7 +46,7 @@ These can be ignored, overwritten, or dropped if incompatible:
 - logs, performance snapshots, diagnostics bundles, and support bundle outputs
 - temporary caches
 
-Overlay Bridge Support health is also disposable runtime state. The initial support slice intentionally does not add a settings key, pairing record, client list, raw telemetry export, or durable bridge schema. The Windows-only Bridge identity seam may lazily create one non-exportable key in the current user's OS key store, but writes no credential file or app-owned durable data. A later transport must introduce its own versioned durable contract only if it persists user-approved configuration or paired-client metadata.
+Overlay Bridge Support health is also disposable runtime state. The Windows-only Bridge identity seam may lazily create one non-exportable key in the current user's OS key store, but writes no credential file. The Bridge room-authority record is separate durable public-only state: it retains an Owner trust anchor, exact signed canonical-policy bytes/signature, active-member summaries, revocation summaries, and the current/highest policy epoch. It never stores a private key, invitation capability, TLS private material, raw telemetry, race history, or relay payload.
 
 ## v0.19.0 Baseline
 
@@ -84,7 +85,7 @@ maps, parse diagnostic metadata, and map the release settings into browser,
 localhost, and native overlay consumers.
 
 `fixtures/data-contracts/v1.2.3/` is the released Fuel V2 format-1
-connection-history baseline. `fixtures/data-contracts/v1.3.0/` is the released
+connection-history baseline. `fixtures/data-contracts/v1.3.0/` is a frozen
 format-5 classified, exact-car/exact-layout session-history contract, including
 a confirmed front-tire stationary-service counter example. The current reader loads the v1.2.3
 fixture's frozen raw sidecar and summary as `legacy-unclassified` without
@@ -93,6 +94,68 @@ the migration boundary explicit rather than pretending legacy connection
 evidence is newly classified history. Its separate `compatibility/` fixture is
 a frozen format-6 classified summary with direct pit-route evidence; it is a
 reader regression input, not a claim that the v1.3.0 release wrote format 6.
+
+## v1.3.0 Overlay Bridge Authority
+
+`v1.3.0` adds the first Overlay Bridge durable contract snapshot under
+`fixtures/data-contracts/v1.3.0/`. Its narrow independent
+`OverlayBridgeRoomAuthorityState.CurrentFormatVersion = 1` describes the
+public-only room-authority document.
+
+The document is stored below `settings/overlay-bridge/rooms/` using a stable
+SHA-256 file-name hash of the public room and room-instance identifiers. The
+document body repeats those identifiers and validates them, so the hash is only
+path management and not authorization. The owner SPKI is a room-instance trust
+anchor; it lets the app prove that the local non-exportable Owner key still
+matches the original room before rehydrating its policy signer.
+
+The state stores both `currentPolicyEpoch` and `highestPolicyEpoch`. Version 1
+has one active policy, so they must be equal and strictly positive. Recovery
+rejects an active policy below the persisted floor, mismatched canonical bytes,
+bad signatures, a different Owner SPKI, or member/revocation summaries that do
+not match the signed policy. This protects against stale local policy state
+being accepted after an ordinary restart. It is not a claim that a user who can
+replace arbitrary files in their own AppData is prevented from doing so; the
+future authenticated remote control plane must enforce its own durable epoch
+and revocation authority.
+
+The AppData store serializes access per room instance across processes and rejects a
+write at an older epoch or a different signed policy at the same epoch. Owner and
+viewer admission readers reload and rehydrate this record before an exact-current
+policy decision; the viewer reader needs only the paired Owner public SPKI, never an
+Owner signer or private key. A process that sees a persistence conflict, unreadable
+record, trust-anchor change, or rollback below an already observed epoch fails closed
+rather than admitting from its cached pre-revocation policy. That makes a
+stale second application instance fail closed instead of overwriting a newly persisted
+revocation. Authority JSON is size- and collection-bounded before deserialization;
+an invalid or future-format document is never replaced automatically.
+
+Missing v1.3 authority state is the compatible pre-v1.3 case: a room has not
+yet been created, and `OpenOrCreate` may create a fresh initial Owner policy.
+Unknown future `formatVersion` documents, malformed JSON, and invalid policy
+state are fail-closed and left untouched. The app does not rewrite, migrate, or
+silently replace them with a new room because doing so could erase revocation
+evidence or downgrade a teammate's policy.
+
+Remote circuit-admission tickets are not durable user data. They are short-lived
+canonical-CBOR envelopes signed by the configured admission authority and carry
+only opaque room/session identifiers, both public device SPKIs and roles, the
+exact selected protocol/capabilities, policy hash/epoch, lease/publication
+epochs, circuit nonce/id, and expiry. Relay hosts must verify the signature and
+current owner policy before deriving a circuit binding; they retain no decoded
+facts. Ticket expiry or an authenticated superseding-policy/revocation signal
+closes the matching circuit and makes retained receiver facts unusable until a
+new admission creates a fresh ingress.
+
+The remote transport uses one dedicated authenticated outer WSS connection and
+one independently negotiated inner TLS circuit for each Publisher-to-Viewer
+pair. The active Publisher is the inner TLS server; every Viewer is a separate
+mutual-TLS client. The inner handshake requires the exact
+`tmr-overlay-bridge/1` ALPN value, validates the peer certificate against the
+durable current Owner policy and ticket-bound SPKI, then exchanges the ticket
+bound Hello before a fact frame is permitted. A fan-out never reuses one
+viewer’s protected bytes for another viewer. A TLS, ALPN, policy, Hello, or
+deadline failure aborts that dedicated outer circuit.
 
 ## Snapshot Workflow
 
@@ -110,6 +173,10 @@ At minimum, include:
 - `schemas/history.txt` for the exact persisted history/analysis model shape.
 - representative persisted files for settings, compact schema-shaped history
   samples, generated track-map samples, raw-capture metadata, and runtime state.
+- when a release adds a durable Overlay Bridge room-authority format, a compact
+  public-only authority sample and exact schema snapshot. Never include a
+  private key, invite, certificate private material, raw telemetry, or relay
+  packet.
 
 Keep snapshots compact, synthetic or sanitized, and source-reviewable. Do not
 commit raw `telemetry.bin`, source `.ibt`, private driver/team identity, local
@@ -161,6 +228,11 @@ When a durable schema changes:
   strategy code consume the changed data.
 - Update schema snapshots, `docs/history-data-evolution.md`, this note, and any
   release/update docs that mention compatibility.
+- For Overlay Bridge room authority, bump only
+  `OverlayBridgeRoomAuthorityState.CurrentFormatVersion` when its persisted
+  public shape or validation semantics change. Keep format-1 readers intact or
+  explicitly fail closed without rewriting the old document; preserve the
+  monotonic epoch/revocation evidence in every migration design.
 
 Fuel V2 learned history uses its own `FuelV2HistoryDataVersions` constants and
 is stored under `history/user/fuel-v2/`. It is not read by V1 strategy while

@@ -485,7 +485,7 @@ internal sealed class OverlayBridgeWorkbenchTlsCircuit : IAsyncDisposable
                         new SslClientAuthenticationOptions
                         {
                             TargetHost = "overlay-bridge.synthetic.local",
-                            ClientCertificates = new X509CertificateCollection(receiverCertificate),
+                            ClientCertificates = new X509CertificateCollection { receiverCertificate },
                             EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
                             CertificateRevocationCheckMode = X509RevocationMode.NoCheck,
                             AllowRenegotiation = false

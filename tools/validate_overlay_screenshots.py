@@ -321,6 +321,7 @@ OVERLAY_PREVIEW_EXPECTED_SIZES = {
 
 WEB_OVERLAY_EXPECTED_SIZES = {
     **WINDOWS_NATIVE_OVERLAY_SIZES,
+    "pit-wall": (1280, 720),
 }
 
 WINDOWS_NATIVE_SPECIAL_PNGS = {
@@ -354,6 +355,7 @@ BROWSER_REVIEW_OVERLAY_IDS = [
     "gap-to-leader",
     "track-map",
     "flags",
+    "pit-wall",
     "garage-cover",
     "stream-chat",
 ]
@@ -378,6 +380,9 @@ BROWSER_ONLY_OVERLAY_IDS = {
     # WinForms overlay window for it.
     "garage-cover",
 }
+
+BROWSER_WORKSPACE_OVERLAY_IDS = {"pit-wall"}
+PIT_WALL_SCREENSHOT_VARIANTS = ("spectator", "delayed", "waiting")
 
 BROWSER_FULL_CANVAS_COMPARISON_OVERLAYS: set[str] = set()
 
@@ -836,6 +841,7 @@ BROWSER_REVIEW_OVERLAY_BODIES = {
     "gap-to-leader": "graph",
     "track-map": "track-map",
     "flags": "flags",
+    "pit-wall": "pit-wall",
     "garage-cover": "garage-cover",
     "stream-chat": "stream-chat",
 }
@@ -932,6 +938,8 @@ def browser_review_settings_pngs_for_overlay_ids(overlay_ids: list[str]) -> list
         *(settings_preview_screenshot_path(mode) for mode in PREVIEW_MODES),
     ]
     for overlay_id in overlay_ids:
+        if overlay_id in BROWSER_WORKSPACE_OVERLAY_IDS:
+            continue
         for region in settings_regions_for_overlay(overlay_id):
             paths.append(settings_tab_screenshot_path(overlay_id, region))
     return list(dict.fromkeys(paths))
@@ -2287,6 +2295,10 @@ def validate_web_overlay_pngs(root: Path, prefix: str, min_unique_bytes: int, fa
             min_byte_range=overlay_min_byte_range,
             minimum_size=None if expected_size is not None else (200, 120),
         )
+        if overlay_id == "pit-wall":
+            for slug in PIT_WALL_SCREENSHOT_VARIANTS:
+                validate_png(root=root, relative_path=web_overlay_screenshot_path(prefix, overlay_id, slug),
+                             expected_size=expected_size, min_unique_bytes=min_unique_bytes, failures=failures)
         for mode in preview_modes_for_overlay(overlay_id):
             preview_path = web_overlay_screenshot_path(prefix, overlay_id, mode)
             preview_expected_size = expected_overlay_preview_size(overlay_id, mode, expected_size)
@@ -2420,6 +2432,8 @@ def web_overlay_manifest_paths(prefix: str) -> set[str]:
             paths.add(web_overlay_screenshot_path(prefix, overlay_id, mode))
         if overlay_id == "track-map":
             paths.add(web_overlay_screenshot_path(prefix, "track-map", "fallback"))
+        if overlay_id == "pit-wall":
+            paths.update(web_overlay_screenshot_path(prefix, overlay_id, slug) for slug in PIT_WALL_SCREENSHOT_VARIANTS)
     paths.update(web_overlay_variant_manifest_path_map(prefix))
     return paths
 
@@ -2531,6 +2545,9 @@ def validate_browser_review_manifest(
             require_manifest_fields(path, screenshot, ["overlayId", "previewMode", "moduleAsset", "status", "bodyKind"], failures)
             require_runtime_asset_evidence(path, screenshot.get("runtimeAssets"), failures)
             require_explicit_fixture_variant_for_fixture_query(path, screenshot, failures)
+            if screenshot.get("overlayId") == "pit-wall":
+                validate_pit_wall_manifest(path, screenshot, failures)
+                continue
             validate_effective_settings_contract(path, screenshot, failures)
             require_model_evidence(path, screenshot.get("modelEvidence"), failures)
             validate_overlay_manifest_semantic_evidence(path, screenshot, failures)
@@ -2565,6 +2582,43 @@ def validate_browser_review_manifest(
                 validate_settings_shell_transparency(root / path, path, failures)
             if path.startswith(("components/settings/", "components/settings-future/")):
                 validate_browser_settings_component_manifest(path, screenshot, failures)
+
+
+def validate_pit_wall_manifest(path: str, screenshot: dict[str, object], failures: list[str]) -> None:
+    evidence = screenshot.get("pitWallEvidence")
+    if not isinstance(evidence, dict):
+        failures.append(f"{path}: missing Pit Wall evidence")
+        return
+    passive = path.startswith("localhost-overlays/")
+    variant = screenshot.get("fixtureVariant")
+    delayed = variant == "delayed"
+    waiting = variant == "waiting"
+    live = not (delayed or waiting)
+    status = "Timing delayed" if delayed else "Waiting for iRacing" if waiting else "Timing current"
+    row_count = (4 if passive else 3) if live else 0
+    for field, expected in {"status": status, "boardVisible": live, "timingRows": row_count,
+                            "pinControl": not passive}.items():
+        if evidence.get(field) != expected:
+            failures.append(f"{path}: Pit Wall {field} should equal {expected!r}, got {evidence.get(field)!r}")
+    if screenshot.get("bodyKind") != "pit-wall" or screenshot.get("status") != status or screenshot.get("shouldRender") is not True:
+        failures.append(f"{path}: incorrect Pit Wall model kind, status, or availability")
+    team, pit, pinned = (str(evidence.get(key) or "") for key in ("team", "pit", "pinnedCar"))
+    if live:
+        if "#46" not in team or "#46" not in pinned:
+            failures.append(f"{path}: Pit Wall lost the team-car pin")
+        if variant == "spectator":
+            if "Local car fuel and requests unavailable" not in team or "42.0 L" in team or "25.0 L" in pit:
+                failures.append(f"{path}: Pit Wall spectator leaked local fuel or requests")
+        elif "42.0 L" not in team or "25.0 L" not in pit:
+            failures.append(f"{path}: Pit Wall lost the connected local fuel or pit request")
+        bounds = evidence.get("boardBounds")
+        if not isinstance(bounds, dict) or not all(isinstance(bounds.get(key), (int, float)) for key in ("x", "y", "width", "height")):
+            failures.append(f"{path}: missing Pit Wall board geometry")
+        elif (min(bounds["x"], bounds["y"]) < 0 or min(bounds["width"], bounds["height"]) <= 0
+              or bounds["x"] + bounds["width"] > 1280 or bounds["y"] + bounds["height"] > 720):
+            failures.append(f"{path}: Pit Wall board exceeds its source canvas")
+    elif team or pit or pinned:
+        failures.append(f"{path}: unavailable Pit Wall exposed stale timing or strategy")
 
 
 def validate_bridge_workbench_manifest(
@@ -4644,7 +4698,7 @@ def require_settings_critical_text_fields(
             "support.bridge.last-safe-error.value",
         )
     elif tab in {"support", "error-logging"}:
-        required = ("support.bundle.latest.label", "support.bundle.latest.value")
+        required = ("support.bundle.latest.label", "support.bundle.latest.value", "support.lan.url")
     else:
         return
 
@@ -9886,7 +9940,7 @@ def validate_screenshot_coverage_contracts(repo_root: Path, failures: list[str])
     compare_sets(
         "BROWSER_REVIEW_OVERLAY_IDS",
         set(BROWSER_REVIEW_OVERLAY_IDS),
-        set(overlay_ids),
+        set(overlay_ids) | BROWSER_WORKSPACE_OVERLAY_IDS,
         failures,
     )
 
@@ -10215,6 +10269,7 @@ def validate_overlay_geometry_generated_constants(repo_root: Path, failures: lis
         "streamChat",
         "inputState",
         "flags",
+        "pitWall",
         "canvasOverlays",
         "settingsGeometry",
         "overlaySizes",
@@ -10247,6 +10302,17 @@ def validate_overlay_geometry_generated_constants(repo_root: Path, failures: lis
             "clothWidthHeightFraction",
             "gridMaximumColumns",
         ),
+        "pitWall": (
+            "sourceWidth",
+            "sourceHeight",
+            "outerPadding",
+            "panelGap",
+            "panelPadding",
+            "panelRadius",
+            "minimumPanelWidth",
+            "timingRows",
+            "recentEvents",
+        ),
         "canvasOverlays": (
             "trackMapWidth",
             "trackMapHeight",
@@ -10266,6 +10332,12 @@ def validate_overlay_geometry_generated_constants(repo_root: Path, failures: lis
             value = section_values.get(key)
             if not isinstance(value, (int, float)) or isinstance(value, bool):
                 failures.append(f"{contract_path.relative_to(repo_root)}: {section} missing numeric {key!r}")
+
+    pit_wall_geometry = contract.get("pitWall")
+    if isinstance(pit_wall_geometry, dict):
+        canvas = (pit_wall_geometry.get("sourceWidth"), pit_wall_geometry.get("sourceHeight"))
+        if canvas != WEB_OVERLAY_EXPECTED_SIZES["pit-wall"]:
+            failures.append(f"{contract_path.relative_to(repo_root)}: Pit Wall geometry must match screenshot expectations")
 
     validate_settings_geometry_css_variables(repo_root, contract, failures)
 
@@ -10423,7 +10495,6 @@ def validate_settings_ui_source_contracts(repo_root: Path, failures: list[str]) 
     native_required_tokens = {
         "browser source copy button fits panel": 'AddActionButton(BrowserSourceCopyButtonBounds(BrowserSourcePanelBounds()),"Copy"',
         "stream chat provider width": "DesignV2SettingsLayout.InlineControlBounds(providerRow,ProviderChoiceWidth,SettingsGeometry.SegmentedHeight)",
-        "general preview choice size uses contract": "DesignV2SettingsLayout.PreviewModeControlBounds()",
         "segmented choice inset uses contract": "varsegmentInset=SettingsGeometry.SegmentedPadding;",
         "segmented choice gap uses contract": "varsegmentGap=SettingsGeometry.SegmentedChoiceGap;",
         "stream chat twitch channel width": "DesignV2SettingsLayout.InlineControlBounds(twitchRow,TwitchInputWidth,StreamlabsInputHeight)",
@@ -10436,6 +10507,11 @@ def validate_settings_ui_source_contracts(repo_root: Path, failures: list[str]) 
     for label, token in native_required_tokens.items():
         if token not in native_compact:
             failures.append(f"{native_path.relative_to(repo_root)}: missing {label} contract token")
+
+    general_path = native_path.with_name("DesignV2SettingsSurface.General.cs")
+    general_source = read_text_source(general_path, repo_root, failures)
+    if general_source is not None and "DesignV2SettingsLayout.PreviewModeControlBounds()" not in re.sub(r"\s+", "", general_source):
+        failures.append(f"{general_path.relative_to(repo_root)}: missing general preview choice size contract token")
 
 
 def extract_top_level_python_function(content: str, function_name: str) -> Optional[str]:
@@ -11377,6 +11453,7 @@ def mutation_settings_ui_evidence(tab: str) -> dict[str, object]:
             mutation_settings_text_field("settings-field-row", "Latest bundle No bundle yet", "support.bundle.latest", 328, 326, 330, 34),
             mutation_settings_text_field("settings-field-label", "Latest bundle", "support.bundle.latest.label", 328, 326, 110, 18),
             mutation_settings_text_field("settings-field-value", "No bundle yet", "support.bundle.latest.value", 454, 325, 220, 18),
+            mutation_settings_text_field("settings-field-value", "Off · Enable on a trusted home network.", "support.lan.url", 284, 541, 639, 34),
         ]
         buttons = [
             mutation_settings_control("settings-button", "Create Bundle", "support.bundle.create", 328, 366, 132, 32),
@@ -13452,6 +13529,8 @@ def regions_for_overlay(overlay_id: str) -> tuple[str, ...]:
 
 
 def preview_modes_for_overlay(overlay_id: str) -> tuple[str, ...]:
+    if overlay_id in BROWSER_WORKSPACE_OVERLAY_IDS:
+        return ()
     return ("race",) if overlay_id == "gap-to-leader" else PREVIEW_MODES
 
 

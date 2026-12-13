@@ -35,6 +35,46 @@ internal sealed class RawCaptureReplayReader
 
     public IReadOnlyDictionary<string, TelemetryVariableSchema> Schema { get; }
 
+    public TelemetryFrameEnvelope? ReadLatestCompleteFrame()
+    {
+        using var stream = new FileStream(_telemetryPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var size = stream.Length;
+        var payloadSize = Manifest.BufferLength;
+        if (payloadSize <= 0 || payloadSize > 1024 * 1024 || size < FileHeaderSize)
+        {
+            return null;
+        }
+        Span<byte> fileHeader = stackalloc byte[FileHeaderSize];
+        ReadExactly(stream, fileHeader);
+        ValidateFileHeader(fileHeader);
+        if (DecodeFileHeader(fileHeader).BufferLength != payloadSize)
+        {
+            return null;
+        }
+        var recordSize = FrameHeaderSize + payloadSize;
+        var frameCount = (size - FileHeaderSize) / recordSize;
+        if (frameCount == 0)
+        {
+            return null;
+        }
+        stream.Position = FileHeaderSize + (frameCount - 1) * recordSize;
+        Span<byte> header = stackalloc byte[FrameHeaderSize];
+        ReadExactly(stream, header);
+        if (BinaryPrimitives.ReadInt32LittleEndian(header[28..]) != payloadSize)
+        {
+            return null;
+        }
+        var payload = GC.AllocateUninitializedArray<byte>(payloadSize);
+        ReadExactly(stream, payload);
+        return new TelemetryFrameEnvelope(
+            DateTimeOffset.FromUnixTimeMilliseconds(BinaryPrimitives.ReadInt64LittleEndian(header)),
+            BinaryPrimitives.ReadInt32LittleEndian(header[8..]),
+            BinaryPrimitives.ReadInt32LittleEndian(header[12..]),
+            BinaryPrimitives.ReadInt32LittleEndian(header[16..]),
+            BitConverter.Int64BitsToDouble(BinaryPrimitives.ReadInt64LittleEndian(header[20..])),
+            payload);
+    }
+
     public static RawCaptureReplayReader Open(string captureDirectory)
     {
         captureDirectory = Path.GetFullPath(captureDirectory);

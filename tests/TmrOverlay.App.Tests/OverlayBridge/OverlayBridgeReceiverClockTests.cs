@@ -1,4 +1,5 @@
 using TmrOverlay.Core.OverlayBridge;
+using Xunit;
 
 namespace TmrOverlay.App.Tests.OverlayBridge;
 

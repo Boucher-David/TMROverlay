@@ -467,7 +467,13 @@ internal enum OverlayBridgeReceiverTerminalReason
     GarageOrSpectator = 13,
     SourceError = 14,
     Tombstoned = 15,
-    Unsupported = 16
+    Unsupported = 16,
+    /// <summary>The signed remote circuit-admission lifetime elapsed before a replacement circuit existed.</summary>
+    CircuitAdmissionExpired = 17,
+    /// <summary>An authenticated newer room policy superseded this circuit's policy epoch.</summary>
+    CircuitPolicySuperseded = 18,
+    /// <summary>The authenticated relay/control-plane closed this exact admitted circuit.</summary>
+    CircuitClosed = 19
 }
 
 /// <summary>

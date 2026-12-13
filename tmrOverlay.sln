@@ -18,6 +18,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TmrOverlay.OverlayModelRepl
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TmrOverlay.RawCaptureReplayExport", "tools\TmrOverlay.RawCaptureReplayExport\TmrOverlay.RawCaptureReplayExport.csproj", "{9A5F32D2-DA8D-4F23-8F05-21E7DFB2C2C8}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TmrOverlay.OverlayBridgeRelay", "src\TmrOverlay.OverlayBridgeRelay\TmrOverlay.OverlayBridgeRelay.csproj", "{7A7E6124-AB21-4BD5-8B03-E01A2E400510}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TmrOverlay.OverlayBridgeRelay.Tests", "tests\TmrOverlay.OverlayBridgeRelay.Tests\TmrOverlay.OverlayBridgeRelay.Tests.csproj", "{7136B9E0-908D-440E-AE0A-CDBEA81E9B93}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -56,6 +60,14 @@ Global
 		{9A5F32D2-DA8D-4F23-8F05-21E7DFB2C2C8}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{9A5F32D2-DA8D-4F23-8F05-21E7DFB2C2C8}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{9A5F32D2-DA8D-4F23-8F05-21E7DFB2C2C8}.Release|Any CPU.Build.0 = Release|Any CPU
+		{7A7E6124-AB21-4BD5-8B03-E01A2E400510}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{7A7E6124-AB21-4BD5-8B03-E01A2E400510}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{7A7E6124-AB21-4BD5-8B03-E01A2E400510}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{7A7E6124-AB21-4BD5-8B03-E01A2E400510}.Release|Any CPU.Build.0 = Release|Any CPU
+		{7136B9E0-908D-440E-AE0A-CDBEA81E9B93}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{7136B9E0-908D-440E-AE0A-CDBEA81E9B93}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{7136B9E0-908D-440E-AE0A-CDBEA81E9B93}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{7136B9E0-908D-440E-AE0A-CDBEA81E9B93}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

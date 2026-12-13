@@ -302,6 +302,10 @@ internal static class OverlayGeometryContractValues
             PreviewPanelHeight: SettingsGeometry.PreviewPanelHeight,
             PreviewPanelMarginTop: SettingsGeometry.PreviewPanelMarginTop,
             SupportPanelHeight: SettingsGeometry.SupportPanelHeight,
+            SupportLanPanelHeight: SettingsGeometry.SupportLanPanelHeight,
+            SupportLanRowOffsetY: SettingsGeometry.SupportLanRowOffsetY,
+            SupportLanUrlWidth: SettingsGeometry.SupportLanUrlWidth,
+            SupportLanToggleWidth: SettingsGeometry.SupportLanToggleWidth,
             SupportBridgeColumnWidth: SettingsGeometry.SupportBridgeColumnWidth,
             SupportBridgeColumnGap: SettingsGeometry.SupportBridgeColumnGap,
             SupportBridgeRowHeight: SettingsGeometry.SupportBridgeRowHeight,
@@ -546,7 +550,17 @@ internal static class OverlayGeometryContractValues
             RelativeMinimumHeight: TableGeometry.RelativeMinimumHeight,
             RelativeHeightChrome: TableGeometry.RelativeHeightChrome,
             RelativeRowHeight: TableGeometry.RelativeRowHeight,
-            RelativeRowGap: TableGeometry.RelativeRowGap));
+            RelativeRowGap: TableGeometry.RelativeRowGap),
+        PitWall: new PitWallGeometryContract(
+            SourceWidth: PitWall.SourceWidth,
+            SourceHeight: PitWall.SourceHeight,
+            OuterPadding: PitWall.OuterPadding,
+            PanelGap: PitWall.PanelGap,
+            PanelPadding: PitWall.PanelPadding,
+            PanelRadius: PitWall.PanelRadius,
+            MinimumPanelWidth: PitWall.MinimumPanelWidth,
+            TimingRows: PitWall.TimingRows,
+            RecentEvents: PitWall.RecentEvents));
 
     internal static class GapGraph
     {
@@ -861,6 +875,10 @@ internal static class OverlayGeometryContractValues
         internal const int PreviewPanelHeight = 196;
         internal const int PreviewPanelMarginTop = 28;
         internal const int SupportPanelHeight = 278;
+        internal const int SupportLanPanelHeight = 112;
+        internal const int SupportLanRowOffsetY = 57;
+        internal const int SupportLanUrlWidth = 639;
+        internal const int SupportLanToggleWidth = 88;
         internal const int SupportBridgeColumnWidth = 379;
         internal const int SupportBridgeColumnGap = 30;
         internal const int SupportBridgeRowHeight = 28;
@@ -1112,5 +1130,18 @@ internal static class OverlayGeometryContractValues
         internal const int RelativeHeightChrome = 96;
         internal const int RelativeRowHeight = 26;
         internal const int RelativeRowGap = 5;
+    }
+
+    internal static class PitWall
+    {
+        internal const int SourceWidth = 1280;
+        internal const int SourceHeight = 720;
+        internal const int OuterPadding = 16;
+        internal const int PanelGap = 12;
+        internal const int PanelPadding = 14;
+        internal const int PanelRadius = 12;
+        internal const int MinimumPanelWidth = 300;
+        internal const int TimingRows = 8;
+        internal const int RecentEvents = 5;
     }
 }

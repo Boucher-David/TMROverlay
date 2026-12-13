@@ -3,6 +3,7 @@ using System.Drawing;
 using TmrOverlay.App.Analysis;
 using TmrOverlay.App.Brand;
 using TmrOverlay.App.Diagnostics;
+using TmrOverlay.App.Diagnostics.Lan;
 using TmrOverlay.App.Events;
 using TmrOverlay.App.Localhost;
 using TmrOverlay.App.Overlays.Abstractions;
@@ -130,6 +131,7 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
         AppStorageOptions storageOptions,
         LocalhostOverlayOptions localhostOverlayOptions,
         LocalhostOverlayState localhostOverlayState,
+        LanTelemetryShare? lanTelemetryShare,
         ILiveTelemetrySource liveTelemetrySource,
         DiagnosticsBundleService diagnosticsBundleService,
         AppEventRecorder events,
@@ -298,6 +300,20 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
                 RequestApplicationExit = RequestApplicationExit,
                 SelectedOverlayChanged = _selectedOverlayChanged,
                 SetRawCaptureEnabled = SetRawCaptureEnabledFromV2,
+                LanTelemetryUrl = () => lanTelemetryShare?.Url,
+                SetLanTelemetryEnabledAsync = async enabled =>
+                {
+                    if (lanTelemetryShare is null)
+                    {
+                        return "LAN sharing is unavailable in this preview.";
+                    }
+                    var error = await Task.Run(() => lanTelemetryShare.SetEnabledAsync(enabled));
+                    if (enabled && error is null && lanTelemetryShare.Url is not null && !_captureState.Snapshot().RawCaptureEnabled)
+                    {
+                        SetRawCaptureEnabledFromV2(true);
+                    }
+                    return error;
+                },
                 CreateDiagnosticsBundle = CreateDiagnosticsBundleFromTab,
                 CopyLatestDiagnosticsBundlePath = CopyLatestDiagnosticsBundlePath,
                 OpenSupportDirectory = OpenSupportDirectory,

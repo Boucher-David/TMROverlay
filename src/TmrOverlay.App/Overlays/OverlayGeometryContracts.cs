@@ -26,6 +26,8 @@ internal static class OverlayGeometryContracts
 
     public static TableGeometryContract TableGeometry => Current.TableGeometry;
 
+    public static PitWallGeometryContract PitWall => Current.PitWall;
+
     public static string BrowserJson()
     {
         return BrowserOverlayAssets.Contract("overlay-geometry.json");
@@ -165,6 +167,10 @@ internal static class OverlayGeometryContracts
             ["--tmr-settings-preview-panel-height"] = Px(settings.PreviewPanelHeight),
             ["--tmr-settings-preview-panel-margin-top"] = Px(settings.PreviewPanelMarginTop),
             ["--tmr-settings-support-panel-height"] = Px(settings.SupportPanelHeight),
+            ["--tmr-settings-support-lan-panel-height"] = Px(settings.SupportLanPanelHeight),
+            ["--tmr-settings-support-lan-row-offset-y"] = Px(settings.SupportLanRowOffsetY),
+            ["--tmr-settings-support-lan-url-width"] = Px(settings.SupportLanUrlWidth),
+            ["--tmr-settings-support-lan-toggle-width"] = Px(settings.SupportLanToggleWidth),
             ["--tmr-settings-support-bridge-column-width"] = Px(settings.SupportBridgeColumnWidth),
             ["--tmr-settings-support-bridge-column-gap"] = Px(settings.SupportBridgeColumnGap),
             ["--tmr-settings-support-bridge-row-height"] = Px(settings.SupportBridgeRowHeight),
@@ -398,7 +404,19 @@ internal sealed record OverlayGeometryContract(
     CanvasOverlaysGeometryContract CanvasOverlays,
     SettingsGeometryContract SettingsGeometry,
     OverlaySizesGeometryContract OverlaySizes,
-    TableGeometryContract TableGeometry);
+    TableGeometryContract TableGeometry,
+    PitWallGeometryContract PitWall);
+
+internal sealed record PitWallGeometryContract(
+    int SourceWidth,
+    int SourceHeight,
+    int OuterPadding,
+    int PanelGap,
+    int PanelPadding,
+    int PanelRadius,
+    int MinimumPanelWidth,
+    int TimingRows,
+    int RecentEvents);
 
 internal sealed record GapGraphGeometryContract(
     float FrameInsetX,
@@ -700,6 +718,10 @@ internal sealed record SettingsGeometryContract(
     int PreviewPanelHeight,
     int PreviewPanelMarginTop,
     int SupportPanelHeight,
+    int SupportLanPanelHeight,
+    int SupportLanRowOffsetY,
+    int SupportLanUrlWidth,
+    int SupportLanToggleWidth,
     int SupportBridgeColumnWidth,
     int SupportBridgeColumnGap,
     int SupportBridgeRowHeight,

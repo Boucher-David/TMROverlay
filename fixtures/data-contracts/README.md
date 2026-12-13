@@ -11,6 +11,11 @@ Each released app-data contract gets one version directory, for example
 - `track-maps/samples/`: representative generated map documents. Tests materialize these into the app-generated map filename before running current track-map readers.
 - `captures/`: tiny raw-capture metadata/schema samples for diagnostic format compatibility. Do not include raw `telemetry.bin` payloads.
 - `runtime-state.json`: a minimal diagnostic runtime-state sample, treated as readable but disposable.
+- `overlay-bridge/room-authority.json`: when present, a compact public-only signed
+  room-authority sample. It may contain public device SPKIs, SHA-256 bindings,
+  canonical signed-policy bytes, signatures, membership, and revocation state;
+  it must never contain private keys, invite capabilities, certificates with
+  private material, telemetry, or race history.
 
 A release snapshot may also contain a narrowly scoped `compatibility/` input
 for an intermediate durable format. These inputs are frozen reader fixtures,

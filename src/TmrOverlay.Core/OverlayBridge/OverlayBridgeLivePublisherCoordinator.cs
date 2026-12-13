@@ -250,10 +250,10 @@ internal sealed class OverlayBridgeLivePublisherCoordinator
                     && _hasPublishedAvailableFacts
                     && !_hasPublishedLifecycleInvalidation)
                 {
-                    var invalidation = CreateLifecycleInvalidation(
+                    var garageInvalidation = CreateLifecycleInvalidation(
                         header,
                         OverlayBridgeFactGroupUnavailableReason.GarageOrSpectator);
-                    if (!invalidation.TryValidate(out _))
+                    if (!garageInvalidation.TryValidate(out _))
                     {
                         return new OverlayBridgeLivePublisherResult(
                             OverlayBridgeLivePublisherOutcome.InvalidGeneratedPublication,
@@ -263,13 +263,13 @@ internal sealed class OverlayBridgeLivePublisherCoordinator
                             ControlContextValidationError: null);
                     }
 
-                    _lastSequence = invalidation.Header.Sequence;
+                    _lastSequence = garageInvalidation.Header.Sequence;
                     _hasPublishedAvailableFacts = false;
                     _hasPublishedLifecycleInvalidation = true;
                     return new OverlayBridgeLivePublisherResult(
                         OverlayBridgeLivePublisherOutcome.PublishedLifecycleInvalidation,
                         decision,
-                        invalidation,
+                        garageInvalidation,
                         ProjectionDeclineReason: null,
                         ControlContextValidationError: null);
                 }

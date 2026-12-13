@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Drawing;
 using TmrOverlay.App.History;
+using TmrOverlay.App.OverlayBridge;
 using TmrOverlay.App.Overlays.Abstractions;
 using TmrOverlay.App.Overlays.Content;
 using TmrOverlay.App.Overlays.Styling;
@@ -20,6 +21,7 @@ internal sealed class FuelCalculatorForm : PersistentOverlayForm, IUnitSystemAwa
     private const int RefreshIntervalMilliseconds = 1000;
     private static readonly TimeSpan HistoryLookupCacheDuration = TimeSpan.FromSeconds(30);
     private readonly ILiveTelemetrySource _liveTelemetrySource;
+    private readonly IOverlayBridgeFuelInputSource _overlayBridgeFuelInputSource;
     private readonly SessionHistoryQueryService _historyQueryService;
     private readonly AppPerformanceState _performanceState;
     private readonly OverlaySettings _settings;
@@ -57,7 +59,8 @@ internal sealed class FuelCalculatorForm : PersistentOverlayForm, IUnitSystemAwa
         OverlaySettings settings,
         string fontFamily,
         string unitSystem,
-        Action saveSettings)
+        Action saveSettings,
+        IOverlayBridgeFuelInputSource? overlayBridgeFuelInputSource = null)
         : base(
             settings,
             saveSettings,
@@ -65,6 +68,7 @@ internal sealed class FuelCalculatorForm : PersistentOverlayForm, IUnitSystemAwa
             FuelCalculatorOverlayDefinition.Definition.DefaultHeight)
     {
         _liveTelemetrySource = liveTelemetrySource;
+        _overlayBridgeFuelInputSource = overlayBridgeFuelInputSource ?? OverlayBridgeUnavailableFuelInputSource.Instance;
         _historyQueryService = historyQueryService;
         _performanceState = performanceState;
         _settings = settings;
@@ -248,6 +252,7 @@ internal sealed class FuelCalculatorForm : PersistentOverlayForm, IUnitSystemAwa
             var previousSequence = _lastRefreshSequence;
             if (previousSequence == live.Sequence
                 && _lastRefreshShowAdvice == showAdvice
+                && !_overlayBridgeFuelInputSource.RequiresFuelRefresh
                 && string.Equals(_lastRefreshChromeSettings, OverlayChromeSettings.SettingsSignature(_settings), StringComparison.Ordinal))
             {
                 _performanceState.RecordOverlayRefreshDecision(
@@ -266,7 +271,11 @@ internal sealed class FuelCalculatorForm : PersistentOverlayForm, IUnitSystemAwa
             var strategySucceeded = false;
             try
             {
-                strategyModel = LiveFuelStrategyModel.From(live, now, LookupHistory);
+                strategyModel = OverlayBridgeFuelStrategyModelResolver.Resolve(
+                    live,
+                    now,
+                    LookupHistory,
+                    _overlayBridgeFuelInputSource);
                 strategySucceeded = true;
             }
             finally

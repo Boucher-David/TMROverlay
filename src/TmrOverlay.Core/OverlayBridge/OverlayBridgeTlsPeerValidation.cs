@@ -249,7 +249,7 @@ internal static class OverlayBridgeTlsOptions
         {
             // This is not DNS trust: the exact certificate key is verified by the callback.
             TargetHost = "tmr-overlay-bridge",
-            ClientCertificates = new X509CertificateCollection(viewerCertificate),
+            ClientCertificates = new X509CertificateCollection { viewerCertificate },
             EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
             CertificateRevocationCheckMode = X509RevocationMode.NoCheck,
             AllowRenegotiation = false,

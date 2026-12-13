@@ -966,7 +966,8 @@ public sealed class FuelV2CaptureRecorderTests
         string sessionType,
         double capPercent,
         string? trackConfigName = "Full",
-        string? dcRuleSet = null)
+        string? dcRuleSet = null,
+        bool? teamRacing = null)
     {
         return new HistoricalSessionContext
         {
@@ -984,6 +985,7 @@ public sealed class FuelV2CaptureRecorderTests
                 SessionNum = sessionNum,
                 SessionType = sessionType,
                 DCRuleSet = dcRuleSet,
+                TeamRacing = teamRacing,
                 SubSessionId = 4
             },
             Conditions = new HistoricalSessionInfoConditions(),
@@ -1023,6 +1025,27 @@ public sealed class FuelV2CaptureRecorderTests
             Context = context,
             Combo = HistoricalComboIdentity.From(context),
             Fuel = LiveFuel(fuelLevelLiters)
+        };
+    }
+
+    private static LiveTelemetrySnapshot TeamStintSnapshot(
+        HistoricalSessionContext context,
+        double fuelLevelLiters,
+        DateTimeOffset capturedAtUtc,
+        long sequence,
+        int driversSoFar,
+        int driverChangeLapStatus,
+        double lapDistPct)
+    {
+        var snapshot = PitRouteSnapshot(context, fuelLevelLiters, capturedAtUtc, sequence, onPitRoad: false, inStall: false);
+        return snapshot with
+        {
+            LatestSample = snapshot.LatestSample! with
+            {
+                DriversSoFar = driversSoFar,
+                DriverChangeLapStatus = driverChangeLapStatus,
+                LapDistPct = lapDistPct
+            }
         };
     }
 

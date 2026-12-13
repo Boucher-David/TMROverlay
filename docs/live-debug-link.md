@@ -1,0 +1,72 @@
+# Live debugging from Windows to the Mac
+
+## Open the Windows app directly
+
+In the Windows app, open **Settings → Support → LAN Telemetry Debugging** and check **Enable**. TmrOverlay shows its LAN address and arms Enhanced iRacing Telemetry Capture. Click **Copy** and open the copied URL on the Mac. The URL includes a temporary access token. Keep it private and use it on a trusted home network because HTTP carries the evidence in plaintext. Windows may require a firewall allowance for the app on your private network.
+
+The page shows the latest complete raw iRacing frame, normalized telemetry, all browser/OBS overlay display models, and performance, capture, and native window diagnostics. Raw data appears once the app starts writing frames. Compare the SDK ticks when the raw and interpreted views update at different rates. Sharing ends when unchecked or when the app exits. Enhanced capture follows its normal Support setting and finishes an active recording normally.
+
+The Diagnostics panel shows the 64 most recent recorded overlay failures, including native paint and refresh errors, display-model errors, and logged warnings with exceptions from individual overlays. Each record gives the overlay, operation, time, and exception type. Detailed exception messages and stack traces stay in the Windows app log.
+
+Diagnostics also shows TmrOverlay CPU over the measured sample window, working set, managed memory, Windows GDI and USER handles, and per-overlay refresh, paint, timer, and browser display-model metrics. The SteamVR flag worker reports its own CPU and heartbeat timing while active. Per-overlay timings are elapsed milliseconds. Process CPU is reported both against one logical processor and against the logical processors available to the process. A value over 100% of one processor means multiple logical processors did work during the sample. The app and worker measurements cover those processes; browser, OBS, iRacing, and compositor resources are measured on their own processes.
+
+Compare the same replay or drive at the same settings with overlays off, then turn them on one at a time. Use the process CPU change and recent per-overlay p95 timings together. The `lan_debug.snapshot` timer measures the feed build itself, including model building and JSON serialization. Performance snapshots are reused for two seconds to limit diagnostics overhead. The local performance log can provide a baseline with the LAN page closed.
+
+For terminal inspection, use the displayed address with `GET /api/live` and send the copied URL's fragment as the `Authorization: Bearer` header. `GET /api/raw/telemetry.bin` accepts byte ranges for the current capture. The same `/api/raw/` prefix serves `capture-manifest.json`, `telemetry-schema.json`, `latest-session.yaml`, and `session-info/session-<number>.yaml`.
+
+## Optional recording to the Mac
+
+Run `tools/analysis/live_debug_link.py` on both machines with Python 3 to keep evidence files on the Mac. The Windows side samples TmrOverlay's localhost diagnostic snapshot and any requested display models. The Mac stores the latest sample and two rotating JSONL files under `~/tmr-live-debug`. Keep the link on your trusted home LAN. The shared token controls writes, and HTTP sends the evidence in plaintext. Snapshots can contain driver and session details.
+
+## Live telemetry
+
+On the Mac, generate a token and keep it private. Use the same token at both prompts.
+
+```sh
+python3 -c 'import secrets; print(secrets.token_urlsafe(32))'
+python3 tools/analysis/live_debug_link.py receive --bind MAC_LAN_IP
+```
+
+On Windows, start TmrOverlay and run this from the repository. You can also copy the single script to Windows and substitute its path in the command. Replace `MAC_LAN_IP` with the Mac's address. Leave the sender running while you drive.
+
+```powershell
+py -3 .\tools\analysis\live_debug_link.py send --receiver http://MAC_LAN_IP:8766 --overlay standings --overlay relative
+```
+
+The sender samples up to twice per second by default. `--source-port` selects a custom TmrOverlay localhost port. `--token-file` accepts a private token file for unattended starts. `--once` sends a single connectivity check. The sample stores any source connection error and includes the live snapshot's own `sequence`, `isConnected`, and `lastUpdatedAtUtc`. The display models come from separate HTTP requests and have their own generation timestamps. Use these timestamps when correlating a symptom across files.
+
+## Raw iRacing telemetry alongside the overlay
+
+Enable **Enhanced iRacing Telemetry Capture** in the Windows app's Support tab and pass the capture root to the sender. The example uses the default installed-app location. For a custom or repository-local storage root, use the capture folder shown by TmrOverlay.
+
+```powershell
+py -3 .\tools\analysis\live_debug_link.py send --receiver http://MAC_LAN_IP:8766 --raw-root "$env:LOCALAPPDATA\TmrOverlay\captures" --overlay standings --overlay relative
+```
+
+The sender follows the current capture and new captures while running. It mirrors the raw SDK frame bytes, telemetry schema, capture manifest, and session YAML into `~/tmr-live-debug/captures/<capture-id>/`. It sends complete frames as the app flushes them to disk and resumes from the Mac's current file size after a temporary disconnect. Completed captures already present when the sender starts stay on Windows. Mac copies persist until you remove them and can be used with the existing [raw replay tools](capture-format.md) once complete. Raw data includes session YAML and keeps the Windows capture's storage footprint on the Mac.
+
+In a second Mac terminal, watch raw fields, the overlay's normalized sample and display status together.
+
+```sh
+python3 tools/analysis/live_debug_link.py watch
+python3 tools/analysis/live_debug_link.py watch --field FuelLevel --field 'CarIdxLapDistPct[0]'
+```
+
+Each line includes the raw and interpreted SDK ticks and timestamps. The two feeds can advance independently. Match the ticks in the saved evidence to compare the exact same frame. The display model requests are sampled independently and have separate generation timestamps in `latest.json` and the journal.
+
+## Windows pixels
+
+For the Windows run, enable live crop diagnostics when launching the app. Quit the tray process first so the restarted process reads the setting.
+
+```powershell
+$env:TMR_LiveOverlayWindowDiagnostics__CaptureScreenshots = 'true'
+# Start TmrOverlay from this PowerShell session.
+```
+
+Close Settings while reproducing the issue so Windows can take a desktop crop. Then export a diagnostics ZIP from the Support tab and send its live crop PNGs and their manifest to the same receiver.
+
+```powershell
+py -3 .\tools\analysis\live_debug_link.py send-crops --receiver http://MAC_LAN_IP:8766 C:\path\to\diagnostics.zip
+```
+
+Open `~/tmr-live-debug/windows-crops.zip` on the Mac. Use `screenshotCapturedAtUtc` in `live-overlays/manifest.json` to find nearby telemetry in the journal. The manifest records the Windows screenshot kind and freshness. A `screen` image is a crop from the rendered desktop. It can include iRacing or another window visible inside the crop bounds. A `form-render-fallback` image helps diagnose the native renderer. Use screen crops to judge compositing, opacity, clipping, and occlusion. Each upload replaces the Mac's previous crop ZIP.

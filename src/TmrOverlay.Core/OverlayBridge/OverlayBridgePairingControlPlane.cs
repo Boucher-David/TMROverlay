@@ -16,7 +16,9 @@ internal sealed class OverlayBridgePairingControlPlane
     private readonly Dictionary<string, PendingInvite> _invitesByTokenHash = new(StringComparer.Ordinal);
     private readonly Dictionary<Guid, PendingPairing> _pendingPairings = [];
     private readonly Dictionary<string, OverlayBridgeApprovedDevice> _approvedByDeviceId = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _revokedDeviceIds = new(StringComparer.Ordinal);
+    // Keep the revoked public binding, not only a friendly identifier.  The durable authority
+    // uses this to prove a recovered room has not silently forgotten a revocation after restart.
+    private readonly Dictionary<string, OverlayBridgePersistedRevocation> _revokedByDeviceId = new(StringComparer.Ordinal);
     private long _lastPolicyEpoch;
 
     public OverlayBridgePairingControlPlane(
@@ -235,7 +237,7 @@ internal sealed class OverlayBridgePairingControlPlane
                 role,
                 pending.Request.RequestedCapabilities);
             _approvedByDeviceId.Add(approved.Binding.DeviceId, approved);
-            _revokedDeviceIds.Remove(approved.Binding.DeviceId);
+            _revokedByDeviceId.Remove(approved.Binding.DeviceId);
             ConsumePending(pending);
 
             CurrentPolicy = SignCurrentPolicy(now, policyLifetime);
@@ -266,12 +268,23 @@ internal sealed class OverlayBridgePairingControlPlane
                 return OverlayBridgePairingRevocationResult.Rejected(OverlayBridgePairingRejectionReason.InvalidPolicyLifetime);
             }
 
-            if (!_approvedByDeviceId.Remove(deviceId!))
+            if (!_approvedByDeviceId.Remove(deviceId!, out var revoked))
             {
                 return OverlayBridgePairingRevocationResult.Rejected(OverlayBridgePairingRejectionReason.UnknownApprovedDevice);
             }
 
-            _revokedDeviceIds.Add(deviceId!);
+            if (!_revokedByDeviceId.ContainsKey(deviceId!)
+                && _revokedByDeviceId.Count >= OverlayBridgeRoomAuthorityState.MaximumStoredRevocations)
+            {
+                _approvedByDeviceId.Add(revoked.Binding.DeviceId, revoked);
+                return OverlayBridgePairingRevocationResult.Rejected(OverlayBridgePairingRejectionReason.RevocationCapacityReached);
+            }
+
+            var nextPolicyEpoch = checked(_lastPolicyEpoch + 1);
+            _revokedByDeviceId[deviceId!] = new OverlayBridgePersistedRevocation(
+                revoked.Binding.DeviceId,
+                revoked.Binding.SubjectPublicKeyInfoSha256.Span,
+                nextPolicyEpoch);
             CurrentPolicy = SignCurrentPolicy(now, policyLifetime);
             return OverlayBridgePairingRevocationResult.Revoked(CurrentPolicy);
         }
@@ -292,7 +305,7 @@ internal sealed class OverlayBridgePairingControlPlane
         {
             approved = null;
             verificationError = OverlayBridgeRoomPolicyVerificationError.InvalidPolicy;
-            if (deviceIdentity is null || _revokedDeviceIds.Contains(deviceIdentity.DeviceId))
+            if (deviceIdentity is null || _revokedByDeviceId.ContainsKey(deviceIdentity.DeviceId))
             {
                 return false;
             }
@@ -334,6 +347,70 @@ internal sealed class OverlayBridgePairingControlPlane
             now.Add(policyLifetime),
             _approvedByDeviceId.Values.OrderBy(approved => approved.Binding.DeviceId, StringComparer.Ordinal));
         return _policySigner.Sign(policy);
+    }
+
+    /// <summary>
+    /// Captures the public state that must survive restart. Pending invite capabilities are
+    /// deliberately excluded: persisting them would turn a short-lived out-of-band secret into
+    /// application data. This method is for the durable authority service, not a transport API.
+    /// </summary>
+    internal OverlayBridgeRoomAuthorityState ExportRoomAuthorityState()
+    {
+        lock (_gate)
+        {
+            if (CurrentPolicy is null)
+            {
+                throw new InvalidOperationException("A room authority cannot be persisted before its initial Owner policy is signed.");
+            }
+
+            return OverlayBridgeRoomAuthorityState.Create(
+                CurrentPolicy,
+                _policySigner.OwnerIdentity,
+                _lastPolicyEpoch,
+                _revokedByDeviceId.Values);
+        }
+    }
+
+    /// <summary>
+    /// Rehydrates a pairing control plane from a state that has already verified its canonical
+    /// policy, signature, owner trust anchor, and member/revocation summaries. Invite and pending
+    /// request state is intentionally empty after restart.
+    /// </summary>
+    internal static OverlayBridgePairingControlPlane RestoreFromRoomAuthorityState(
+        OverlayBridgeRoomAuthorityState state,
+        OverlayBridgeRoomPolicySigner policySigner)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(policySigner);
+
+        if (!state.TryRehydrate(policySigner.OwnerIdentity, out var signedPolicy, out var stateError)
+            || signedPolicy is null)
+        {
+            throw new ArgumentException(
+                $"Cannot restore an invalid Overlay Bridge room authority state: {stateError}.",
+                nameof(state));
+        }
+
+        var plane = new OverlayBridgePairingControlPlane(
+            state.RoomId,
+            state.RoomInstanceId,
+            policySigner);
+        lock (plane._gate)
+        {
+            plane.CurrentPolicy = signedPolicy;
+            plane._lastPolicyEpoch = state.HighestPolicyEpoch;
+            foreach (var member in signedPolicy.Policy.ApprovedDevices)
+            {
+                plane._approvedByDeviceId.Add(member.Binding.DeviceId, member);
+            }
+
+            foreach (var revoked in state.RevokedMembers)
+            {
+                plane._revokedByDeviceId.Add(revoked.DeviceId, revoked.Clone());
+            }
+        }
+
+        return plane;
     }
 
     private void ConsumePending(PendingPairing pending)
@@ -448,7 +525,13 @@ internal enum OverlayBridgePairingRejectionReason
     UnknownPendingRequest = 6,
     InvalidRole = 7,
     InvalidPolicyLifetime = 8,
-    UnknownApprovedDevice = 9
+    UnknownApprovedDevice = 9,
+    /// <summary>
+    /// The durable room-authority service rolled the in-memory mutation back because it could
+    /// not atomically persist the new signed policy. No admission change is effective.
+    /// </summary>
+    PersistenceFailed = 10,
+    RevocationCapacityReached = 11
 }
 
 /// <summary>Small test seam; production uses a cryptographically random 256-bit capability.</summary>

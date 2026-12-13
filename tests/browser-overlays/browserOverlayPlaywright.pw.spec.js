@@ -1085,6 +1085,17 @@ test.describe('browser overlay Playwright integration', () => {
 
     await page.goto('http://localhost:8765/review/app?tab=support');
     await expectRelativeRect(page, '.settings-window', '.support-grid .panel:first-child', { x: 262, y: 178, width: 392, height: 278 });
+    await expectRelativeRect(page, '.settings-window', '.support-lan-panel', { x: 262, y: 484, width: 834, height: 112 });
+    const lanToggle = page.getByRole('button', { name: 'Enable LAN Telemetry Debugging' });
+    const lanUrl = page.locator('[data-evidence-key="support.lan.url"]');
+    const lanCopy = page.locator('[data-evidence-key="support.lan.copy"]');
+    await expect(lanToggle).toHaveAttribute('aria-pressed', 'false');
+    await expect(lanCopy).toBeDisabled();
+    await lanToggle.click();
+    await expect(lanUrl).toHaveText('http://192.0.2.10:8765/');
+    await expect(lanCopy).toBeEnabled();
+    await lanToggle.click();
+    await expect(lanCopy).toBeDisabled();
   });
 
   test('Overlay Bridge application tab is an honest, read-only unavailable state', async ({ page }) => {

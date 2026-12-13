@@ -1,4 +1,7 @@
+using System.Diagnostics;
+using Microsoft.Extensions.Logging;
 using TmrOverlay.App.History;
+using TmrOverlay.App.OverlayBridge;
 using TmrOverlay.App.Overlays;
 using TmrOverlay.App.Overlays.Abstractions;
 using TmrOverlay.App.Overlays.CarRadar;
@@ -9,12 +12,14 @@ using TmrOverlay.App.Overlays.GarageCover;
 using TmrOverlay.App.Overlays.GapToLeader;
 using TmrOverlay.App.Overlays.InputState;
 using TmrOverlay.App.Overlays.PitService;
+using TmrOverlay.App.Overlays.PitWall;
 using TmrOverlay.App.Overlays.Relative;
 using TmrOverlay.App.Overlays.SessionWeather;
 using TmrOverlay.App.Overlays.SimpleTelemetry;
 using TmrOverlay.App.Overlays.Standings;
 using TmrOverlay.App.Overlays.StreamChat;
 using TmrOverlay.App.Overlays.TrackMap;
+using TmrOverlay.App.Performance;
 using TmrOverlay.App.TrackMaps;
 using TmrOverlay.Core.Fuel;
 using TmrOverlay.Core.Fuel.V2;
@@ -64,6 +69,9 @@ internal sealed class BrowserOverlayModelFactory
     private readonly FuelV2PitServiceTireHistoryQueryService? _fuelV2TireHistoryQueryService;
     private readonly FuelV2HistoryNormalBurnQueryService? _fuelV2NormalHistoryQueryService;
     private readonly FuelV2ModelReadinessQueryService? _fuelV2ModelReadinessQueryService;
+    private readonly IOverlayBridgeFuelInputSource _overlayBridgeFuelInputSource;
+    private readonly ILogger<BrowserOverlayModelFactory>? _logger;
+    private readonly AppPerformanceState? _performance;
     private readonly TrackMapStore? _trackMapStore;
     private readonly StreamChatOverlaySource? _streamChatSource;
     private readonly SessionWeatherOverlayViewModel.StatefulBuilder _sessionWeatherBuilder;
@@ -106,7 +114,10 @@ internal sealed class BrowserOverlayModelFactory
         FuelV2OverlayOptions? fuelV2OverlayOptions = null,
         FuelV2PitServiceTireHistoryQueryService? fuelV2TireHistoryQueryService = null,
         FuelV2HistoryNormalBurnQueryService? fuelV2NormalHistoryQueryService = null,
-        FuelV2ModelReadinessQueryService? fuelV2ModelReadinessQueryService = null)
+        FuelV2ModelReadinessQueryService? fuelV2ModelReadinessQueryService = null,
+        IOverlayBridgeFuelInputSource? overlayBridgeFuelInputSource = null,
+        ILogger<BrowserOverlayModelFactory>? logger = null,
+        AppPerformanceState? performance = null)
     {
         _historyQueryService = historyQueryService;
         _trackMapStore = trackMapStore;
@@ -115,6 +126,9 @@ internal sealed class BrowserOverlayModelFactory
         _fuelV2TireHistoryQueryService = fuelV2TireHistoryQueryService;
         _fuelV2NormalHistoryQueryService = fuelV2NormalHistoryQueryService;
         _fuelV2ModelReadinessQueryService = fuelV2ModelReadinessQueryService;
+        _overlayBridgeFuelInputSource = overlayBridgeFuelInputSource ?? OverlayBridgeUnavailableFuelInputSource.Instance;
+        _logger = logger;
+        _performance = performance;
         _sessionWeatherBuilder = SessionWeatherOverlayViewModel.CreateStatefulBuilder();
         _pitServiceBuilder = PitServiceOverlayViewModel.CreateStatefulBuilder();
     }
@@ -126,9 +140,28 @@ internal sealed class BrowserOverlayModelFactory
         DateTimeOffset now,
         out BrowserOverlayModelResponse response)
     {
-        lock (_buildSync)
+        var started = Stopwatch.GetTimestamp();
+        try
         {
-            return TryBuildCore(overlayId, snapshot, settings, now, out response);
+            bool found;
+            lock (_buildSync)
+            {
+                found = TryBuildCore(overlayId, snapshot, settings, now, out response);
+            }
+            if (found && _performance is not null)
+            {
+                _performance.RecordOperation($"overlay.{overlayId}.display_model", started);
+            }
+            return found;
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogError(exception, "Overlay {OverlayId} {Stage} failed.", overlayId, "display-model");
+            if (_performance is not null)
+            {
+                _performance.RecordOperation($"overlay.{overlayId}.display_model", started, succeeded: false);
+            }
+            throw;
         }
     }
 
@@ -218,6 +251,13 @@ internal sealed class BrowserOverlayModelFactory
         else if (string.Equals(overlayId, StreamChatOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase))
         {
             model = BuildStreamChat(modelSnapshot, settings, now);
+        }
+        else if (string.Equals(overlayId, PitWallBrowserSource.Id, StringComparison.OrdinalIgnoreCase))
+        {
+            var pitWall = PitWallViewModel.From(modelSnapshot, now, unitSystem);
+            model = new BrowserOverlayDisplayModel(
+                PitWallBrowserSource.Id, PitWallBrowserSource.Page.Title, pitWall.Status,
+                "iRacing session telemetry", "pit-wall", [], [], [], [], [], PitWall: pitWall);
         }
 
         if (model is null)
@@ -478,8 +518,12 @@ internal sealed class BrowserOverlayModelFactory
             };
         }
 
-        var strategyModel = LiveFuelStrategyModel.From(snapshot, now, LookupHistory);
-        if (!strategyModel.IsAvailable && !FuelLapsWorkbenchViewModel.Enabled)
+        var strategyModel = OverlayBridgeFuelStrategyModelResolver.Resolve(
+            snapshot,
+            now,
+            LookupHistory,
+            _overlayBridgeFuelInputSource);
+        if (!strategyModel.IsAvailable)
         {
             var waitingHeaderItems = HeaderItems(overlay, snapshot, strategyModel.Status, "waiting");
             return BrowserOverlayDisplayModel.MetricRows(
@@ -2921,15 +2965,21 @@ internal sealed class BrowserOverlayModelFactory
         var sessionKind = OverlayAvailabilityEvaluator.NormalizeSessionKind(OverlayAvailabilityEvaluator.CurrentSessionKind(snapshot));
         var session = EffectiveSettingsSessionKey(sessionKind);
         var hasDefinition = TryGetDefinition(overlayId, out var definition);
+        var isPitWall = string.Equals(overlayId, PitWallBrowserSource.Id, StringComparison.OrdinalIgnoreCase);
         var overlay = hasDefinition
             ? OverlayOrDefault(settings, definition)
-            : FindOverlay(settings, overlayId) ?? new OverlaySettings { Id = overlayId };
+            : FindOverlay(settings, overlayId) ?? new OverlaySettings { Id = overlayId, Enabled = isPitWall };
         var clampedScale = Math.Clamp(overlay.Scale, 0.6d, 2d);
         var clampedOpacity = Math.Clamp(overlay.Opacity, 0d, 1d);
         var browserBaseSize = hasDefinition
             ? BrowserOverlayRecommendedSize.For(definition, overlay, sessionKind)
             : new System.Drawing.Size(Math.Max(0, overlay.Width), Math.Max(0, overlay.Height));
-        if (string.Equals(overlayId, FuelCalculatorOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase)
+        if (isPitWall)
+        {
+            var geometry = OverlayGeometryContracts.PitWall;
+            browserBaseSize = new System.Drawing.Size(geometry.SourceWidth, geometry.SourceHeight);
+        }
+        else if (string.Equals(overlayId, FuelCalculatorOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase)
             && model.ShouldRender)
         {
             browserBaseSize = new System.Drawing.Size(
@@ -3491,9 +3541,19 @@ internal sealed class BrowserOverlayModelFactory
 
     private static string? UnavailableContentPolicy(BrowserOverlayDisplayModel model)
     {
+        if (model.PitWall is { Session: null })
+        {
+            return "chrome-only-placeholder";
+        }
+
         if (!IsUnavailableModel(model))
         {
             return null;
+        }
+
+        if (model.PitWall is not null)
+        {
+            return "section-aware-placeholders";
         }
 
         if (IsSectionAwareUnavailablePlaceholderModel(model))
@@ -3661,6 +3721,7 @@ internal sealed class BrowserOverlayModelFactory
     private static BrowserOverlayDisplayModel WithoutOrdinaryOverlayTitle(BrowserOverlayDisplayModel model)
     {
         if (string.Equals(model.OverlayId, GarageCoverOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase)
+            || model.PitWall is not null
             || string.IsNullOrWhiteSpace(model.Title))
         {
             return model;
@@ -3675,7 +3736,8 @@ internal sealed class BrowserOverlayModelFactory
             + model.Metrics.Count
             + (model.MetricSections?.Sum(section => section.Rows.Count) ?? 0)
             + (model.GridSections?.Sum(section => section.Rows.Count) ?? 0)
-            + (model.StreamChat?.Rows.Count ?? 0);
+            + (model.StreamChat?.Rows.Count ?? 0)
+            + (model.PitWall?.Timing.Count ?? 0);
     }
 
     private static double? TryParseTimingSeconds(string? value)
@@ -4172,7 +4234,8 @@ internal sealed record BrowserOverlayDisplayModel(
     bool ShouldRender = true,
     double RootOpacity = 1d,
     BrowserOverlayEffectiveSettings? EffectiveSettings = null,
-    BrowserOverlayFuelStrategyEvidence? FuelStrategyEvidence = null)
+    BrowserOverlayFuelStrategyEvidence? FuelStrategyEvidence = null,
+    PitWallModel? PitWall = null)
 {
     public static BrowserOverlayDisplayModel Table(
         string overlayId,

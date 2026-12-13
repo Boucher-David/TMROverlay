@@ -1,0 +1,13 @@
+{
+  "formatVersion": 1,
+  "roomId": "snapshot-room",
+  "roomInstanceId": "snapshot-instance",
+  "ownerDeviceId": "snapshot-owner",
+  "ownerSubjectPublicKeyInfo": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEV7zG2b3dlPRQNhwWE+T/PHgl3CTOC9jxJROn2FTZ9BgAXg7kUSvQKSKmpnPRHgwOLiqrK98Y3k8C6cLjgbtyDA==",
+  "currentPolicyEpoch": 1,
+  "highestPolicyEpoch": 1,
+  "signedPolicyBytes": "qQEBAm1zbmFwc2hvdC1yb29tA3FzbmFwc2hvdC1pbnN0YW5jZQQBBW5zbmFwc2hvdC1vd25lcgZYIBBSVBG4wSTffdlgusVpfEz8rHx3tL3i0YTaPq7LV0b7BxsI3uW/jPuQAAgbCN7l4RQNMAAJgA==",
+  "signedPolicySignature": "qKMrVrXYfOCuimKZf8dj/xZwQ11XdSbmRwRZVF3bHlNIpM23KFWAns/8tI9XYGcpws0uGE2rgSC1jM4x6YILig==",
+  "approvedMembers": [],
+  "revokedMembers": []
+}

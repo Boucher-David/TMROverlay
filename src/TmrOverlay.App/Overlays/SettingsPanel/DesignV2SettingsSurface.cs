@@ -33,6 +33,10 @@ internal sealed class DesignV2SettingsCallbacks
 
     public required Func<bool, bool> SetRawCaptureEnabled { get; init; }
 
+    public required Func<string?> LanTelemetryUrl { get; init; }
+
+    public required Func<bool, Task<string?>> SetLanTelemetryEnabledAsync { get; init; }
+
     public required Action CreateDiagnosticsBundle { get; init; }
 
     public required Action CopyLatestDiagnosticsBundlePath { get; init; }
@@ -66,7 +70,7 @@ internal sealed class DesignV2SettingsCallbacks
     public required Action EndWindowDrag { get; init; }
 }
 
-internal sealed class DesignV2SettingsSurface : Control
+internal sealed partial class DesignV2SettingsSurface : Control
 {
     private const string GeneralTabId = "general";
     private const string OverlayBridgeTabId = "overlay-bridge";
@@ -179,6 +183,9 @@ internal sealed class DesignV2SettingsSurface : Control
     private readonly LocalhostOverlayOptions _localhostOverlayOptions;
     private readonly ReleaseUpdateService _releaseUpdates;
     private readonly DesignV2SettingsCallbacks _callbacks;
+    private bool _lanTelemetryChanging;
+    private string? _lanTelemetryError;
+    private SupportControlState? _renderedSupportControls;
     private readonly IReadOnlyList<SidebarTab> _sidebarTabs;
     private readonly List<Control> _dynamicControls = [];
     private readonly Image? _brandLogo;
@@ -244,7 +251,7 @@ internal sealed class DesignV2SettingsSurface : Control
 
     public void RefreshRuntimeState()
     {
-        if (IsSupportSelected)
+        if (IsSupportSelected && _renderedSupportControls != ReadSupportControlState())
         {
             RebuildDynamicControls();
         }
@@ -511,59 +518,14 @@ internal sealed class DesignV2SettingsSurface : Control
         }
     }
 
-    private void BuildApplicationGeneralControls()
-    {
-        var unitsRow = DesignV2SettingsLayout.FieldRowBounds(
-            DesignV2SettingsLayout.UnitsPanelBounds(),
-            rowIndex: 0,
-            SettingsGeometry.SegmentedRowWidth);
-        AddDynamic(new V2ChoiceControl(
-            DesignV2SettingsLayout.RightAlignedControlBounds(unitsRow, SettingsGeometry.SegmentedWidth, SettingsGeometry.SegmentedHeight),
-            ["Metric", "Imperial"],
-            string.Equals(_applicationSettings.General.UnitSystem, "Imperial", StringComparison.OrdinalIgnoreCase)
-                ? "Imperial"
-                : "Metric",
-            selected =>
-            {
-                _applicationSettings.General.UnitSystem = selected;
-                _callbacks.SaveAndApply();
-                Invalidate();
-            }));
-
-        var preview = _callbacks.SessionPreviewSnapshot();
-        AddDynamic(new V2ChoiceControl(
-            DesignV2SettingsLayout.PreviewModeControlBounds(),
-            ["Off", "Practice", "Quali", "Race"],
-            PreviewChoiceLabel(preview.Mode),
-            selected =>
-            {
-                _callbacks.SetSessionPreview(PreviewModeFromChoice(selected));
-                RebuildDynamicControls();
-                Invalidate();
-            }));
-
-        var update = _releaseUpdates.Snapshot();
-        AddActionButton(DesignV2SettingsLayout.UpdatesCheckButtonBounds(), "Check", () => _callbacks.CheckForUpdatesAsync(), update.CanCheck);
-        if (update.Status == ReleaseUpdateStatus.PendingRestart)
-        {
-            AddActionButton(DesignV2SettingsLayout.UpdatesPrimaryButtonBounds(), "Restart", _callbacks.RestartToApplyUpdate, update.CanRestartToApply);
-        }
-        else
-        {
-            AddActionButton(DesignV2SettingsLayout.UpdatesPrimaryButtonBounds(), "Install", () => _callbacks.DownloadAndPrepareUpdateAsync(), update.CanDownload);
-        }
-
-    }
-
     private void BuildSupportControls()
     {
-        var snapshot = _captureState.Snapshot();
-        var trackMapSettings = TrackMapSettings();
+        var support = ReadSupportControlState();
         var capturePanel = DesignV2SettingsLayout.SupportCapturePanelBounds();
         var rawCaptureRow = DesignV2SettingsLayout.FieldRowBounds(capturePanel, 0, SettingsGeometry.ToggleRowWidth);
         var rawToggle = new V2ToggleControl(
             DesignV2SettingsLayout.RightAlignedControlBounds(rawCaptureRow, ToggleWidth, ToggleHeight),
-            snapshot.RawCaptureEnabled || snapshot.RawCaptureActive,
+            support.RawCaptureEnabled || support.RawCaptureActive,
             isOn =>
             {
                 if (_captureState.Snapshot().RawCaptureActive)
@@ -582,7 +544,7 @@ internal sealed class DesignV2SettingsSurface : Control
                 RebuildDynamicControls();
             })
         {
-            Enabled = !snapshot.RawCaptureActive
+            Enabled = !support.RawCaptureActive
         };
         AddDynamic(rawToggle);
         AddActionButton(DesignV2SettingsLayout.SupportCreateBundleButtonBounds(), "Create Bundle", _callbacks.CreateDiagnosticsBundle);
@@ -590,10 +552,10 @@ internal sealed class DesignV2SettingsSurface : Control
 
         AddDynamic(new V2ToggleControl(
             DesignV2SettingsLayout.SupportAnalysisToggleBounds(DesignV2SettingsLayout.SupportAnalysisRowBounds(0)),
-            trackMapSettings.GetBooleanOption(OverlayOptionKeys.TrackMapBuildFromTelemetry, defaultValue: true),
+            support.LocalMapBuildingEnabled,
             isOn =>
             {
-                trackMapSettings.SetBooleanOption(OverlayOptionKeys.TrackMapBuildFromTelemetry, isOn);
+                TrackMapSettings().SetBooleanOption(OverlayOptionKeys.TrackMapBuildFromTelemetry, isOn);
                 _callbacks.SaveAndApply();
                 SetSupportStatus(isOn ? "Local map building enabled." : "Local map building disabled.", isError: false);
                 RebuildDynamicControls();
@@ -603,7 +565,54 @@ internal sealed class DesignV2SettingsSurface : Control
         AddDisabledToggle(DesignV2SettingsLayout.SupportAnalysisToggleBounds(DesignV2SettingsLayout.SupportAnalysisRowBounds(2)), isOn: true);
         AddDisabledToggle(DesignV2SettingsLayout.SupportAnalysisToggleBounds(DesignV2SettingsLayout.SupportAnalysisRowBounds(3)), isOn: true);
         AddDisabledToggle(DesignV2SettingsLayout.SupportAnalysisToggleBounds(DesignV2SettingsLayout.SupportAnalysisRowBounds(4)), isOn: true);
+
+        AddDynamic(new V2CheckControl(DesignV2SettingsLayout.SupportLanToggleBounds(), "Enable", support.LanLinkActive,
+            async enabled =>
+            {
+                _lanTelemetryChanging = true;
+                _lanTelemetryError = null;
+                RebuildDynamicControls();
+                Invalidate();
+                _lanTelemetryError = await _callbacks.SetLanTelemetryEnabledAsync(enabled);
+                _lanTelemetryChanging = false;
+                if (!IsDisposed)
+                {
+                    RebuildDynamicControls();
+                    Invalidate();
+                }
+            })
+        {
+            AccessibleName = "Enable LAN Telemetry Debugging",
+            Enabled = !support.LanLinkChanging
+        });
+        AddActionButton(DesignV2SettingsLayout.SupportLanCopyBounds(), "Copy", () =>
+        {
+            var url = _callbacks.LanTelemetryUrl();
+            if (url is not null)
+            {
+                _callbacks.CopyTextToClipboard(url);
+            }
+        }, support.LanLinkActive && !support.LanLinkChanging);
+        _renderedSupportControls = support;
     }
+
+    private SupportControlState ReadSupportControlState()
+    {
+        var capture = _captureState.Snapshot();
+        return new SupportControlState(
+            capture.RawCaptureEnabled,
+            capture.RawCaptureActive,
+            TrackMapSettings().GetBooleanOption(OverlayOptionKeys.TrackMapBuildFromTelemetry, defaultValue: true),
+            _callbacks.LanTelemetryUrl() is not null,
+            _lanTelemetryChanging);
+    }
+
+    private readonly record struct SupportControlState(
+        bool RawCaptureEnabled,
+        bool RawCaptureActive,
+        bool LocalMapBuildingEnabled,
+        bool LanLinkActive,
+        bool LanLinkChanging);
 
     private void BuildOverlayGeneralControls(OverlayDefinition definition, OverlaySettings settings)
     {
@@ -1231,56 +1240,18 @@ internal sealed class DesignV2SettingsSurface : Control
         }
     }
 
-    private void DrawApplicationGeneralPage(Graphics graphics)
-    {
-        var unitsPanel = DesignV2SettingsLayout.UnitsPanelBounds();
-        var unitsRow = DesignV2SettingsLayout.FieldRowBounds(unitsPanel, 0, SettingsGeometry.SegmentedRowWidth);
-        DrawPanel(graphics, unitsPanel, "Units");
-        DrawText(graphics, "Measurement system", DesignV2SettingsLayout.FieldLabelBounds(unitsRow, 160), 13f, FontStyle.Regular, TextSecondary);
-
-        var update = _releaseUpdates.Snapshot();
-        var updatesPanel = DesignV2SettingsLayout.UpdatesPanelBounds();
-        var updatesRow = DesignV2SettingsLayout.FieldRowBounds(updatesPanel, 0, SettingsGeometry.FieldRowDefaultWidth);
-        DrawPanel(graphics, updatesPanel, "Updates");
-        DrawText(graphics, "Status", DesignV2SettingsLayout.FieldLabelBounds(updatesRow, 70), 13f, FontStyle.Regular, TextSecondary);
-        DrawText(
-            graphics,
-            ReleaseUpdateSupportText(update),
-            DesignV2SettingsLayout.UpdatesStatusValueBounds(updatesRow),
-            10f,
-            FontStyle.Bold,
-            ColorForReleaseUpdateStatus(update.Status),
-            alignment: StringAlignment.Far);
-
-        var preview = _callbacks.SessionPreviewSnapshot();
-        var previewPanel = DesignV2SettingsLayout.PreviewPanelBounds();
-        DrawPanel(graphics, previewPanel, "Show Preview");
-        DrawText(graphics, "Session data", DesignV2SettingsLayout.PreviewSummaryLabelBounds(), 13f, FontStyle.Regular, TextSecondary);
-        DrawText(
-            graphics,
-            preview.Active ? $"{PreviewDisplayName(preview.Mode)} preview active" : "Preview off",
-            DesignV2SettingsLayout.PreviewSummaryValueBounds(250),
-            12f,
-            FontStyle.Bold,
-            preview.Active ? Green : TextMuted);
-        var previewBody = DesignV2SettingsLayout.PreviewBodyLineBounds(0, SettingsGeometry.PreviewBodyLineWidth);
-        DrawBodyLines(
-            graphics,
-            [
-                "Uses deterministic mock telemetry for the selected session.",
-                "Overlay visibility, session filters, positions, scale, and opacity stay normal.",
-                "Hidden overlays stay hidden; Stream Chat is not forced open."
-            ],
-            previewBody.Left,
-            previewBody.Top,
-            SettingsGeometry.PreviewBodyLineWidth);
-    }
-
     private void DrawSupportPage(Graphics graphics)
     {
         var capture = _captureState.Snapshot();
         var diagnostics = _diagnosticsBundleService.Snapshot();
         var latestPath = diagnostics.LastBundlePath ?? _callbacks.LatestDiagnosticsBundlePath();
+        var lanUrl = _callbacks.LanTelemetryUrl();
+        DrawPanel(graphics, DesignV2SettingsLayout.SupportLanPanelBounds(), "LAN Telemetry Debugging");
+        var lanDisplayUrl = lanUrl?.Split('#', 2)[0];
+        DrawText(graphics, _lanTelemetryError ?? (_lanTelemetryChanging ? "Updating link…" : lanDisplayUrl ?? "Off · Enable on a trusted home network."),
+            DesignV2SettingsLayout.SupportLanUrlBounds(), 12f, FontStyle.Regular,
+            _lanTelemetryError is not null ? OverlayTheme.Colors.WarningText : lanUrl is null ? TextMuted : TextPrimary,
+            monospaced: lanUrl is not null);
         var localMapBuildingEnabled = TrackMapSettings()
             .GetBooleanOption(OverlayOptionKeys.TrackMapBuildFromTelemetry, defaultValue: true);
 
@@ -2621,39 +2592,6 @@ internal sealed class DesignV2SettingsSurface : Control
         };
     }
 
-    private static string PreviewChoiceLabel(string? mode)
-    {
-        return mode switch
-        {
-            nameof(OverlaySessionKind.Practice) => "Practice",
-            nameof(OverlaySessionKind.Qualifying) => "Quali",
-            nameof(OverlaySessionKind.Race) => "Race",
-            _ => "Off"
-        };
-    }
-
-    private static string PreviewDisplayName(string? mode)
-    {
-        return mode switch
-        {
-            nameof(OverlaySessionKind.Practice) => "Practice",
-            nameof(OverlaySessionKind.Qualifying) => "Qualifying",
-            nameof(OverlaySessionKind.Race) => "Race",
-            _ => "Session"
-        };
-    }
-
-    private static OverlaySessionKind? PreviewModeFromChoice(string selected)
-    {
-        return selected switch
-        {
-            "Practice" => OverlaySessionKind.Practice,
-            "Quali" => OverlaySessionKind.Qualifying,
-            "Race" => OverlaySessionKind.Race,
-            _ => null
-        };
-    }
-
     private static string SubtitleFor(string overlayId)
     {
         return overlayId switch
@@ -2727,54 +2665,9 @@ internal sealed class DesignV2SettingsSurface : Control
         return Math.Max(80, (int)Math.Round(defaultDimension * Math.Clamp(scale, 0.6d, 2d)));
     }
 
-    private static string ReleaseUpdateSupportText(ReleaseUpdateSnapshot snapshot)
-    {
-        return snapshot.Status switch
-        {
-            ReleaseUpdateStatus.Disabled => "Disabled.",
-            ReleaseUpdateStatus.NotInstalled => "Dev run.",
-            ReleaseUpdateStatus.Idle => "Ready.",
-            ReleaseUpdateStatus.Checking => "Checking...",
-            ReleaseUpdateStatus.UpToDate => $"Current v{snapshot.CurrentVersion}.",
-            ReleaseUpdateStatus.Available => $"v{snapshot.LatestVersion} available.",
-            ReleaseUpdateStatus.Downloading => snapshot.DownloadProgressPercent is { } progress
-                ? $"Downloading v{snapshot.LatestVersion}: {progress}%."
-                : $"Downloading v{snapshot.LatestVersion}.",
-            ReleaseUpdateStatus.PendingRestart => $"v{snapshot.LatestVersion} pending restart.",
-            ReleaseUpdateStatus.Applying => ApplyingUpdateText(snapshot),
-            ReleaseUpdateStatus.Failed => string.IsNullOrWhiteSpace(snapshot.LastError) ? "Check failed." : snapshot.LastError,
-            _ => "Unknown."
-        };
-    }
-
-    private static string ApplyingUpdateText(ReleaseUpdateSnapshot snapshot)
-    {
-        if (snapshot.LastApplyStartedAtUtc is not { } startedAtUtc)
-        {
-            return $"Restarting for v{snapshot.LatestVersion}.";
-        }
-
-        var elapsedSeconds = Math.Max(0, (int)Math.Round((DateTimeOffset.UtcNow - startedAtUtc).TotalSeconds));
-        return elapsedSeconds < 15
-            ? $"Restarting for v{snapshot.LatestVersion}."
-            : $"Restart still waiting {elapsedSeconds}s.";
-    }
-
     private static string LatestBundleValueText(string? bundlePath)
     {
         return SupportStatusText.LatestBundleValueText(bundlePath);
-    }
-
-    private static Color ColorForReleaseUpdateStatus(ReleaseUpdateStatus status)
-    {
-        return status switch
-        {
-            ReleaseUpdateStatus.Available or ReleaseUpdateStatus.PendingRestart => OverlayTheme.Colors.WarningText,
-            ReleaseUpdateStatus.UpToDate => OverlayTheme.Colors.SuccessText,
-            ReleaseUpdateStatus.Failed => OverlayTheme.Colors.ErrorText,
-            ReleaseUpdateStatus.Checking or ReleaseUpdateStatus.Downloading or ReleaseUpdateStatus.Applying => OverlayTheme.Colors.InfoText,
-            _ => TextMuted
-        };
     }
 
     private static Color ColorForSupportStatus(SupportStatusLevel level)

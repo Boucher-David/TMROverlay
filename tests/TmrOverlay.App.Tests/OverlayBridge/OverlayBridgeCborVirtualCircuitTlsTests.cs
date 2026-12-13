@@ -94,7 +94,7 @@ public sealed class OverlayBridgeCborVirtualCircuitTlsTests
                 new SslClientAuthenticationOptions
                 {
                     TargetHost = "overlay-bridge.test",
-                    ClientCertificates = new X509CertificateCollection(producerCertificate),
+                    ClientCertificates = new X509CertificateCollection { producerCertificate },
                     EnabledSslProtocols = SslProtocols.Tls12,
                     CertificateRevocationCheckMode = X509RevocationMode.NoCheck
                 },

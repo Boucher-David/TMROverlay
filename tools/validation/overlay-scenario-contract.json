@@ -126,6 +126,16 @@
         { "scenarioId": "stream-chat-minimum-scale", "fixtureVariant": "min-scale", "shouldRender": true, "bodyKind": "stream-chat" }
       ],
       "description": "Each case binds a named product scenario to one populated minimum-scale artifact per declared product surface, including its required semantic body family."
+    },
+    {
+      "id": "track-map-lap-group-manifests",
+      "runner": "screenshot-manifest/v1",
+      "cases": [
+        { "scenarioId": "track-map-rings", "fixtureVariant": "rings", "shouldRender": true, "bodyKind": "track-map" },
+        { "scenarioId": "track-map-rows", "fixtureVariant": "rows", "shouldRender": true, "bodyKind": "track-map" },
+        { "scenarioId": "track-map-rings-waiting", "fixtureVariant": "rings-waiting", "shouldRender": true, "bodyKind": "track-map" }
+      ],
+      "description": "Require rendered Rings, Rows, and pit-only waiting evidence from each renderer."
     }
   ],
   "runtimeTransitionSuite": {
@@ -1379,17 +1389,40 @@
           "assertions": ["scalePercent=60 keeps map, markers, and labels visible and proportionally scaled"]
         },
         {
-          "id": "track-map-rings-and-rows",
+          "id": "track-map-rings",
           "family": "alternate-layout",
           "tier": "tier1-ci-contract-fixtures",
-          "status": "partial",
+          "status": "covered",
           "surfaces": ["browserReview", "localhostObs", "windowsNative"],
           "fixtures": ["fixtures/screenshot-scenarios/track-map-lap-groups.json"],
-          "artifacts": ["browser-overlays/track-map/rings.png", "browser-overlays/track-map/rows.png", "browser-overlays/track-map/rings-waiting.png", "localhost-overlays/track-map/rings.png", "localhost-overlays/track-map/rows.png", "native-overlays/track-map-rings.png", "native-overlays/track-map-rows.png", "native-overlays/track-map-rings-waiting.png"],
+          "artifacts": ["browser-overlays/track-map/rings.png", "localhost-overlays/track-map/rings.png", "native-overlays/track-map-rings.png"],
           "testFiles": ["tests/browser-overlays/trackMapLapGroups.pw.spec.js", "tools/TmrOverlay.WindowsScreenshots/Program.cs"],
           "validatorRules": ["tools/validate_overlay_screenshots.py:validate_track_map_lap_groups_variant"],
-          "assertions": ["Rings and Rows use different axes for the same class lap groups and marker identities, including high carIdx 91", "marker clustering shows a count while the focused car remains visible", "confirmed pit count remains available while class leader placement waits", "a stale response clears the browser drawing", "Map type persists and Track still supports generated and fallback geometry"],
-          "gaps": ["Windows pixels and production localhost/OBS capture still require a Windows run. Review-host screenshots use declared synthetic drawing fixtures."]
+          "assertions": ["Rings shows two class lap groups, clustered cars, and a high-index car."]
+        },
+        {
+          "id": "track-map-rows",
+          "family": "alternate-layout",
+          "tier": "tier1-ci-contract-fixtures",
+          "status": "covered",
+          "surfaces": ["browserReview", "localhostObs", "windowsNative"],
+          "fixtures": ["fixtures/screenshot-scenarios/track-map-lap-groups.json"],
+          "artifacts": ["browser-overlays/track-map/rows.png", "localhost-overlays/track-map/rows.png", "native-overlays/track-map-rows.png"],
+          "testFiles": ["tests/browser-overlays/trackMapLapGroups.pw.spec.js", "tools/TmrOverlay.WindowsScreenshots/Program.cs"],
+          "validatorRules": ["tools/validate_overlay_screenshots.py:validate_track_map_lap_groups_variant"],
+          "assertions": ["Rows plots the same class lap groups on separate horizontal lines."]
+        },
+        {
+          "id": "track-map-rings-waiting",
+          "family": "alternate-layout",
+          "tier": "tier1-ci-contract-fixtures",
+          "status": "covered",
+          "surfaces": ["browserReview", "localhostObs", "windowsNative"],
+          "fixtures": ["fixtures/screenshot-scenarios/track-map-lap-groups.json"],
+          "artifacts": ["browser-overlays/track-map/rings-waiting.png", "localhost-overlays/track-map/rings-waiting.png", "native-overlays/track-map-rings-waiting.png"],
+          "testFiles": ["tests/browser-overlays/trackMapLapGroups.pw.spec.js", "tools/TmrOverlay.WindowsScreenshots/Program.cs"],
+          "validatorRules": ["tools/validate_overlay_screenshots.py:validate_track_map_lap_groups_variant"],
+          "assertions": ["Rings keeps the confirmed pit count visible while waiting for class leader placement."]
         }
       ]
     },

@@ -29,7 +29,7 @@ class OverlayScenarioExecutionTests(unittest.TestCase):
                 "path": case.artifact_path,
                 "surface": "browser-review-overlay",
                 "overlayId": case.overlay_id,
-                "fixtureVariant": "min-scale",
+                "fixtureVariant": case.expected_fixture_variant,
                 "shouldRender": True,
                 "bodyKind": case.expected_body_kind,
             }
@@ -57,6 +57,31 @@ class OverlayScenarioExecutionTests(unittest.TestCase):
         self.assertEqual(64, len(report["manifestSha256"]))
         self.assertEqual("manifest.json", report["manifestPath"])
         self.assertEqual(64, len(report["caseSetSha256"]))
+
+    def test_lap_groups_require_each_rendered_variant(self):
+        self.suite_id = "track-map-lap-group-manifests"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.write_manifest(root)
+
+            for surface in ("browserReview", "localhostObs", "windowsNative"):
+                cases = registry.iter_execution_cases(registry.load_contract(), screenshots, self.suite_id)
+                self.assertEqual(
+                    {"rings", "rows", "rings-waiting"},
+                    {case.expected_fixture_variant for case in cases if case.surface == surface},
+                )
+
+            manifest_path = root / "manifest.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            waiting = next(row for row in manifest["screenshots"] if row["fixtureVariant"] == "rings-waiting")
+            waiting["shouldRender"] = False
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            report = runner.execute(root, "browserReview", self.suite_id)
+
+        self.assertEqual(1, report["failedCount"])
+        failure = next(result for result in report["results"] if result["outcome"] == "failed")
+        self.assertEqual("track-map-rings-waiting", failure["scenarioId"])
+        self.assertTrue(failure["failureReason"].startswith("should_render_expected_True_"))
 
     def test_execution_reports_missing_artifact_wrong_variant_and_wrong_surface(self):
         with tempfile.TemporaryDirectory() as directory:

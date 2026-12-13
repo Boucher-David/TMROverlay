@@ -31,6 +31,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--localhost-root", required=True, type=Path)
     parser.add_argument("--windows-root", required=True, type=Path)
     parser.add_argument("--suite", required=True)
+    parser.add_argument("--input-name", default="scenario-execution.json")
     parser.add_argument("--report", required=True, type=Path)
     return parser.parse_args()
 
@@ -150,6 +151,8 @@ def compare(
     windows_root: Path,
     suite: str,
     contract_path: Path = registry.DEFAULT_CONTRACT_PATH,
+    *,
+    input_name: str = "scenario-execution.json",
 ) -> list[str]:
     contract = registry.load_contract(contract_path)
     expected = expected_results(contract, suite)
@@ -163,7 +166,7 @@ def compare(
 
     for surface, root in roots.items():
         try:
-            report = load_report(root / "scenario-execution.json")
+            report = load_report(root / input_name)
         except ValueError as exc:
             errors.append(str(exc))
             continue
@@ -225,7 +228,8 @@ def write_report(path: Path, suite: str, errors: list[str]) -> None:
 
 def main() -> int:
     args = parse_args()
-    errors = compare(args.browser_root, args.localhost_root, args.windows_root, args.suite)
+    errors = compare(
+        args.browser_root, args.localhost_root, args.windows_root, args.suite, input_name=args.input_name)
     write_report(args.report, args.suite, errors)
     if errors:
         print("overlay scenario execution parity failed", file=sys.stderr)

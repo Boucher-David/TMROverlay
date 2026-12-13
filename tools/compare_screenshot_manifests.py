@@ -1792,7 +1792,16 @@ def compare_vector_items(
         for field in item_fields:
             compare_field(context, f"{body_kind}.items[{index}].{field}", left_item.get(field), right_item.get(field), failures, stats)
         for field in ("strokeWidth", "alertRingStrokeWidth"):
-            compare_numeric(context, f"{body_kind}.items[{index}].{field}", left_item.get(field), right_item.get(field), failures, stats, tolerance=0.35)
+            left_width = left_item.get(field)
+            right_width = right_item.get(field)
+            if field == "alertRingStrokeWidth" and all(
+                item.get("alertRingBounds") is None and item.get("alertRingStroke") is None
+                for item in (left_item, right_item)
+            ):
+                # A renderer may omit the width of an undrawn alert outline.
+                left_width = 0 if left_width is None else left_width
+                right_width = 0 if right_width is None else right_width
+            compare_numeric(context, f"{body_kind}.items[{index}].{field}", left_width, right_width, failures, stats, tolerance=0.35)
         for field in ("fill", "stroke", "labelColor", "alertRingStroke"):
             compare_color_field(context, f"{body_kind}.items[{index}].{field}", left_item.get(field), right_item.get(field), failures, stats)
         compare_rect(context, f"{body_kind}.items[{index}].bounds", left_item.get("bounds"), right_item.get("bounds"), failures, stats, tolerance=tolerance)

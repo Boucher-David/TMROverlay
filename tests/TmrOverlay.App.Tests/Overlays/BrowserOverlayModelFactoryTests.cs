@@ -1841,6 +1841,92 @@ SessionInfo:
         Assert.DoesNotContain(graph.DriverChanges, marker => marker.CarIdx == 63 && marker.IsReference);
     }
 
+    [KnownGapHistoryRegression]
+    [Trait("Category", "KnownLiveRegression")]
+    public void GapToLeaderNewSession_ClearsHistoryWithSameFocusSlotAndClass()
+    {
+        var factory = new BrowserOverlayModelFactory(new SessionHistoryQueryService(new SessionHistoryOptions
+        {
+            Enabled = false,
+            ResolvedUserHistoryRoot = Path.GetTempPath(),
+            ResolvedBaselineHistoryRoot = Path.GetTempPath()
+        }));
+        var settings = new ApplicationSettings();
+        EnableOverlay(settings, "gap-to-leader");
+        var start = new DateTimeOffset(2026, 5, 19, 12, 0, 0, TimeSpan.Zero);
+
+        LiveTelemetrySnapshot SessionFrame(int session, long sequence, double seconds, double gap)
+        {
+            var time = start.AddSeconds(sequence);
+            return FocusSwitchGapSnapshot(time, sequence, seconds, 12, 2, gap, 13) with
+            {
+                SourceId = $"capture-{session}",
+                Context = new HistoricalSessionContext
+                {
+                    Car = new HistoricalCarIdentity(),
+                    Track = new HistoricalTrackIdentity(),
+                    Session = new HistoricalSessionIdentity { SessionType = "Race", SubSessionId = session },
+                    Conditions = new HistoricalSessionInfoConditions()
+                }
+            };
+        }
+
+        var oldSession = SessionFrame(1001, 1, 5d, 20d);
+        Assert.True(factory.TryBuild("gap-to-leader", oldSession, settings, start.AddSeconds(1), out var oldResponse));
+        Assert.Equal(5d, Assert.Single(Assert.Single(oldResponse.Model.Graph!.Series, series => series.IsReference).Points).AxisSeconds);
+
+        var newSession = SessionFrame(1002, 2, 10d, 18d);
+        Assert.True(factory.TryBuild("gap-to-leader", newSession, settings, start.AddSeconds(2), out var newResponse));
+        var reference = Assert.Single(newResponse.Model.Graph!.Series, series => series.IsReference);
+        Assert.Collection(reference.Points, point => Assert.Equal(10d, point.AxisSeconds));
+    }
+
+    [KnownGapHistoryRegression]
+    [Trait("Category", "KnownLiveRegression")]
+    public void GapToLeaderLateObserver_DoesNotMutateHistoryAfterTheSameFrameWasPublished()
+    {
+        var history = new SessionHistoryQueryService(new SessionHistoryOptions
+        {
+            Enabled = false,
+            ResolvedUserHistoryRoot = Path.GetTempPath(),
+            ResolvedBaselineHistoryRoot = Path.GetTempPath()
+        });
+        var baseline = new BrowserOverlayModelFactory(history);
+        var observed = new BrowserOverlayModelFactory(history);
+        var settings = new ApplicationSettings();
+        EnableOverlay(settings, "gap-to-leader");
+        var start = new DateTimeOffset(2026, 5, 19, 12, 0, 0, TimeSpan.Zero);
+
+        BrowserGapTrendPoint[] ReadFocusSeries(BrowserOverlayModelFactory factory, long sequence)
+        {
+            var now = start.AddMilliseconds(sequence * 100);
+            var snapshot = GapSnapshot(now, sequence, focusGapSeconds: 4d + sequence / 100d);
+            Assert.True(factory.TryBuild("gap-to-leader", snapshot, settings, now, out var response));
+            return Assert.Single(response.Model.Graph!.Series, series => series.IsReference).Points.ToArray();
+        }
+
+        ReadFocusSeries(baseline, 100);
+        var expected = ReadFocusSeries(baseline, 102);
+        Assert.Equal(new[] { 10d, 10.2d }, expected.Select(point => point.AxisSeconds));
+
+        ReadFocusSeries(observed, 100);
+        ReadFocusSeries(observed, 102);
+        ReadFocusSeries(observed, 101);
+        var actual = ReadFocusSeries(observed, 102);
+        Assert.Equal(expected, actual);
+    }
+
+    private sealed class KnownGapHistoryRegressionAttribute : FactAttribute
+    {
+        public KnownGapHistoryRegressionAttribute()
+        {
+            if (Environment.GetEnvironmentVariable("TMR_RUN_KNOWN_LIVE_REGRESSIONS") != "1")
+            {
+                Skip = "Set TMR_RUN_KNOWN_LIVE_REGRESSIONS=1 to reproduce the known Gap history defects.";
+            }
+        }
+    }
+
     [Fact]
     public async Task GapToLeaderModel_BuildsSafelyUnderConcurrentPolling()
     {

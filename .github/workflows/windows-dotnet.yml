@@ -165,6 +165,9 @@ jobs:
         continue-on-error: true
         run: python3 tools/validation/run_overlay_scenarios.py --root artifacts/browser-review-screenshots --surface browserReview --suite minimum-scale-rendered-manifests --report artifacts/browser-review-screenshots/scenario-execution.json
 
+      - name: Verify Track Map lap-group scenarios
+        run: python3 tools/validation/run_overlay_scenarios.py --root artifacts/browser-review-screenshots --surface browserReview --suite track-map-lap-group-manifests --report artifacts/browser-review-screenshots/track-map-scenario-execution.json
+
       - name: Upload browser review screenshots
         uses: actions/upload-artifact@v7
         if: always()
@@ -213,6 +216,9 @@ jobs:
         id: execute_localhost_scenarios
         continue-on-error: true
         run: python3 tools/validation/run_overlay_scenarios.py --root artifacts/localhost-screenshots --surface localhostObs --suite minimum-scale-rendered-manifests --report artifacts/localhost-screenshots/scenario-execution.json
+
+      - name: Verify Track Map lap-group scenarios
+        run: python3 tools/validation/run_overlay_scenarios.py --root artifacts/localhost-screenshots --surface localhostObs --suite track-map-lap-group-manifests --report artifacts/localhost-screenshots/track-map-scenario-execution.json
 
       - name: Upload localhost screenshots
         uses: actions/upload-artifact@v7
@@ -436,6 +442,9 @@ jobs:
         continue-on-error: true
         run: python tools/validation/run_overlay_scenarios.py --root artifacts/windows-overlay-screenshots --surface windowsNative --suite minimum-scale-rendered-manifests --report artifacts/windows-overlay-screenshots/scenario-execution.json
 
+      - name: Verify Track Map lap-group scenarios
+        run: python tools/validation/run_overlay_scenarios.py --root artifacts/windows-overlay-screenshots --surface windowsNative --suite track-map-lap-group-manifests --report artifacts/windows-overlay-screenshots/track-map-scenario-execution.json
+
       - name: Upload Windows overlay screenshots
         uses: actions/upload-artifact@v7
         if: always()
@@ -632,6 +641,15 @@ jobs:
             --report artifacts/screenshot-manifest-parity/scenario-execution-report.md
           scenario_execution_status=$?
 
+          python3 tools/validation/compare_overlay_scenario_execution.py \
+            --browser-root artifacts/screenshot-manifest-parity/browser-review \
+            --localhost-root artifacts/screenshot-manifest-parity/localhost \
+            --windows-root artifacts/screenshot-manifest-parity/windows \
+            --suite track-map-lap-group-manifests \
+            --input-name track-map-scenario-execution.json \
+            --report artifacts/screenshot-manifest-parity/track-map-scenario-execution-report.md
+          track_map_scenario_status=$?
+
           python3 tools/compare_screenshot_manifests.py \
             --browser-root artifacts/screenshot-manifest-parity/browser-review \
             --localhost-root artifacts/screenshot-manifest-parity/localhost \
@@ -640,7 +658,7 @@ jobs:
             --report artifacts/screenshot-manifest-parity/report.md
           detailed_status=$?
 
-          if [ "$validation_status" -ne 0 ] || [ "$scenario_execution_status" -ne 0 ] || [ "$detailed_status" -ne 0 ]; then
+          if [ "$validation_status" -ne 0 ] || [ "$scenario_execution_status" -ne 0 ] || [ "$track_map_scenario_status" -ne 0 ] || [ "$detailed_status" -ne 0 ]; then
             exit 1
           fi
 
@@ -652,6 +670,7 @@ jobs:
           path: |
             artifacts/screenshot-manifest-parity/report.md
             artifacts/screenshot-manifest-parity/scenario-execution-report.md
+            artifacts/screenshot-manifest-parity/track-map-scenario-execution-report.md
           if-no-files-found: ignore
           retention-days: 14
 
@@ -667,6 +686,11 @@ jobs:
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 8.0.x
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
 
       - name: Publish dry run
         id: publish_dry_run
@@ -711,6 +735,10 @@ jobs:
             -Version "${{ steps.publish_dry_run.outputs.version }}" `
             -InformationalVersion "${{ steps.publish_dry_run.outputs.informational_version }}"
 
+      - name: Smoke test the portable Windows build
+        shell: pwsh
+        run: python tools/ci/smoke_windows_package.py --publish-directory "${{ steps.publish_dry_run.outputs.publish_path }}"
+
       - name: Install Velopack CLI
         shell: pwsh
         run: dotnet tool install --global vpk --version "${{ env.VELOPACK_VERSION }}"
@@ -752,6 +780,18 @@ jobs:
               throw "Velopack dry run output is missing the MSI package, full package, or releases.win-x64.json."
           }
 
+      - name: Smoke test the Windows MSI upgrade from v1.2.3
+        shell: pwsh
+        run: |
+          $baseline = Join-Path $env:RUNNER_TEMP "tmroverlay-v1.2.3.msi"
+          Invoke-WebRequest -Uri "https://github.com/Boucher-David/TMROverlay/releases/download/v1.2.3/TMROverlay-v1.2.3-win-x64.msi" -OutFile $baseline
+          $expectedHash = "60abf068369b9567f918583fa141064fb486c37eca59402d61b3b7f9e84d5fdb"
+          if ((Get-FileHash -Path $baseline -Algorithm SHA256).Hash -ne $expectedHash) {
+              throw "The v1.2.3 upgrade baseline does not match the published MSI checksum."
+          }
+          $candidate = Get-ChildItem .\artifacts\pr-velopack-check -Filter "*.msi" | Select-Object -First 1
+          python tools/ci/smoke_windows_package.py --package-msi $candidate.FullName --prior-msi $baseline --expected-version "${{ steps.publish_dry_run.outputs.informational_version }}"
+
       - name: Upload portable Windows PR test build
         if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@v7
@@ -784,6 +824,13 @@ jobs:
       - windows_overlay_screenshots
       - windows_installer_screenshots
       - windows_publish_dry_run
+      - browser_review_tests
+      - localhost_tests
+      - settings_effect_tests
+      - overlay_evidence_contract_tests
+      - browser_review_screenshots
+      - localhost_screenshots
+      - screenshot_manifest_parity
     runs-on: windows-latest
     permissions:
       contents: write
@@ -798,6 +845,11 @@ jobs:
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 8.0.x
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
 
       - name: Compute release metadata
         id: release_metadata
@@ -865,6 +917,10 @@ jobs:
           $publishPath = ".\artifacts\${{ steps.release_metadata.outputs.package_name }}"
           $packagePath = ".\artifacts\${{ steps.release_metadata.outputs.package_name }}.zip"
           Compress-Archive -Path "$publishPath\*" -DestinationPath $packagePath -Force
+
+      - name: Smoke test the extracted Windows release ZIP
+        shell: pwsh
+        run: python tools/ci/smoke_windows_package.py --package-zip "artifacts/${{ steps.release_metadata.outputs.package_name }}.zip"
 
       - name: Generate checksum
         shell: pwsh

@@ -9,6 +9,26 @@ import compare_screenshot_manifests as compare
 
 
 class ScreenshotManifestComparatorTests(unittest.TestCase):
+    def test_missing_alert_ring_width_is_equivalent_to_zero_only_for_an_undrawn_ring(self):
+        marker = {
+            "kind": "marker", "id": 4, "strokeWidth": 1,
+            "bounds": {"x": 1, "y": 2, "width": 3, "height": 4},
+        }
+        failures = []
+        compare.compare_vector_items(
+            "lap groups", "track-map", [marker | {"alertRingStrokeWidth": 0}], [marker],
+            failures, compare.ComparisonStats(), tolerance=1,
+        )
+        self.assertEqual([], failures)
+
+        active = marker | {"alertRingBounds": marker["bounds"]}
+        compare.compare_vector_items(
+            "lap groups", "track-map", [active | {"alertRingStrokeWidth": 2}], [active],
+            failures, compare.ComparisonStats(), tolerance=1,
+        )
+        self.assertEqual(1, len(failures))
+        self.assertIn("alertRingStrokeWidth must be numeric", failures[0])
+
     def test_rect_comparison_records_tolerated_delta_and_fails_outside_tolerance(self):
         failures: list[str] = []
         stats = compare.ComparisonStats()

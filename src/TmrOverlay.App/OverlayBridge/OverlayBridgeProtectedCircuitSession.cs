@@ -250,11 +250,13 @@ internal sealed class OverlayBridgeProtectedCircuitSession : IDisposable, IAsync
     private OverlayBridgeProtectedCircuitSession(
         OverlayBridgeProtectedCircuitEvidence evidence,
         OverlayBridgeWebSocketCircuitStream outerCircuit,
-        SslStream protectedStream)
+        SslStream protectedStream,
+        SslApplicationProtocol negotiatedApplicationProtocol)
     {
         Evidence = evidence;
         this.outerCircuit = outerCircuit;
         this.protectedStream = protectedStream;
+        NegotiatedApplicationProtocol = negotiatedApplicationProtocol;
 
         // The admission remains a live authorization after Hello.  A successful handshake is
         // not a lifetime grant: expiry must cancel blocked I/O and destroy the dedicated circuit
@@ -281,7 +283,7 @@ internal sealed class OverlayBridgeProtectedCircuitSession : IDisposable, IAsync
 
     public bool IsMutuallyAuthenticated => protectedStream.IsMutuallyAuthenticated;
 
-    public SslApplicationProtocol NegotiatedApplicationProtocol => protectedStream.NegotiatedApplicationProtocol;
+    public SslApplicationProtocol NegotiatedApplicationProtocol { get; }
 
     public bool IsOpen
     {
@@ -475,12 +477,16 @@ internal sealed class OverlayBridgeProtectedCircuitSession : IDisposable, IAsync
                     OverlayBridgeProtectedCircuitOpenError.PolicyIsNotDurablyCurrent);
             }
 
-            if (!HasRequiredMutualTlsAndAlpn(protectedStream))
+            var negotiatedProtocol = protectedStream.NegotiatedApplicationProtocol;
+            if (!HasRequiredMutualTlsAndAlpn(protectedStream, negotiatedProtocol))
             {
                 return OverlayBridgeProtectedCircuitOpenResult.Rejected(
                     OverlayBridgeProtectedCircuitOpenError.TlsOrAlpnRejected);
             }
 
+            // Preserve the validated handshake result. Schannel can stop reporting ALPN
+            // after exchanging application data over the authenticated stream.
+            var acceptedProtocol = new SslApplicationProtocol(negotiatedProtocol.Protocol.ToArray());
             var hello = await OverlayBridgeChannelHelloHandshake.ExchangeAsync(
                     protectedStream,
                     evidence.CreateHelloExpectedBinding(),
@@ -497,7 +503,7 @@ internal sealed class OverlayBridgeProtectedCircuitSession : IDisposable, IAsync
                         : OverlayBridgeProtectedCircuitOpenError.HelloRejected);
             }
 
-            var session = new OverlayBridgeProtectedCircuitSession(evidence, outerCircuit, protectedStream);
+            var session = new OverlayBridgeProtectedCircuitSession(evidence, outerCircuit, protectedStream, acceptedProtocol);
             outerCircuit = null;
             protectedStream = null;
             return OverlayBridgeProtectedCircuitOpenResult.Accepted(session);
@@ -559,13 +565,12 @@ internal sealed class OverlayBridgeProtectedCircuitSession : IDisposable, IAsync
         return deadline >= MinimumHandshakeDeadline && deadline <= MaximumHandshakeDeadline;
     }
 
-    private static bool HasRequiredMutualTlsAndAlpn(SslStream stream)
+    private static bool HasRequiredMutualTlsAndAlpn(SslStream stream, SslApplicationProtocol protocol)
     {
         return stream.IsAuthenticated
             && stream.IsEncrypted
             && stream.IsMutuallyAuthenticated
-            && stream.NegotiatedApplicationProtocol.Protocol.Span.SequenceEqual(
-                "tmr-overlay-bridge/1"u8);
+            && protocol.Protocol.Span.SequenceEqual("tmr-overlay-bridge/1"u8);
     }
 
     private static TimeSpan ResolveExpiryDueTime(OverlayBridgeProtectedCircuitEvidence evidence)

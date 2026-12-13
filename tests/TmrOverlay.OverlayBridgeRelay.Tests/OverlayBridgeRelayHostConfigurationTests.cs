@@ -92,7 +92,7 @@ public sealed class OverlayBridgeRelayHostConfigurationTests
         "0.0.0.0",
         "Bridge.Example.Test",
         "443",
-        "/etc/tmroverlay-overlay-bridge-relay/tls/bridge.pfx",
+        Path.Combine(Path.GetTempPath(), "tmroverlay-overlay-bridge-relay", "bridge.pfx"),
         "TMR_OVERLAY_RELAY_PFX_PASSWORD",
         "127.0.0.1",
         "8080");

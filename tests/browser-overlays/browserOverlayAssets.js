@@ -1535,7 +1535,7 @@ export function pitWallReviewModel(variant = 'current') {
     columns: [], rows: [], metrics: [], points: [], headerItems: [], shouldRender: true, rootOpacity: 1,
     pitWall: {
       sessionKey: 'fixture-pit-wall', status, unitSystem: 'Metric', telemetryAgeSeconds: delayed ? 8 : waiting ? null : 0.2,
-      session: hasTiming ? { name: 'Race', track: 'Road Atlanta', elapsedSeconds: 2120, timeRemainingSeconds: 1480, phase: 'Racing', flags: 'Green', surface: 'Dry' } : null,
+      session: hasTiming ? { name: 'Race', track: 'Road Atlanta', elapsedSeconds: 2120, timeRemainingSeconds: 1480, phase: 'Racing', flags: 'Green', surface: variant === 'tire-decision' ? 'Lightly wet' : 'Dry' } : null,
       teamCarIdx: hasTiming ? 10 : null,
       cameraCarIdx: hasTiming ? variant === 'spectator' ? 21 : 10 : null,
       rosterCount: timing.length,

@@ -47,7 +47,8 @@ public sealed class LanTelemetryShareTests
         live = live with
         {
             LatestSample = live.LatestSample! with { FuelUsePerHourKg = double.NaN },
-            TireCrossover = strategy
+            TireCrossover = strategy,
+            HasSessionInfoForCurrentCollection = true
         };
         using var failures = new OverlayFailureLogProvider();
         var history = new SessionHistoryQueryService(new SessionHistoryOptions
@@ -77,7 +78,11 @@ public sealed class LanTelemetryShareTests
             capture.MarkCaptureStarted(capturePath, now);
             Assert.Null(await service.SetEnabledAsync(true));
             var url = new Uri(Assert.IsType<string>(service.Url));
-            using var client = new HttpClient { BaseAddress = new Uri(url.GetLeftPart(UriPartial.Authority)) };
+            using var client = new HttpClient(new HttpClientHandler { UseProxy = false })
+            {
+                BaseAddress = new Uri(url.GetLeftPart(UriPartial.Authority)),
+                Timeout = TimeSpan.FromSeconds(10)
+            };
 
             using var unauthorized = await client.GetAsync("/api/live");
             Assert.Equal(HttpStatusCode.Unauthorized, unauthorized.StatusCode);

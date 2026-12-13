@@ -83,8 +83,9 @@ test('Pit Wall review distinguishes waiting, delayed, and spectator data', async
 
 test('tire strategy stays prominent for a verified stop and clears when timing goes stale', async ({ page }) => {
   let model = pitWallReviewModel('tire-decision');
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.route('**/api/overlay-model/pit-wall*', route => route.fulfill({ json: { model } }));
-  await page.goto(`${server.baseUrl}/overlays/pit-wall?preview=race&view=obs`);
+  await page.goto(`${server.baseUrl}/review/overlays/pit-wall?preview=race`);
   const cell = page.locator('[data-pit-wall-tires]');
   await expect(cell).toBeVisible();
   await expect(cell).toHaveAttribute('data-action', 'true');
@@ -95,6 +96,7 @@ test('tire strategy stays prominent for a verified stop and clears when timing g
   const board = await page.locator('[data-pit-wall-board]').boundingBox();
   expect(bounds.y + bounds.height).toBeLessThanOrEqual(board.y);
   expect(bounds.width).toBeGreaterThanOrEqual(board.width - 1);
+  expect(board.y + board.height).toBeLessThanOrEqual(720);
 
   model = pitWallReviewModel('delayed');
   await expect(cell).toBeHidden();

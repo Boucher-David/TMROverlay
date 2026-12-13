@@ -1433,8 +1433,11 @@
     }
 
     .pit-wall-decision:not([hidden]) {
-      margin-bottom: var(--pit-wall-gap);
-      padding: 10px 14px;
+      display: grid;
+      grid-template-columns: max-content minmax(0, 1fr);
+      align-items: baseline;
+      gap: 3px 12px;
+      padding: 8px 12px;
       border: 1px solid var(--tmr-border-muted);
       border-left: 4px solid var(--tmr-amber, #ffd15b);
       border-radius: 6px;
@@ -1454,11 +1457,11 @@
     }
 
     .pit-wall-decision strong {
-      display: block;
-      margin-block: 3px;
-      color: var(--tmr-text-primary);
+      color: var(--tmr-text);
       font-size: 1.2rem;
     }
+
+    .pit-wall-decision p { grid-column: 1 / -1; }
 
     .pit-wall-team { grid-area: team; }
     .pit-wall-timing { grid-area: timing; }

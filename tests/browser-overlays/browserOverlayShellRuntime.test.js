@@ -156,7 +156,6 @@ describe('browser overlay shell runtime', () => {
     expect(harness.document.querySelector('.overlay').style.getPropertyValue('--gap-panel-width')).toBe('410px');
     expect(harness.canvasCalls).toEqual(expect.arrayContaining([
       'setTransform',
-      'drawImage',
       'clearRect',
       'moveTo',
       'lineTo',

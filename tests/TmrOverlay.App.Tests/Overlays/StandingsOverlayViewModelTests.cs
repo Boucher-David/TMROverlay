@@ -589,6 +589,8 @@ public sealed class StandingsOverlayViewModelTests
         Assert.Contains(lmp2CarRows, row => row.IsLeader && row.Driver == "LMP2 Driver 1");
         Assert.Contains(lmp2CarRows, row => row.IsReference && row.Driver == "LMP2 Driver 15");
         Assert.DoesNotContain(lmp2CarRows, row => row.Driver == "LMP2 Driver 2");
+        Assert.Equal(new[] { "#33CEFF", "#FFFFFF", "#FFDA59" },
+            viewModel.Rows.Where(row => row.IsClassHeader).Select(row => row.CarClassColorHex));
         Assert.Equal("P15 | 18/19 shown", viewModel.Status);
     }
 

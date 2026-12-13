@@ -8,6 +8,7 @@ using TmrOverlay.App.Events;
 using TmrOverlay.App.Localhost;
 using TmrOverlay.App.Overlays.Abstractions;
 using TmrOverlay.App.Overlays.Content;
+using TmrOverlay.App.Overlays.DesignV2;
 using TmrOverlay.App.Overlays.Flags;
 using TmrOverlay.App.Overlays.GarageCover;
 using TmrOverlay.App.Overlays.GapToLeader;
@@ -86,6 +87,7 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
     private readonly TabControl _tabs;
     private readonly System.Windows.Forms.Timer _refreshTimer;
     private readonly System.Windows.Forms.Timer _saveApplyTimer;
+    private readonly SettingsMouseTraceFilter? _settingsMouseTraceFilter;
     private DesignV2SettingsSurface? _v2Surface;
     private CheckBox? _rawCaptureCheckBox;
     private string? _lastDisplayedDiagnosticsBundlePath;
@@ -296,9 +298,14 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
             _releaseUpdates,
             new DesignV2SettingsCallbacks
             {
-                SaveAndApply = SaveAndApply,
+                SaveAndApply = () =>
+                {
+                    lanTelemetryShare?.ActiveSettingsInputTrace?.Record("settings-change-requested", _v2Surface?.SelectedTabId);
+                    SaveAndApply();
+                },
                 RequestApplicationExit = RequestApplicationExit,
                 SelectedOverlayChanged = _selectedOverlayChanged,
+                InputTrace = () => lanTelemetryShare?.ActiveSettingsInputTrace,
                 SetRawCaptureEnabled = SetRawCaptureEnabledFromV2,
                 LanTelemetryUrl = () => lanTelemetryShare?.Url,
                 SetLanTelemetryEnabledAsync = async enabled =>
@@ -352,6 +359,7 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
         };
         _refreshTimer.Tick += (_, _) =>
         {
+            lanTelemetryShare?.ActiveSettingsInputTrace?.Heartbeat();
             _performanceState.RecordOverlayTimerTick(
                 SettingsOverlayDefinition.Definition.Id,
                 500,
@@ -369,12 +377,24 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
         SyncErrorLoggingTab();
         SyncReleaseUpdateUi();
         _loading = false;
+        if (lanTelemetryShare is not null)
+        {
+            _settingsMouseTraceFilter = new SettingsMouseTraceFilter(this, lanTelemetryShare);
+            Application.AddMessageFilter(_settingsMouseTraceFilter);
+            Activated += (_, _) => lanTelemetryShare.ActiveSettingsInputTrace?.Record("settings-activated", _v2Surface.SelectedTabId);
+            Deactivate += (_, _) => lanTelemetryShare.ActiveSettingsInputTrace?.Record("settings-deactivated", _v2Surface.SelectedTabId);
+        }
     }
 
     protected override void Dispose(bool disposing)
     {
         if (disposing)
         {
+            if (_settingsMouseTraceFilter is not null)
+            {
+                Application.RemoveMessageFilter(_settingsMouseTraceFilter);
+            }
+
             _saveApplyTimer.Stop();
             _saveApplyTimer.Dispose();
             _refreshTimer.Stop();
@@ -395,6 +415,35 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
         }
 
         base.Dispose(disposing);
+    }
+
+    private sealed class SettingsMouseTraceFilter(SettingsOverlayForm settings, LanTelemetryShare share) : IMessageFilter
+    {
+        private const int WmLeftButtonDown = 0x0201;
+        private const int WmLeftButtonUp = 0x0202;
+        private const int WmNonClientLeftButtonDown = 0x00A1;
+        private const int WmNonClientLeftButtonUp = 0x00A2;
+
+        public bool PreFilterMessage(ref Message message)
+        {
+            if (message.Msg is not (WmLeftButtonDown or WmLeftButtonUp or WmNonClientLeftButtonDown or WmNonClientLeftButtonUp)
+                || share.ActiveSettingsInputTrace is not { } trace || !settings.Visible)
+            {
+                return false;
+            }
+
+            var control = Control.FromChildHandle(message.HWnd);
+            var form = control?.FindForm();
+            var target = form switch
+            {
+                SettingsOverlayForm => $"settings/{control!.GetType().Name}",
+                DesignV2LiveOverlayForm overlay => overlay.DiagnosticKind,
+                _ => form?.GetType().Name ?? "unmapped-app-window"
+            };
+            var stage = message.Msg is WmLeftButtonDown or WmNonClientLeftButtonDown ? "mouse-down" : "mouse-up";
+            trace.Record(stage, settings._v2Surface?.SelectedTabId, target);
+            return false;
+        }
     }
 
     protected override void OnResize(EventArgs e)

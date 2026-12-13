@@ -8,6 +8,8 @@ The page shows the latest complete raw iRacing frame, normalized telemetry, all 
 
 The Diagnostics panel shows the 64 most recent recorded overlay failures, including native paint and refresh errors, display-model errors, and logged warnings with exceptions from individual overlays. Each record gives the overlay, operation, time, and exception type. Detailed exception messages and stack traces stay in the Windows app log.
 
+When LAN sharing is enabled, the bridge records the last 64 Settings input events and a 500 ms UI thread heartbeat. The trace timestamps the sidebar click, tab rebuild, Radar preview application, Settings activation changes, and subsequent clicks delivered to app windows. It records the app window or control type that received the message. It collects app mouse button events while Settings is visible and carries no typed text. The authenticated `GET /api/settings-input` endpoint reads this trace independently of `/api/live`, so it can return the last completed step while the Windows UI thread is blocked. Compare it with the window diagnostics for click-through, topmost order, painted height, render status, and fade target.
+
 Diagnostics also shows TmrOverlay CPU over the measured sample window, working set, managed memory, Windows GDI and USER handles, and per-overlay refresh, paint, timer, and browser display-model metrics. The SteamVR flag worker reports its own CPU and heartbeat timing while active. Per-overlay timings are elapsed milliseconds. Process CPU is reported both against one logical processor and against the logical processors available to the process. A value over 100% of one processor means multiple logical processors did work during the sample. The app and worker measurements cover those processes; browser, OBS, iRacing, and compositor resources are measured on their own processes.
 
 Compare the same replay or drive at the same settings with overlays off, then turn them on one at a time. Use the process CPU change and recent per-overlay p95 timings together. The `lan_debug.snapshot` timer measures the feed build itself, including model building and JSON serialization. Performance snapshots are reused for two seconds to limit diagnostics overhead. The local performance log can provide a baseline with the LAN page closed.
@@ -22,7 +24,7 @@ python3 tools/analysis/live_debug_link.py watch --lan
 
 ## Record the Settings link on the Mac
 
-Run the collector from the repository and paste the full Windows Settings link at the hidden prompt. It saves a timestamped folder under the Git-ignored `artifacts/live-debug` directory with the live interpreted and overlay responses, complete raw frames and session info, and the available post-session artifacts for captures observed during the recording.
+Run the collector from the repository and paste the full Windows Settings link at the hidden prompt. It saves a timestamped folder under the Git-ignored `artifacts/live-debug` directory with the live interpreted and overlay responses, complete raw frames and session info, and the available post-session artifacts for captures observed during the recording. It polls the Settings trace independently and writes `settings-input.jsonl`.
 
 ```sh
 python3 tools/analysis/record_lan.py --seconds 1800

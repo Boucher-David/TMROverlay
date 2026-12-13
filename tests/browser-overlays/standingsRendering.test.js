@@ -27,6 +27,7 @@ describe('standings browser rendering', () => {
       '3 #91 Chaser +8.9 +5.5 1:55.480 1:56.004 IN'
     ]);
     expect(rows[0].classList.contains('class-header')).toBe(true);
+    expect(rows[2].style.getPropertyValue('--class-header-fg').toLowerCase()).toBe('#ffaa00');
     expect(currentOverlay.dom.window.getComputedStyle(rows[0].querySelector('td')).textTransform).toBe('uppercase');
     expect(rows[4].classList.contains('focus')).toBe(true);
     expect(rows[5].classList.contains('pit')).toBe(true);

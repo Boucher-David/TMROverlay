@@ -1,7 +1,9 @@
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using TmrOverlay.App.Brand;
 using TmrOverlay.App.Diagnostics;
+using TmrOverlay.App.Diagnostics.Lan;
 using TmrOverlay.App.Localhost;
 using TmrOverlay.App.OverlayBridge;
 using TmrOverlay.App.Overlays.BrowserSources;
@@ -30,6 +32,8 @@ internal sealed class DesignV2SettingsCallbacks
     public required Action RequestApplicationExit { get; init; }
 
     public required Action<string?> SelectedOverlayChanged { get; init; }
+
+    public Func<SettingsInputTrace?>? InputTrace { get; init; }
 
     public required Func<bool, bool> SetRawCaptureEnabled { get; init; }
 
@@ -279,10 +283,15 @@ internal sealed partial class DesignV2SettingsSurface : Control
             return;
         }
 
+        var trace = _callbacks.InputTrace?.Invoke();
+        var started = Stopwatch.GetTimestamp();
+        trace?.Record("tab-rebuild-started", tabId, _selectedTabId);
         if (string.Equals(_selectedTabId, tabId, StringComparison.OrdinalIgnoreCase))
         {
             RebuildDynamicControls();
             Invalidate();
+            trace?.Record("tab-rebuild-completed", tabId, started: started);
+            trace?.Record("tab-selection-completed", tabId, started: started);
             return;
         }
 
@@ -298,7 +307,9 @@ internal sealed partial class DesignV2SettingsSurface : Control
 
         RebuildDynamicControls();
         Invalidate();
+        trace?.Record("tab-rebuild-completed", tabId, started: started);
         _callbacks.SelectedOverlayChanged(SelectedOverlayId);
+        trace?.Record("tab-selection-completed", tabId, started: started);
     }
 
     public void SelectRegion(string regionId)
@@ -400,7 +411,9 @@ internal sealed partial class DesignV2SettingsSurface : Control
         {
             if (SidebarButtonBounds(index).Contains(e.Location))
             {
-                SelectTab(_sidebarTabs[index].Id);
+                var tabId = _sidebarTabs[index].Id;
+                _callbacks.InputTrace?.Invoke()?.Record("sidebar-click", _selectedTabId, tabId);
+                SelectTab(tabId);
                 return;
             }
         }

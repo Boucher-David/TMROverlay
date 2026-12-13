@@ -117,6 +117,7 @@ def window_checks(
 
     standings = model_of(row, "standings")
     native = windows.get("standings", {})
+    standings_window = next((window for window in capture.get("overlays", []) if window["overlayId"] == "standings"), {})
     browser = standings.get("effectiveSettings", {}).get("rendered", {}).get("browserSource") or {}
     headers = standings.get("headerItems") or []
     if (standings.get("shouldRender") and not standings.get("rows")
@@ -126,8 +127,9 @@ def window_checks(
             and all(native.get(key, 0) > 0 and browser.get(key, 0) > 0 for key in ("width", "height"))):
         expected_height = browser["height"] * native["width"] / browser["width"]
         failure = None
-        if native["height"] > expected_height + 8 and native.get("inputTransparent") is False:
-            failure = {"nativeHeight": native["height"], "scaledClockHeight": round(expected_height, 2), "inputTransparent": False}
+        surface_height = standings_window.get("surfaceHeight") or native["height"]
+        if surface_height > expected_height + 8 and native.get("inputTransparent") is False:
+            failure = {"nativeHeight": surface_height, "scaledClockHeight": round(expected_height, 2), "inputTransparent": False}
         checks["standings-clock-only-window"].record(checkpoint, failure)
     return relative_context
 
@@ -152,14 +154,15 @@ def gap_checks(row: dict[str, Any], checkpoint: dict[str, Any], checks: dict[str
     leader_progress = progress.get("classLeaderProgressLaps")
     rank = ref.get("classPosition")
     if (rank is not None and rank > 1 and focus_progress is not None and leader_progress is not None
-            and focus_progress > leader_progress and model.get("shouldRender") and graph.get("showGraph")):
+            and focus_progress > leader_progress and "shouldRender" in model):
         focus_trace = next((trace for trace in series if trace.get("carIdx") == ref.get("focusCarIdx") and not trace.get("isStale")), {})
         points = focus_trace.get("points") or []
         live_stamp = row["live"].get("lastUpdatedAtUtc")
-        if points and live_stamp and points[-1].get("timestampUtc") == live_stamp:
-            failure = ({"scoredClassPosition": rank, "focusProgress": focus_progress, "leaderProgress": leader_progress, "recordedGapSeconds": 0}
-                       if points[-1].get("gapSeconds") == 0 else None)
-            checks["gap-conflict-is-not-zero"].record(checkpoint, failure)
+        zero_point = (points and live_stamp and points[-1].get("timestampUtc") == live_stamp
+                      and points[-1].get("gapSeconds") == 0)
+        failure = ({"scoredClassPosition": rank, "focusProgress": focus_progress, "leaderProgress": leader_progress, "recordedGapSeconds": 0}
+                   if zero_point else None)
+        checks["gap-conflict-is-not-zero"].record(checkpoint, failure)
 
     timing = live.get("timing", {}).get("classRows", [])
     if (rank == 1 and graph and not series

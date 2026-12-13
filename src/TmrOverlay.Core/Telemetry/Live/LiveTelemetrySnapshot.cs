@@ -678,7 +678,7 @@ internal sealed record LiveLeaderGapSnapshot(
     private static double? CalculateClassGapLaps(int lapCompleted, double lapDistPct, double classLeaderProgress)
     {
         return IsFinite(lapDistPct) && lapCompleted >= 0 && lapDistPct >= 0d
-            ? Math.Max(0d, classLeaderProgress - (lapCompleted + Math.Clamp(lapDistPct, 0d, 1d)))
+            ? LiveRaceProgressProjector.CalculateGapLaps(classLeaderProgress, lapCompleted + Math.Clamp(lapDistPct, 0d, 1d))
             : null;
     }
 
@@ -726,13 +726,13 @@ internal sealed record LiveLeaderGapSnapshot(
             }
         }
 
-        if (referenceProgress is not null && leaderProgress is not null)
+        if (LiveRaceProgressProjector.CalculateGapLaps(leaderProgress, referenceProgress) is { } gapLaps)
         {
             return new LiveGapValue(
                 HasData: true,
                 IsLeader: false,
                 Seconds: null,
-                Laps: Math.Max(0d, leaderProgress.Value - referenceProgress.Value),
+                Laps: gapLaps,
                 Source: "CarIdxLapDistPct");
         }
 

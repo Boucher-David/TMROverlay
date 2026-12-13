@@ -193,6 +193,8 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
     private NativeGapPlotCache? _gapPlot;
     private CarRadarRenderModel _lastRadarRenderableModel = CarRadarRenderModel.Empty;
     private DateTimeOffset? _lastRadarFadeAtUtc;
+    private Size _appliedRegionSize;
+    private float _appliedRegionRadius;
     private double _radarSurfaceAlpha;
     private double? _latestGapAxisSeconds;
     private double? _gapTrendStartAxisSeconds;
@@ -245,6 +247,10 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         _pitServiceBuilder = PitServiceOverlayViewModel.CreateStatefulBuilder();
         _sessionWeatherBuilder = SessionWeatherOverlayViewModel.CreateStatefulBuilder();
         _model = InitialModelFor(kind);
+        if (OwnsTelemetryVisibility)
+        {
+            SetLiveTelemetryAvailable(false, immediate: true);
+        }
 
         BackColor = UsesTransparentBackground(kind) ? TransparentColor : Color.Black;
         if (UsesTransparentBackground(kind))
@@ -328,6 +334,10 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
     public string DiagnosticBodyKind => BodyName(_model.Body);
 
     public bool DiagnosticShouldRender => _model.ShouldRender;
+
+    internal bool OwnsTelemetryVisibility => _kind == DesignV2LiveOverlayKind.Relative;
+
+    internal int DiagnosticSurfaceHeight => VisibleClientSize().Height;
 
     public bool? DiagnosticRadarShouldRender => _model.Body is DesignV2RadarBody radar
         ? radar.RenderModel.ShouldRender
@@ -475,17 +485,36 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             return;
         }
 
-        if (ClientSize.Width <= 0 || ClientSize.Height <= 0)
+        var size = VisibleClientSize();
+        var radius = Math.Max(1f, OverlayCornerRadius * RenderScale());
+        if (size.Width <= 0 || size.Height <= 0 || (_appliedRegionSize == size && _appliedRegionRadius == radius))
         {
             return;
         }
 
         using var path = RoundedPath(
-            new RectangleF(0f, 0f, ClientSize.Width, ClientSize.Height),
-            Math.Max(1f, OverlayCornerRadius * RenderScale()));
+            new RectangleF(0f, 0f, size.Width, size.Height), radius);
         var oldRegion = Region;
         Region = new Region(path);
+        _appliedRegionSize = size;
+        _appliedRegionRadius = radius;
         oldRegion?.Dispose();
+    }
+
+    private Size VisibleClientSize() => _kind == DesignV2LiveOverlayKind.Standings
+        && IsStandingsChromeOnly(_model)
+            ? new Size(ClientSize.Width, Math.Min(ClientSize.Height,
+                ScaleRenderLayoutDimension(StandingsOverlaySizing.ChromeOnlyClientHeight)))
+            : ClientSize;
+
+    private static bool IsStandingsChromeOnly(DesignV2OverlayModel? model) =>
+        model is { ShouldRender: true, Body: DesignV2TableBody { Rows.Count: 0 } };
+
+    private Rectangle RenderSurfaceRectangle()
+    {
+        var bounds = RenderLayoutRectangle();
+        bounds.Height = Math.Min(bounds.Height, RenderLayoutDimension(VisibleClientSize().Height));
+        return bounds;
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
@@ -518,7 +547,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             e.Graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
             e.Graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
             var renderScale = RenderScale();
-            var renderBounds = RenderLayoutRectangle();
+            var renderBounds = RenderSurfaceRectangle();
             var state = e.Graphics.Save();
             try
             {
@@ -559,6 +588,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
                 ? _liveTelemetrySource.SnapshotWithInputTrace()
                 : _liveTelemetrySource.Snapshot();
             _model = BuildModel(snapshot, DateTimeOffset.UtcNow);
+            ApplyWindowRegion();
             ApplyModelVisibility(_model);
             Invalidate();
             succeeded = true;
@@ -581,6 +611,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
                     ShowHeader = true
                 };
             }
+            ApplyWindowRegion();
             ApplyModelVisibility(_model);
             Invalidate();
         }
@@ -2679,10 +2710,9 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
                 continue;
             }
 
-            foreach (var point in points.Where(point =>
-                point.AxisSeconds >= selection.DrawStartSeconds
-                && point.AxisSeconds >= startSeconds
-                && point.AxisSeconds <= endSeconds))
+            foreach (var point in GapToLeaderPresentationRules.LatestVisibleSegment(
+                points, Math.Max(startSeconds, selection.DrawStartSeconds), endSeconds,
+                point => point.AxisSeconds, point => point.StartsSegment))
             {
                 var delta = point.GapSeconds - GapReferenceAt(referencePoints, point.AxisSeconds);
                 hasLocalComparison |= !selection.State.IsReference && Math.Abs(delta) > 0.001d;
@@ -2698,8 +2728,8 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         }
 
         var minimumRange = GapFocusScaleMinimumRange();
-        var aheadRange = NiceCeiling(Math.Max(minimumRange, maxAheadSeconds * GapFocusScalePaddingMultiplier));
-        var behindRange = NiceCeiling(Math.Max(minimumRange, maxBehindSeconds * GapFocusScalePaddingMultiplier));
+        var aheadRange = GapToLeaderPresentationRules.ScaleCeiling(Math.Max(minimumRange, maxAheadSeconds * GapFocusScalePaddingMultiplier));
+        var behindRange = GapToLeaderPresentationRules.ScaleCeiling(Math.Max(minimumRange, maxBehindSeconds * GapFocusScalePaddingMultiplier));
         var localRange = Math.Max(aheadRange, behindRange);
         var forceFocusScaleForLappedReference = ShouldForceDesignV2FocusScaleForLappedReference(latestReferenceGap);
         if (!forceFocusScaleForLappedReference
@@ -2735,12 +2765,13 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
     {
         var maxGap = selectedSeries
             .Where(selection => _gapSeries.ContainsKey(selection.State.CarIdx))
-            .SelectMany(selection => _gapSeries[selection.State.CarIdx].Where(point => point.AxisSeconds >= selection.DrawStartSeconds))
-            .Where(point => point.AxisSeconds >= startSeconds && point.AxisSeconds <= endSeconds)
+            .SelectMany(selection => GapToLeaderPresentationRules.LatestVisibleSegment(
+                _gapSeries[selection.State.CarIdx], Math.Max(startSeconds, selection.DrawStartSeconds), endSeconds,
+                point => point.AxisSeconds, point => point.StartsSegment))
             .Select(point => point.GapSeconds)
             .DefaultIfEmpty(1d)
             .Max();
-        return NiceCeiling(Math.Max(1d, maxGap));
+        return GapToLeaderPresentationRules.ScaleCeiling(maxGap);
     }
 
     private double GapFocusScaleMinimumReferenceGap()
@@ -3296,7 +3327,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
     private DesignV2LayoutDiagnostics BuildScaledLayoutDiagnostics(DesignV2OverlayModel model)
     {
         var renderScale = RenderScale();
-        var unscaledLayout = BuildLayoutDiagnostics(RenderLayoutRectangle(), model);
+        var unscaledLayout = BuildLayoutDiagnostics(RenderSurfaceRectangle(), model);
         if (IsNeutralScale(renderScale))
         {
             return unscaledLayout with
@@ -4304,7 +4335,10 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
                     point.AxisSeconds,
                     point.GapSeconds,
                     point.StartsSegment,
-                    LayoutPoint(graphPoint));
+                    LayoutPoint(graphPoint))
+                {
+                    OutsideScale = !GapPointInScale(point, graph, maxGapSeconds)
+                };
             })
             .ToArray();
         var latest = orderedPoints.LastOrDefault();
@@ -4331,8 +4365,8 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             series.IsStale)
         {
             Points = orderedPoints,
-            LatestPoint = latest?.Point,
-            EndpointLabel = endpointLabel
+            LatestPoint = latest is { OutsideScale: false } ? latest.Point : null,
+            EndpointLabel = latest is { OutsideScale: false } ? endpointLabel : null
         };
     }
 
@@ -6649,6 +6683,17 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         return GapGraphPoint(point.AxisSeconds, point.GapSeconds, graph, plot, maxGapSeconds);
     }
 
+    internal static bool GapPointInScale(DesignV2GapTrendPoint point, DesignV2GraphBody graph, double maximumGap)
+    {
+        if (graph.Scale is not { IsFocusRelative: true } scale)
+        {
+            return point.GapSeconds <= maximumGap;
+        }
+
+        var delta = point.GapSeconds - GapReferenceAt(scale.ReferencePoints, point.AxisSeconds);
+        return delta >= -scale.AheadSeconds && delta <= scale.BehindSeconds;
+    }
+
     private static PointF GapGraphPoint(
         double axisSeconds,
         double gapSeconds,
@@ -8248,23 +8293,6 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         return FormatGapChangeSeconds(seconds);
     }
 
-    private static double NiceCeiling(double value)
-    {
-        if (!IsFinite(value) || value <= 0d)
-        {
-            return 1d;
-        }
-
-        var exponent = Math.Floor(Math.Log10(value));
-        var baseValue = Math.Pow(10d, exponent);
-        var normalized = value / baseValue;
-        var nice = normalized <= 1d ? 1d
-            : normalized <= 2d ? 2d
-            : normalized <= 5d ? 5d
-            : 10d;
-        return nice * baseValue;
-    }
-
     private static double NiceGridStep(double value)
     {
         if (!IsFinite(value) || value <= 0.25d)
@@ -8753,7 +8781,10 @@ internal sealed record DesignV2LayoutGraphPoint(
     double AxisSeconds,
     double GapSeconds,
     bool StartsSegment,
-    DesignV2LayoutPoint Point);
+    DesignV2LayoutPoint Point)
+{
+    public bool OutsideScale { get; init; }
+}
 
 internal sealed record DesignV2LayoutGraphBand(
     string Kind,

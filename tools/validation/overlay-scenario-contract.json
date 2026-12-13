@@ -527,14 +527,16 @@
         "states/settings-car-radar.png"
       ],
       "testFiles": [
-        "tests/TmrOverlay.App.Tests/Overlays/OverlayInputTransparencyTests.cs:RadarSettingsPreview_RequiresActiveSettingsWindow"
+        "tests/TmrOverlay.App.Tests/Overlays/OverlayInputTransparencyTests.cs:RadarSettingsPreview_RequiresActiveSettingsWindow",
+        "tests/TmrOverlay.App.Tests/Diagnostics/LanTelemetryShareTests.cs"
       ],
       "validatorRules": [
         "tools/analysis/overlay_forensics.py:settings preview ends when Settings is no longer the active preview context"
       ],
       "assertions": [
         "radar settings preview requires the Car Radar tab, an active visible Settings window, and an enabled Radar overlay",
-        "selected tab alone cannot keep the live radar preview visible after focus returns to iRacing"
+        "selected tab alone cannot keep the live radar preview visible after focus returns to iRacing",
+        "authenticated bridge trace records Settings message-loop heartbeat, Radar preview stages, and input destinations separately from overlay model snapshots"
       ],
       "gaps": [
         "scenario is still thin: no deterministic screenshot or diagnostics replay proves preview teardown across an actual focus-loss transition"
@@ -653,7 +655,7 @@
           "surfaces": ["browserReview", "localhostObs", "windowsNative"],
           "fixtures": ["fixtures/telemetry-analysis/model-timeline/policy-valid.models.jsonl", "fixtures/telemetry-analysis/model-timeline/policy-regressions.models.jsonl"],
           "artifacts": ["browser-overlays/standings/no-results-chrome-on.png", "localhost-overlays/standings/no-results-chrome-on.png", "native-overlays/standings-no-results-chrome-on.png", "browser-overlays/standings/zero-default-timing.png", "localhost-overlays/standings/zero-default-timing.png"],
-          "testFiles": ["tests/tools/test_model_timeline_validator.py", "tests/TmrOverlay.App.Tests/Overlays/BrowserOverlayModelFactoryTests.cs", "tests/browser-overlays/standingsRendering.test.js", "tests/browser-overlays/reviewServerContracts.test.js", "tests/browser-overlays/realDataSnapshotRendering.pw.spec.js"],
+          "testFiles": ["tests/tools/test_model_timeline_validator.py", "tests/TmrOverlay.App.Tests/Overlays/DesignV2TableVisibilityTests.cs", "tests/TmrOverlay.App.Tests/Overlays/BrowserOverlayModelFactoryTests.cs", "tests/browser-overlays/standingsRendering.test.js", "tests/browser-overlays/reviewServerContracts.test.js", "tests/browser-overlays/realDataSnapshotRendering.pw.spec.js"],
           "validatorRules": ["tools/analysis/validate_model_timeline.py:standings-chrome-no-data-hidden", "tools/analysis/validate_model_timeline.py:standings-no-data-content-visible"],
           "assertions": [
             "enabled Standings header/footer chrome has an explicit stable policy when scoring rows are absent",
@@ -730,6 +732,7 @@
           "status": "covered",
           "surfaces": ["browserReview", "localhostObs", "windowsNative"],
           "artifacts": ["browser-overlays/relative/default.png", "browser-overlays/relative/practice.png", "browser-overlays/relative/race.png"],
+          "testFiles": ["tests/TmrOverlay.App.Tests/Overlays/DesignV2TableVisibilityTests.cs"],
           "assertions": ["reference row remains centered", "row identities and lap relationship classes are compared"]
         },
         {
@@ -1245,6 +1248,16 @@
           "surfaces": ["windowsNative", "localhostObs"],
           "testFiles": ["tests/TmrOverlay.App.Tests/Overlays/GapPlotSamplerTests.cs", "tests/TmrOverlay.App.Tests/Overlays/BrowserOverlayModelFactoryTests.cs:GapToLeaderNewSession_ClearsHistoryWithSameFocusSlotAndClass", "tests/TmrOverlay.App.Tests/Overlays/BrowserOverlayModelFactoryTests.cs:GapToLeaderLateObserver_DoesNotMutateHistoryAfterTheSameFrameWasPublished"],
           "assertions": ["native draw geometry preserves visible extrema, lap boundaries and trace breaks with work bounded by screen columns and retained boundaries", "localhost and LAN observers share ordered history by source and session"]
+        },
+        {
+          "id": "gap-focused-class-current-timing",
+          "family": "capture-derived-graph-policy",
+          "tier": "tier2-capture-derived-replay",
+          "status": "covered",
+          "surfaces": ["compactReplay", "windowsNative", "localhostObs"],
+          "testFiles": ["tests/TmrOverlay.App.Tests/Overlays/GapToLeaderLiveModelAdapterTests.cs", "tests/TmrOverlay.App.Tests/Overlays/GapPlotSamplerTests.cs"],
+          "validatorRules": ["tools/analysis/validate_live_debug_regressions.py:gap-focused-class-only", "tools/analysis/validate_live_debug_regressions.py:gap-conflict-is-not-zero"],
+          "assertions": ["graph input excludes cars outside the focus class", "progress ahead of the scored leader cannot become a zero gap", "the newest connected timing segment controls axis range while older disconnected history remains available"]
         },
         {
           "id": "gap-content-variants",

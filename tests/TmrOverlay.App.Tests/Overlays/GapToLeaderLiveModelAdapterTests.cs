@@ -7,6 +7,65 @@ namespace TmrOverlay.App.Tests.Overlays;
 
 public sealed class GapToLeaderLiveModelAdapterTests
 {
+    [Theory]
+    [InlineData(0.5554419755935669d, null)]
+    [InlineData(0.5404300093650818d, 0d)]
+    [InlineData(0.5154300093650818d, 0.025d)]
+    public void ProgressFallback_DistinguishesScoringConflictFromATie(double focusProgress, double? expected)
+    {
+        const double leaderProgress = 0.5404300093650818d;
+        var sample = SampleWithReferenceFocus() with
+        {
+            SessionState = 4,
+            PlayerCarIdx = 0,
+            FocusClassPosition = 3,
+            FocusLapCompleted = 0,
+            FocusLapDistPct = focusProgress,
+            FocusClassLeaderLapCompleted = 0,
+            FocusClassLeaderLapDistPct = leaderProgress
+        };
+
+        var gap = LiveLeaderGapSnapshot.From(sample).ClassLeaderGap;
+        var projected = LiveRaceProgressProjector.CalculateGapLaps(leaderProgress, focusProgress);
+        if (expected is { } laps)
+        {
+            Assert.True(gap.HasData);
+            Assert.Equal(laps, gap.Laps!.Value, precision: 10);
+            Assert.Equal(laps, projected!.Value, precision: 10);
+        }
+        else
+        {
+            Assert.False(gap.HasData);
+            Assert.Null(projected);
+        }
+    }
+
+    [Fact]
+    public void Select_UsesQualifiedGapsBehindFocusedLeaderAndExcludesOtherClasses()
+    {
+        var focus = TimingRow(3, isFocus: true, isClassLeader: true, classPosition: 1);
+        var chase = TimingRow(4, classPosition: 2, gapSeconds: 1.07d,
+            gapEvidence: LiveSignalEvidence.Inferred("CarIdxEstTime"));
+        var otherClassLeader = TimingRow(10, isClassLeader: true, classPosition: 1) with { CarClass = 2 };
+        var snapshot = SnapshotWithModels(999d,
+            LiveTimingModel.Empty with
+            {
+                HasData = true,
+                FocusCarIdx = focus.CarIdx,
+                ClassLeaderCarIdx = focus.CarIdx,
+                FocusRow = focus,
+                ClassRows = [focus, chase, otherClassLeader]
+            }, LiveRaceProgressModel.Empty);
+
+        var gap = GapToLeaderLiveModelAdapter.Select(snapshot);
+
+        Assert.True(gap.ClassLeaderGap.IsLeader);
+        Assert.Equal(0d, gap.ClassLeaderGap.Seconds);
+        Assert.DoesNotContain(gap.ClassCars, car => car.CarIdx == otherClassLeader.CarIdx);
+        var comparison = Assert.Single(gap.ClassCars, car => car.CarIdx == chase.CarIdx);
+        Assert.Equal(1.07d, comparison.DeltaSecondsToReference);
+    }
+
     [Fact]
     public void Select_PrefersModelTimingGapOverLegacyGap()
     {

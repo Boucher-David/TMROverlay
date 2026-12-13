@@ -90,7 +90,18 @@ public sealed class LanTelemetryShareTests
             Assert.Equal(HttpStatusCode.Unauthorized, unauthorizedCrop.StatusCode);
             using var unauthorizedResults = await client.GetAsync("/api/results");
             Assert.Equal(HttpStatusCode.Unauthorized, unauthorizedResults.StatusCode);
+            using var unauthorizedInput = await client.GetAsync("/api/settings-input");
+            Assert.Equal(HttpStatusCode.Unauthorized, unauthorizedInput.StatusCode);
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", url.Fragment[1..]);
+            var input = Assert.IsType<SettingsInputTrace>(service.ActiveSettingsInputTrace);
+            input.Heartbeat();
+            input.Record("sidebar-click", "general", "car-radar");
+            using (var inputJson = JsonDocument.Parse(await client.GetStringAsync("/api/settings-input")))
+            {
+                Assert.Equal(1, inputJson.RootElement.GetProperty("heartbeatCount").GetInt64());
+                var click = Assert.Single(inputJson.RootElement.GetProperty("events").EnumerateArray());
+                Assert.Equal("car-radar", click.GetProperty("target").GetString());
+            }
             using var json = JsonDocument.Parse(await client.GetStringAsync("/api/live"));
             Assert.Equal("NaN", json.RootElement.GetProperty("live")
                 .GetProperty("latestSample").GetProperty("fuelUsePerHourKg").GetString());
@@ -143,6 +154,7 @@ public sealed class LanTelemetryShareTests
             Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/results/{captureId}/ignore-me.json")).StatusCode);
             Assert.Null(await service.SetEnabledAsync(false));
             Assert.Null(service.Url);
+            Assert.Null(service.ActiveSettingsInputTrace);
         }
         finally
         {
@@ -152,6 +164,28 @@ public sealed class LanTelemetryShareTests
                 Directory.Delete(root, recursive: true);
             }
         }
+    }
+
+    [Fact]
+    public void SettingsInputTrace_KeepsOnlyRecentEventsAndClearsOnNewLink()
+    {
+        var trace = new SettingsInputTrace();
+        for (var i = 0; i <= SettingsInputTrace.Capacity; i++)
+        {
+            trace.Record("mouse-down", "car-radar");
+        }
+
+        trace.Heartbeat();
+        var snapshot = trace.Snapshot();
+        Assert.Equal(SettingsInputTrace.Capacity, snapshot.Events.Count);
+        Assert.Equal(2, snapshot.Events[0].Sequence);
+        Assert.NotNull(snapshot.LastHeartbeatAtUtc);
+
+        trace.Reset();
+        var reset = trace.Snapshot();
+        Assert.Empty(reset.Events);
+        Assert.Null(reset.LastHeartbeatAtUtc);
+        Assert.Equal(0, reset.HeartbeatCount);
     }
 
     private static void WriteInProgressCapture(string path)

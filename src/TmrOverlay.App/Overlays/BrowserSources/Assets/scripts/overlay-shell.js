@@ -245,7 +245,7 @@
       const color = parseHexColor(value);
       if (!color) return '';
       if (classHeaderStyles.has(color.key)) return classHeaderStyles.get(color.key);
-      const style = ` style="--class-header-bg: rgba(${color.r}, ${color.g}, ${color.b}, 0.28); --class-header-fg: var(--tmr-text);"`;
+      const style = ` style="--class-header-bg: rgba(${color.r}, ${color.g}, ${color.b}, 0.28); --class-header-fg: #${color.key};"`;
       classHeaderStyles.set(color.key, style);
       return style;
     }
@@ -1099,6 +1099,7 @@
         ctx.restore();
 
         const latest = pointsForSeries[pointsForSeries.length - 1];
+        if (!gapPointInScale(scale, maxGapSeconds, latest)) return;
         const latestPoint = gapPoint(graph, scale, plot, maxGapSeconds, latest.axisSeconds, latest.gapSeconds);
         labels.push({
           text: item?.isClassLeader ? 'P1' : Number.isFinite(item?.classPosition) ? `P${item.classPosition}` : `#${item?.carIdx ?? '--'}`,
@@ -1182,13 +1183,21 @@
     function drawGapSeriesSegments(ctx, graph, scale, plot, maxGapSeconds, points) {
       let segment = [];
       for (const point of points) {
-        if (point.startsSegment === true && segment.length > 0) {
+        const inScale = gapPointInScale(scale, maxGapSeconds, point);
+        if ((!inScale || point.startsSegment === true) && segment.length > 0) {
           drawGapSegment(ctx, segment);
           segment = [];
         }
-        segment.push(gapPoint(graph, scale, plot, maxGapSeconds, point.axisSeconds, point.gapSeconds));
+        if (inScale) segment.push(gapPoint(graph, scale, plot, maxGapSeconds, point.axisSeconds, point.gapSeconds));
       }
       drawGapSegment(ctx, segment);
+    }
+
+    function gapPointInScale(scale, maximum, point) {
+      if (scale?.isFocusRelative !== true) return point.gapSeconds <= maximum;
+      const delta = point.gapSeconds - referenceGapAt(scale.referencePoints || [], point.axisSeconds);
+      return delta >= -Math.max(1, numberOr(scale.aheadSeconds, 1))
+        && delta <= Math.max(1, numberOr(scale.behindSeconds, 1));
     }
 
     function drawGapSegment(ctx, segment) {

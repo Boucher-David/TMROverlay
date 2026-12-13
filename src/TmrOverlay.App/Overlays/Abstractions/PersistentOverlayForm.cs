@@ -69,6 +69,8 @@ internal abstract class PersistentOverlayForm : Form
 
     public double LiveTelemetryFadeAlpha => _telemetryFadeAlpha;
 
+    internal double LiveTelemetryFadeTarget => _telemetryFadeTarget;
+
     public double EffectiveOverlayOpacity => EffectiveOpacity();
 
     public bool IsEffectivelyInputTransparent =>

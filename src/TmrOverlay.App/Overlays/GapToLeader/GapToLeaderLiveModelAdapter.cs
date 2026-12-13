@@ -30,7 +30,8 @@ internal static class GapToLeaderLiveModelAdapter
             reference.FocusCarIdx ?? timing.FocusCarIdx,
             focusRow,
             progress.ReferenceClassLeaderGapLaps);
-        var classCars = BuildClassCars(timing, progress).ToArray();
+        var classCars = BuildClassCars(timing, progress, reference.ReferenceCarClass ?? focusRow?.CarClass,
+            classGap.IsLeader).ToArray();
 
         return new LiveLeaderGapSnapshot(
             HasData: classGap.HasData
@@ -152,17 +153,21 @@ internal static class GapToLeaderLiveModelAdapter
 
     private static IEnumerable<LiveClassGapCar> BuildClassCars(
         LiveTimingModel timing,
-        LiveRaceProgressModel progress)
+        LiveRaceProgressModel progress,
+        int? focusClass,
+        bool focusIsClassLeader)
     {
         var rows = timing.ClassRows.Count > 0
             ? timing.ClassRows
             : timing.OverallRows;
         var cars = rows
+            .Where(row => row.IsFocus
+                || (focusClass.HasValue ? row.CarClass == focusClass : row.CarIdx == timing.ClassLeaderCarIdx))
             .Where(row => row.IsClassLeader
                 || row.IsFocus
                 || row.GapEvidence.IsUsable
                 || row.DeltaSecondsToFocus is not null)
-            .Select(row => ToClassGapCar(row, progress))
+            .Select(row => ToClassGapCar(row, progress, focusIsClassLeader))
             .Where(car => car.IsClassLeader || car.IsReferenceCar || HasChartGap(car) || car.DeltaSecondsToReference is not null)
             .GroupBy(car => car.CarIdx)
             .Select(group => group
@@ -177,7 +182,8 @@ internal static class GapToLeaderLiveModelAdapter
         return cars;
     }
 
-    private static LiveClassGapCar ToClassGapCar(LiveTimingRow row, LiveRaceProgressModel progress)
+    private static LiveClassGapCar ToClassGapCar(
+        LiveTimingRow row, LiveRaceProgressModel progress, bool focusIsClassLeader)
     {
         var canUseRowGap = !IsPlaceholderPitGapRow(row);
         double? gapSeconds = row.IsClassLeader && canUseRowGap
@@ -195,6 +201,12 @@ internal static class GapToLeaderLiveModelAdapter
             gapLaps = ValidGapLaps(progress.ReferenceClassLeaderGapLaps);
         }
 
+        var deltaSeconds = canUseRowGap && row.GapEvidence.IsUsable ? row.DeltaSecondsToFocus : null;
+        if (deltaSeconds is null && focusIsClassLeader && gapSeconds is > 0d)
+        {
+            deltaSeconds = gapSeconds;
+        }
+
         return new LiveClassGapCar(
             CarIdx: row.CarIdx,
             IsReferenceCar: row.IsFocus,
@@ -202,7 +214,7 @@ internal static class GapToLeaderLiveModelAdapter
             ClassPosition: row.ClassPosition,
             GapSecondsToClassLeader: gapSeconds,
             GapLapsToClassLeader: gapLaps,
-            DeltaSecondsToReference: canUseRowGap && row.GapEvidence.IsUsable ? row.DeltaSecondsToFocus : null,
+            DeltaSecondsToReference: deltaSeconds,
             IsOnPitRoad: IsPitRoadLike(row.TrackSurface, row.OnPitRoad),
             CurrentLap: row.LapCompleted is >= 0 ? row.LapCompleted.Value + 1 : null);
     }

@@ -24,13 +24,24 @@ internal sealed class NativeGapPlotCache : IDisposable
             return cached;
         }
 
-        var points = new GapPlotPoint[series.Points.Count];
-        for (var index = 0; index < points.Length; index++)
+        var points = new List<GapPlotPoint>(series.Points.Count);
+        var beginsVisibleSegment = true;
+        PointF? endpoint = null;
+        for (var index = 0; index < series.Points.Count; index++)
         {
             var point = series.Points[index];
-            points[index] = new GapPlotPoint(
-                DesignV2LiveOverlayForm.GapGraphPoint(point, graph, plot, maximumGap), point.StartsSegment,
-                index > 0 && point.CompletedLap != series.Points[index - 1].CompletedLap);
+            if (!DesignV2LiveOverlayForm.GapPointInScale(point, graph, maximumGap))
+            {
+                beginsVisibleSegment = true;
+                endpoint = null;
+                continue;
+            }
+
+            var position = DesignV2LiveOverlayForm.GapGraphPoint(point, graph, plot, maximumGap);
+            points.Add(new GapPlotPoint(position, point.StartsSegment || beginsVisibleSegment,
+                index > 0 && point.CompletedLap != series.Points[index - 1].CompletedLap));
+            beginsVisibleSegment = false;
+            endpoint = position;
         }
 
         var path = new GraphicsPath();
@@ -47,7 +58,7 @@ internal sealed class NativeGapPlotCache : IDisposable
         }
 
         AppendSegment(path, segment);
-        var prepared = new NativeGapPath(path, points.Length == 0 ? null : points[^1].Position);
+        var prepared = new NativeGapPath(path, endpoint);
         _paths.Add(series.CarIdx, prepared);
         return prepared;
     }

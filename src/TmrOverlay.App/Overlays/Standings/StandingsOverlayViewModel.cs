@@ -789,7 +789,7 @@ internal sealed record StandingsOverlayViewModel(
             IsLeader: (classPositionOverride ?? scoringRow.ClassPosition) == 1,
             IsClassHeader: false,
             IsPartial: timingRow is null || !timingRow.HasTiming,
-            CarClassColorHex: scoringRow.CarClassColorHex,
+            CarClassColorHex: scoringRow.CarClassColorHex ?? timingRow?.CarClassColorHex,
             IsPendingGrid: showPendingGridRows && !hasTakenGrid,
             FastestLap: FormatLapTime(fastestLapSeconds),
             LastLap: FormatLapTime(lastLapSeconds),

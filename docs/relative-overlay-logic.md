@@ -108,3 +108,5 @@ Unexpected refresh/render failures are logged through the overlay logger and sur
 - Theme font, visibility, scale, opacity, content/header/footer session gates, and persistence follow the same managed-overlay behavior as the other product overlays.
 
 The localhost route also reads `/api/relative` so it can honor the same rows-around-focus and content settings as the native overlay. Browser review replay validation should spoof settings/API options when testing content and header/footer states, while keeping relative row values, lap relationships, class positions, and timing evidence capture-derived when available.
+
+The native Design V2 Relative model owns its fade target. The manager enforces settings and session eligibility and leaves the fade timer to respond to row availability. The bridge reports the model's render decision, fade target, and actual opacity on the same window record.

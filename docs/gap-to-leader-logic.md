@@ -74,7 +74,8 @@ For model-v2 class leader gaps, the first valid rule wins:
    - Use `GapLapsToClassLeader`.
    - Keep the timing evidence source.
 4. If promoted race progress has a reference-to-class-leader lap gap:
-   - `gapLaps = max(0, leaderProgress - referenceProgress)`
+   - Use `leaderProgress - referenceProgress` when the result is finite and nonnegative.
+   - A negative result marks disagreement with the scored order and leaves the progress gap unavailable. Equal progress and a confirmed leader anchor can still supply a real zero.
    - Source is `LiveRaceProgress`.
 5. Otherwise unavailable.
 
@@ -100,7 +101,7 @@ The graph list always attempts to include:
 - Focused/reference car row.
 - Same-class candidate rows.
 
-Candidate source is `LiveTimingModel.ClassRows` when model-v2 timing is available. Those rows already merge focus, player/team, class leader, focus-class rows, class-gap rows, and nearby rows under the shared timing contract.
+Candidate source is `LiveTimingModel.ClassRows` when model-v2 timing is available. The adapter filters those rows to the focused car's class before selecting traces because the shared timing table can also carry other-class leaders. When the class is unknown, it keeps the focus and the explicit class leader supplied by timing.
 
 For each candidate:
 
@@ -108,7 +109,7 @@ For each candidate:
 2. Use second-based gap only when row `GapEvidence.IsUsable`.
 3. Use lap-based gap only when row `GapEvidence.IsUsable`.
 4. For the focused/reference row, fall back to `LiveRaceProgressModel.ReferenceClassLeaderGapLaps` when timing evidence is partial.
-5. Use delta to the focused car only when the row's gap evidence is usable.
+5. Use delta to the focused car only when the row's gap evidence is usable. A positive qualified class gap can supply the trailing delta when the focus occupies the class-leader anchor.
 6. Skip rows that have no chartable gap and no focused-car delta, unless they are the class leader or reference row.
 
 Duplicate car ids are grouped. Focused/reference rows win, then class leader rows.
@@ -313,4 +314,6 @@ Live endurance-race review found several product issues that should guide the mo
 
 ## Rendering dense history
 
-Gap history ignores duplicate and older snapshot sequences and resets across changes of session, collection, or a backward race clock. The Windows Design V2 drawing keeps the high and low value of each horizontal plot column, exact endpoints, and both sides of lap and trace breaks. It reuses the prepared paths while the graph and plot bounds match. Full history still feeds scales, metrics, markers, and diagnostics.
+Gap history ignores duplicate and older snapshot sequences and resets across changes of session, collection, or a backward race clock. The Windows Design V2 drawing keeps the high and low value of each horizontal plot column, exact endpoints within range, and both sides of lap and trace breaks. It reuses the prepared paths while the graph and plot bounds match. Full history still feeds metrics, markers, and diagnostics.
+
+The vertical scale uses the latest connected segment of each eligible trace inside the visible time window and rounds up using the same steps on Windows and localhost. Older disconnected history remains available for review. Samples outside the active scale create gaps in the drawing and receive no endpoint label. In the Monza NASCAR capture, earlier segments reached 47 seconds while the active pack spanned about 1.3 seconds. Using the connected segments keeps the active pack readable. The timing correction uses the existing `CarIdxLapDistPct`, `CarIdxF2Time`, and `CarIdxEstTime` fields, verified at 72 slots in the season capture. [iRacing release notes](https://support.iracing.com/support/solutions/articles/31000180089-2027-season-1-initial-release-notes-2026-12-08-01-) · [SDK corpus](../fixtures/telemetry-analysis/sdk-field-availability-corpus.md)

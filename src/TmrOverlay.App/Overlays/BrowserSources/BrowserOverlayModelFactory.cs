@@ -2171,10 +2171,9 @@ internal sealed class BrowserOverlayModelFactory
                 continue;
             }
 
-            foreach (var point in points.Where(point =>
-                point.AxisSeconds >= selection.DrawStartSeconds
-                && point.AxisSeconds >= startSeconds
-                && point.AxisSeconds <= endSeconds))
+            foreach (var point in GapToLeaderPresentationRules.LatestVisibleSegment(
+                points, Math.Max(startSeconds, selection.DrawStartSeconds), endSeconds,
+                point => point.AxisSeconds, point => point.StartsSegment))
             {
                 var delta = point.GapSeconds - BrowserGapReferenceAt(referencePoints, point.AxisSeconds);
                 hasLocalComparison |= !selection.State.IsReference && Math.Abs(delta) > 0.001d;
@@ -2190,8 +2189,8 @@ internal sealed class BrowserOverlayModelFactory
         }
 
         var minimumRange = GapFocusScaleMinimumRange();
-        var aheadRange = NiceCeiling(Math.Max(minimumRange, maxAheadSeconds * GapFocusScalePaddingMultiplier));
-        var behindRange = NiceCeiling(Math.Max(minimumRange, maxBehindSeconds * GapFocusScalePaddingMultiplier));
+        var aheadRange = GapToLeaderPresentationRules.ScaleCeiling(Math.Max(minimumRange, maxAheadSeconds * GapFocusScalePaddingMultiplier));
+        var behindRange = GapToLeaderPresentationRules.ScaleCeiling(Math.Max(minimumRange, maxBehindSeconds * GapFocusScalePaddingMultiplier));
         var localRange = Math.Max(aheadRange, behindRange);
         var forceFocusScaleForLappedReference = ShouldForceBrowserFocusScaleForLappedReference(latestReferenceGap);
         if (!forceFocusScaleForLappedReference
@@ -2227,12 +2226,13 @@ internal sealed class BrowserOverlayModelFactory
     {
         var maxGap = selectedSeries
             .Where(selection => _gapSeries.ContainsKey(selection.State.CarIdx))
-            .SelectMany(selection => _gapSeries[selection.State.CarIdx].Where(point => point.AxisSeconds >= selection.DrawStartSeconds))
-            .Where(point => point.AxisSeconds >= startSeconds && point.AxisSeconds <= endSeconds)
+            .SelectMany(selection => GapToLeaderPresentationRules.LatestVisibleSegment(
+                _gapSeries[selection.State.CarIdx], Math.Max(startSeconds, selection.DrawStartSeconds), endSeconds,
+                point => point.AxisSeconds, point => point.StartsSegment))
             .Select(point => point.GapSeconds)
             .DefaultIfEmpty(1d)
             .Max();
-        return NiceCeiling(Math.Max(1d, maxGap));
+        return GapToLeaderPresentationRules.ScaleCeiling(maxGap);
     }
 
     private double GapFocusScaleMinimumReferenceGap()
@@ -2620,26 +2620,6 @@ internal sealed class BrowserOverlayModelFactory
         }
 
         return false;
-    }
-
-    private static double NiceCeiling(double value)
-    {
-        if (value <= 1d)
-        {
-            return 1d;
-        }
-
-        var magnitude = Math.Pow(10d, Math.Floor(Math.Log10(value)));
-        var normalized = value / magnitude;
-        foreach (var step in new[] { 1d, 1.5d, 2d, 3d, 5d, 7.5d, 10d })
-        {
-            if (normalized <= step)
-            {
-                return step * magnitude;
-            }
-        }
-
-        return 10d * magnitude;
     }
 
     private SessionHistoryLookupResult LookupHistory(HistoricalComboIdentity combo)

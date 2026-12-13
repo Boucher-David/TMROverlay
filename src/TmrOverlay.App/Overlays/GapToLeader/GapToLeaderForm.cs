@@ -493,6 +493,11 @@ internal sealed class GapToLeaderForm : PersistentOverlayForm
                 }
 
                 DrawSeriesSegments(graphics, visiblePoints, pen, color, state.IsReferenceCar, domain, gapScale, plotBounds);
+                if (!GapPointInScale(visiblePoints[^1], gapScale))
+                {
+                    continue;
+                }
+
                 AddPositionLabel(endpointLabels, state, visiblePoints[^1], color, domain, gapScale, plotBounds);
                 if (selection.IsStale)
                 {
@@ -927,12 +932,13 @@ internal sealed class GapToLeaderForm : PersistentOverlayForm
     {
         var maxGap = selectedSeries
             .Where(selection => _series.ContainsKey(selection.State.CarIdx))
-            .SelectMany(selection => _series[selection.State.CarIdx].Where(point => point.AxisSeconds >= selection.DrawStartSeconds))
-            .Where(point => point.AxisSeconds >= startSeconds && point.AxisSeconds <= endSeconds)
+            .SelectMany(selection => GapToLeaderPresentationRules.LatestVisibleSegment(
+                _series[selection.State.CarIdx], Math.Max(startSeconds, selection.DrawStartSeconds), endSeconds,
+                point => point.AxisSeconds, point => point.StartsSegment))
             .Select(point => point.GapSeconds)
             .DefaultIfEmpty(1d)
             .Max();
-        return NiceCeiling(Math.Max(1d, maxGap));
+        return GapToLeaderPresentationRules.ScaleCeiling(maxGap);
     }
 
     private GapScale SelectGapScale(
@@ -977,10 +983,9 @@ internal sealed class GapToLeaderForm : PersistentOverlayForm
                 continue;
             }
 
-            foreach (var point in points.Where(point =>
-                point.AxisSeconds >= selection.DrawStartSeconds
-                && point.AxisSeconds >= startSeconds
-                && point.AxisSeconds <= endSeconds))
+            foreach (var point in GapToLeaderPresentationRules.LatestVisibleSegment(
+                points, Math.Max(startSeconds, selection.DrawStartSeconds), endSeconds,
+                point => point.AxisSeconds, point => point.StartsSegment))
             {
                 var delta = point.GapSeconds - ReferenceGapAt(referencePoints, point.AxisSeconds);
                 hasLocalComparison |= !selection.State.IsReferenceCar && Math.Abs(delta) > 0.001d;
@@ -996,8 +1001,8 @@ internal sealed class GapToLeaderForm : PersistentOverlayForm
         }
 
         var minimumRange = FocusScaleMinimumRange();
-        var aheadRange = NiceCeiling(Math.Max(minimumRange, maxAheadSeconds * FocusScalePaddingMultiplier));
-        var behindRange = NiceCeiling(Math.Max(minimumRange, maxBehindSeconds * FocusScalePaddingMultiplier));
+        var aheadRange = GapToLeaderPresentationRules.ScaleCeiling(Math.Max(minimumRange, maxAheadSeconds * FocusScalePaddingMultiplier));
+        var behindRange = GapToLeaderPresentationRules.ScaleCeiling(Math.Max(minimumRange, maxBehindSeconds * FocusScalePaddingMultiplier));
         var localRange = Math.Max(aheadRange, behindRange);
         var forceFocusScaleForLappedReference = ShouldForceFocusScaleForLappedReference(latestReferenceGap);
         if (!forceFocusScaleForLappedReference
@@ -1159,16 +1164,31 @@ internal sealed class GapToLeaderForm : PersistentOverlayForm
         var segment = new List<PointF>();
         foreach (var point in points)
         {
-            if (point.StartsSegment && segment.Count > 0)
+            var inScale = GapPointInScale(point, gapScale);
+            if ((!inScale || point.StartsSegment) && segment.Count > 0)
             {
                 DrawSegment(graphics, segment, pen, color, isReferenceCar);
                 segment.Clear();
             }
 
-            segment.Add(ToGraphPoint(point, domain, gapScale, plotBounds));
+            if (inScale)
+            {
+                segment.Add(ToGraphPoint(point, domain, gapScale, plotBounds));
+            }
         }
 
         DrawSegment(graphics, segment, pen, color, isReferenceCar);
+    }
+
+    private static bool GapPointInScale(GapTrendPoint point, GapScale scale)
+    {
+        if (!scale.IsFocusRelative)
+        {
+            return point.GapSeconds <= scale.MaxGapSeconds;
+        }
+
+        var delta = point.GapSeconds - ReferenceGapAt(scale.ReferencePoints, point.AxisSeconds);
+        return delta >= -scale.AheadSeconds && delta <= scale.BehindSeconds;
     }
 
     private static void DrawSegment(Graphics graphics, IReadOnlyList<PointF> segment, Pen pen, Color color, bool isReferenceCar)
@@ -2051,26 +2071,6 @@ internal sealed class GapToLeaderForm : PersistentOverlayForm
     private static float GapToY(double gapSeconds, double maxGapSeconds, Rectangle plotBounds)
     {
         return plotBounds.Top + (float)(Math.Clamp(gapSeconds / maxGapSeconds, 0d, 1d) * plotBounds.Height);
-    }
-
-    private static double NiceCeiling(double value)
-    {
-        if (value <= 1d)
-        {
-            return 1d;
-        }
-
-        var magnitude = Math.Pow(10d, Math.Floor(Math.Log10(value)));
-        var normalized = value / magnitude;
-        foreach (var step in new[] { 1d, 1.5d, 2d, 3d, 5d, 7.5d, 10d })
-        {
-            if (normalized <= step)
-            {
-                return step * magnitude;
-            }
-        }
-
-        return 10d * magnitude;
     }
 
     private static double NiceGridStep(double value)

@@ -1,0 +1,147 @@
+using System.Diagnostics;
+using System.Drawing;
+using System.Windows.Forms;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
+using TmrOverlay.App.History;
+using TmrOverlay.App.Overlays.DesignV2;
+using TmrOverlay.App.Overlays.Relative;
+using TmrOverlay.App.Overlays.Standings;
+using TmrOverlay.App.Overlays.StreamChat;
+using TmrOverlay.App.Performance;
+using TmrOverlay.App.Storage;
+using TmrOverlay.App.Telemetry;
+using TmrOverlay.App.TrackMaps;
+using TmrOverlay.Core.Overlays;
+using TmrOverlay.Core.Settings;
+using TmrOverlay.Core.Telemetry.Live;
+using Xunit;
+
+namespace TmrOverlay.App.Tests.Overlays;
+
+public sealed class DesignV2TableVisibilityTests
+{
+    [Fact]
+    public Task Standings_ClockOnlyClipsTheWindowRegionAndRestoresItWhenRowsArrive() => RunOnUiThread(() =>
+    {
+        var definition = StandingsOverlayDefinition.Definition;
+        var source = new PreviewSource { ClockOnly = true };
+        using var fixture = new TableFixture();
+        using var form = fixture.Create(DesignV2LiveOverlayKind.Standings, definition, source);
+        var fullHeight = form.ClientSize.Height;
+        var tablePoint = new Point(form.ClientSize.Width / 2, fullHeight / 2);
+        form.RefreshForDiagnostics();
+
+        Assert.True(form.DiagnosticShouldRender);
+        Assert.Equal(fullHeight, form.ClientSize.Height);
+        Assert.Equal(StandingsOverlaySizing.ChromeOnlyClientHeight, form.DiagnosticSurfaceHeight);
+        Assert.False(form.Region!.IsVisible(tablePoint));
+
+        source.ClockOnly = false;
+        form.RefreshForDiagnostics();
+
+        Assert.True(form.DiagnosticShouldRender);
+        Assert.NotEmpty(form.DiagnosticLayout.BodyLayout!.Rows!);
+        Assert.Equal(form.ClientSize.Height, form.DiagnosticSurfaceHeight);
+        Assert.True(form.Region!.IsVisible(tablePoint));
+    });
+
+    [Fact]
+    public Task Relative_RegainsActualOpacityThroughTheNativeFadeTimer() => RunOnUiThread(() =>
+    {
+        var source = new PreviewSource();
+        using var fixture = new TableFixture();
+        using var form = fixture.Create(DesignV2LiveOverlayKind.Relative, RelativeOverlayDefinition.Definition, source);
+        Assert.True(form.OwnsTelemetryVisibility);
+        Assert.Equal(0d, form.Opacity);
+
+        form.RefreshForDiagnostics();
+        Assert.True(form.DiagnosticShouldRender);
+        PumpUntil(() => form.Opacity > 0.99d);
+
+        source.Session = OverlaySessionKind.Qualifying;
+        form.RefreshForDiagnostics();
+        Assert.False(form.DiagnosticShouldRender);
+        PumpUntil(() => form.Opacity <= 0.001d);
+
+        source.Session = OverlaySessionKind.Practice;
+        form.RefreshForDiagnostics();
+        Assert.True(form.DiagnosticShouldRender);
+        PumpUntil(() => form.Opacity > 0.99d);
+    });
+
+    private static Task RunOnUiThread(Action run)
+    {
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                run();
+                completion.TrySetResult();
+            }
+            catch (Exception exception)
+            {
+                completion.TrySetException(exception);
+            }
+        }) { IsBackground = true };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        return completion.Task.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    private static void PumpUntil(Func<bool> complete)
+    {
+        var timer = Stopwatch.StartNew();
+        while (!complete() && timer.Elapsed < TimeSpan.FromSeconds(2))
+        {
+            Application.DoEvents();
+            Thread.Sleep(10);
+        }
+
+        Assert.True(complete(), "Native opacity did not reach its expected value.");
+    }
+
+    private sealed class PreviewSource : ILiveTelemetrySource
+    {
+        public bool ClockOnly { get; set; }
+
+        public OverlaySessionKind Session { get; set; } = OverlaySessionKind.Practice;
+
+        public LiveTelemetrySnapshot Snapshot()
+        {
+            var snapshot = SessionPreviewTelemetryFixtures.Build(Session, DateTimeOffset.UtcNow, 1);
+            return ClockOnly ? snapshot with
+            {
+                Models = snapshot.Models with { Scoring = LiveScoringModel.Empty, Timing = LiveTimingModel.Empty }
+            } : snapshot;
+        }
+    }
+
+    private sealed class TableFixture : IDisposable
+    {
+        private readonly AppPerformanceState _performance = new();
+        private readonly AppStorageOptions _storage = AppStorageOptions.FromConfiguration(new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Storage:AppDataRoot"] = Path.Combine(Path.GetTempPath(), "tmr-table-test-" + Guid.NewGuid().ToString("N"))
+            }).Build());
+        private readonly StreamChatOverlaySource _chat;
+
+        public TableFixture() => _chat = new StreamChatOverlaySource(NullLogger<StreamChatOverlaySource>.Instance, _performance);
+
+        public DesignV2LiveOverlayForm Create(DesignV2LiveOverlayKind kind, OverlayDefinition definition, PreviewSource source) =>
+            new(kind, definition, source, new TrackMapStore(_storage),
+                new SessionHistoryQueryService(new SessionHistoryOptions
+                {
+                    Enabled = false,
+                    ResolvedUserHistoryRoot = _storage.UserHistoryRoot,
+                    ResolvedBaselineHistoryRoot = _storage.BaselineHistoryRoot
+                }),
+                _chat, _performance, NullLogger.Instance,
+                new OverlaySettings { Id = definition.Id, Width = definition.DefaultWidth, Height = 480, Opacity = 1d },
+                "Segoe UI", "Metric", () => { });
+
+        public void Dispose() => _chat.Dispose();
+    }
+}

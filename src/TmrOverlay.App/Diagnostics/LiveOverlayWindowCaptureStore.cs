@@ -2,7 +2,9 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.Text.Json.Serialization;
 using System.Windows.Forms;
+using TmrOverlay.App.Overlays.Abstractions;
 using TmrOverlay.App.Overlays.BrowserSources;
+using TmrOverlay.App.Overlays.DesignV2;
 using TmrOverlay.App.Storage;
 using TmrOverlay.Core.Overlays;
 using TmrOverlay.Core.Settings;
@@ -64,6 +66,13 @@ internal sealed class LiveOverlayWindowCaptureStore
     {
         var capturedAtUtc = DateTimeOffset.UtcNow;
         var bounds = form?.Bounds ?? new Rectangle(settings.X, settings.Y, settings.Width, settings.Height);
+        var surfaceBounds = bounds;
+        var overlay = form as DesignV2LiveOverlayForm;
+        if (overlay is not null)
+        {
+            surfaceBounds.Height = overlay.DiagnosticSurfaceHeight;
+        }
+
         var opacity = Math.Round(form?.Opacity ?? settings.Opacity, 3);
         var effectiveSettingsOverlayActive = settingsOverlayActive && settingsWindowVisible;
         var inputInterceptRiskReasons = InputInterceptRiskReasons(
@@ -84,7 +93,7 @@ internal sealed class LiveOverlayWindowCaptureStore
         }
 
         var currentScreenshotSignature = CaptureSignature(
-            bounds,
+            surfaceBounds,
             opacity,
             effectiveSettingsOverlayActive,
             implementation,
@@ -96,7 +105,7 @@ internal sealed class LiveOverlayWindowCaptureStore
             ? TryCaptureOverlay(
                 definition.Id,
                 form,
-                bounds,
+                surfaceBounds,
                 opacity,
                 actualVisible,
                 captureAllowedByTelemetryState,
@@ -163,7 +172,13 @@ internal sealed class LiveOverlayWindowCaptureStore
                 ScreenshotAgeSeconds: null,
                 ScreenshotError: _options.CaptureScreenshots ? screenshot.Error ?? previous?.ScreenshotError : null,
                 ScreenshotRepresentsCurrentState: screenshotRepresentsCurrentState,
-                ScreenshotSignature: screenshotSignature);
+                ScreenshotSignature: screenshotSignature)
+            {
+                SurfaceHeight = surfaceBounds.Height,
+                ModelShouldRender = overlay?.DiagnosticShouldRender,
+                ModelStatus = overlay?.DiagnosticStatus,
+                FadeTarget = (form as PersistentOverlayForm)?.LiveTelemetryFadeTarget
+            };
         }
     }
 
@@ -546,6 +561,15 @@ internal sealed record LiveOverlayWindowState(
     string? ScreenshotError,
     bool ScreenshotRepresentsCurrentState,
     [property: JsonIgnore]
-    string? ScreenshotSignature);
+    string? ScreenshotSignature)
+{
+    public int? SurfaceHeight { get; init; }
+
+    public bool? ModelShouldRender { get; init; }
+
+    public string? ModelStatus { get; init; }
+
+    public double? FadeTarget { get; init; }
+}
 
 internal sealed record LiveOverlayCaptureFile(string SourcePath, string EntryName);

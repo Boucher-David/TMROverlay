@@ -78,9 +78,8 @@ internal static class LiveRaceProgressProjector
 
     public static double? CalculateGapLaps(double? leaderProgressLaps, double? carProgressLaps)
     {
-        return leaderProgressLaps is not null && carProgressLaps is not null
-            ? Math.Max(0d, leaderProgressLaps.Value - carProgressLaps.Value)
-            : null;
+        var gap = leaderProgressLaps - carProgressLaps;
+        return gap is >= 0d && double.IsFinite(gap.Value) ? gap : null;
     }
 
     public static double? ValidLapTime(double? seconds)

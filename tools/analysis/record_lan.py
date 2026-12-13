@@ -228,10 +228,25 @@ def main():
         while not done.wait(5):
             collect_results()
 
+    def poll_settings_input():
+        while not done.is_set():
+            try:
+                status, _, body = link.get("/api/settings-input")
+                if status in (401, 404):
+                    return
+                if status == 200:
+                    with (output / "settings-input.jsonl").open("ab") as journal:
+                        journal.write(body + b"\n")
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                print(f"Settings input trace waiting ({type(error).__name__})", flush=True)
+            done.wait(1)
+
     worker = Thread(target=mirror_capture)
     results_worker = Thread(target=poll_results)
+    input_worker = Thread(target=poll_settings_input)
     worker.start()
     results_worker.start()
+    input_worker.start()
     samples = 0
     deadline = monotonic() + args.seconds
     try:
@@ -264,6 +279,7 @@ def main():
         done.set()
         worker.join()
         results_worker.join()
+        input_worker.join()
     for capture_id, stat in stats.items():
         if stat["savedBytes"] > FILE_HEADER.size:
             try:

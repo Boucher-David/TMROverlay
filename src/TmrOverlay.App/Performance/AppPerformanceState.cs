@@ -241,7 +241,8 @@ internal sealed class AppPerformanceState
         bool contextAvailable,
         double fadeAlpha,
         bool fadesWhenLiveTelemetryUnavailable,
-        bool pauseEligible)
+        bool pauseEligible,
+        double effectiveOpacity = 1d)
     {
         if (string.IsNullOrWhiteSpace(overlayId))
         {
@@ -282,7 +283,7 @@ internal sealed class AppPerformanceState
             RecordOverlayUpdateValue($"{prefix}.hidden_by_settings", !settingsPreview && !enabled ? 1d : 0d, timestampUtc);
             RecordOverlayUpdateValue($"{prefix}.hidden_by_session", !settingsPreview && enabled && !sessionAllowed ? 1d : 0d, timestampUtc);
             RecordOverlayUpdateValue($"{prefix}.hidden_by_context", !settingsPreview && enabled && sessionAllowed && !contextAvailable ? 1d : 0d, timestampUtc);
-            RecordOverlayUpdateValue($"{prefix}.hidden_or_faded", !actualVisible || fadedUnavailable ? 1d : 0d, timestampUtc);
+            RecordOverlayUpdateValue($"{prefix}.hidden_or_faded", !actualVisible || effectiveOpacity <= 0.001d || fadedUnavailable ? 1d : 0d, timestampUtc);
             RecordOverlayUpdateValue($"{prefix}.pause_eligible", pauseEligible ? 1d : 0d, timestampUtc);
             RecordOverlayUpdateValue($"{prefix}.transition", previous is not null && !previous.Equals(current) ? 1d : 0d, timestampUtc);
             RecordOverlayUpdateValue(

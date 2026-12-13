@@ -957,7 +957,12 @@ internal sealed class OverlayManager : IDisposable
         _radarSettingsPreviewVisible = radarPreviewVisible;
         if (applySettings)
         {
+            var trace = _lanTelemetryShare.ActiveSettingsInputTrace;
+            var target = radarPreviewVisible ? "enabled" : "disabled";
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
+            trace?.Record("radar-preview-apply-started", _selectedSettingsOverlayTabId, target);
             ApplyOverlaySettings();
+            trace?.Record("radar-preview-apply-completed", _selectedSettingsOverlayTabId, target, started);
         }
     }
 
@@ -1381,13 +1386,17 @@ internal sealed class OverlayManager : IDisposable
         }
 
         var shouldBeVisible = !definition.FadeWhenLiveTelemetryUnavailable || liveTelemetryAvailable;
-        persistent.SetLiveTelemetryAvailable(shouldBeVisible, immediate);
+        var modelOwnsFade = form is DesignV2LiveOverlayForm { OwnsTelemetryVisibility: true };
+        if (!modelOwnsFade)
+        {
+            persistent.SetLiveTelemetryAvailable(shouldBeVisible, immediate);
+        }
         _performanceState.RecordOverlayLiveTelemetryState(
             definition.Id,
             DateTimeOffset.UtcNow,
             liveTelemetryAvailable,
             persistent.LiveTelemetryFadeAlpha);
-        return shouldBeVisible || persistent.EffectiveOverlayOpacity > 0.01d;
+        return modelOwnsFade || shouldBeVisible || persistent.EffectiveOverlayOpacity > 0.01d;
     }
 
     private void RecordOverlayLifecycleState(
@@ -1404,10 +1413,9 @@ internal sealed class OverlayManager : IDisposable
         var fadeAlpha = form is PersistentOverlayForm persistent
             ? persistent.LiveTelemetryFadeAlpha
             : 1d;
-        var fadedUnavailable = definition.FadeWhenLiveTelemetryUnavailable
-            && !liveTelemetryAvailable
-            && fadeAlpha <= 0.01d;
-        var pauseEligible = hasForm && (!desiredVisible || !actualVisible || fadedUnavailable);
+        var effectiveOpacity = hasForm ? form!.Opacity : 0d;
+        var fadedUnavailable = definition.FadeWhenLiveTelemetryUnavailable && !liveTelemetryAvailable && fadeAlpha <= 0.01d;
+        var pauseEligible = hasForm && (!desiredVisible || !actualVisible || effectiveOpacity <= 0.001d || fadedUnavailable);
         _performanceState.RecordOverlayLifecycleState(
             definition.Id,
             DateTimeOffset.UtcNow,
@@ -1421,7 +1429,8 @@ internal sealed class OverlayManager : IDisposable
             contextAvailability?.IsAvailable ?? true,
             fadeAlpha,
             definition.FadeWhenLiveTelemetryUnavailable,
-            pauseEligible);
+            pauseEligible,
+            effectiveOpacity);
         var bounds = hasForm
             ? form!.Bounds
             : new Rectangle(settings.X, settings.Y, settings.Width, settings.Height);
@@ -1431,7 +1440,7 @@ internal sealed class OverlayManager : IDisposable
         var intersectsSettingsWindow = hasForm
             && actualVisible
             && settingsWindowVisible
-            && form!.Bounds.IntersectsWith(settingsForm.Bounds);
+            && OverlayInputBounds(form!).IntersectsWith(settingsForm.Bounds);
         var settingsWindowInputProtected = hasForm && ShouldProtectSettingsWindowInput(form!);
         var nativeDiagnostics = NativeOverlayDiagnostics(hasForm ? form : null);
         _liveOverlayWindowCaptureStore.RecordOverlayWindow(
@@ -1917,7 +1926,7 @@ internal sealed class OverlayManager : IDisposable
         var intersectsSettingsWindow = settingsWindowActive
             && TryGetVisibleSettingsForm(out var settingsForm)
             && !ReferenceEquals(form, settingsForm)
-            && form.Bounds.IntersectsWith(settingsForm.Bounds);
+            && OverlayInputBounds(form).IntersectsWith(settingsForm.Bounds);
         var shouldBeTopMost = OverlayZOrderPolicy.ShouldManagedOverlayBeTopMost(
             settings,
             settingsWindowActive,
@@ -1949,7 +1958,7 @@ internal sealed class OverlayManager : IDisposable
             var isSettingsWindow = ReferenceEquals(form, settingsForm);
             var intersectsSettingsWindow = settingsWindowVisible
                 && !isSettingsWindow
-                && form.Bounds.IntersectsWith(settingsForm.Bounds);
+                && OverlayInputBounds(form).IntersectsWith(settingsForm.Bounds);
             persistent.SetInputTransparentOverride(
                 OverlayZOrderPolicy.ShouldOverlayBeInputTransparent(
                     intrinsicallyTransparent,
@@ -1976,7 +1985,18 @@ internal sealed class OverlayManager : IDisposable
         return OverlayZOrderPolicy.ShouldProtectSettingsWindowInput(
             settingsWindowVisible,
             ReferenceEquals(form, settingsForm),
-            settingsWindowVisible && form.Bounds.IntersectsWith(settingsForm.Bounds));
+            settingsWindowVisible && OverlayInputBounds(form).IntersectsWith(settingsForm.Bounds));
+    }
+
+    private static Rectangle OverlayInputBounds(Form form)
+    {
+        var bounds = form.Bounds;
+        if (form is DesignV2LiveOverlayForm overlay)
+        {
+            bounds.Height = overlay.DiagnosticSurfaceHeight;
+        }
+
+        return bounds;
     }
 
     private bool TryGetVisibleSettingsForm(out Form settingsForm)

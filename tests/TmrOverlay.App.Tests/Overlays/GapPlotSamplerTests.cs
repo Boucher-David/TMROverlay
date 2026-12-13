@@ -7,6 +7,22 @@ namespace TmrOverlay.App.Tests.Overlays;
 public sealed class GapPlotSamplerTests
 {
     [Fact]
+    public void GraphScale_UsesTheCurrentConnectedSegmentWithinTheWindow()
+    {
+        var points = new (double Time, double Gap, bool StartsSegment)[]
+        {
+            (100d, 0.2d, true), (115d, 47.34d, false), (207d, 0.8d, true),
+            (280d, 1.26d, false), (306d, 1.02d, false), (307d, 52.72d, true)
+        };
+        var current = GapToLeaderPresentationRules.LatestVisibleSegment(points, 66.7d, 306d,
+            point => point.Time, point => point.StartsSegment).ToArray();
+
+        Assert.Equal(new[] { 306d, 280d, 207d }, current.Select(point => point.Time));
+        Assert.Equal(1.5d, GapToLeaderPresentationRules.ScaleCeiling(current.Max(point => point.Gap)));
+        Assert.Equal(30d, GapToLeaderPresentationRules.ScaleCeiling(26.85d));
+    }
+
+    [Fact]
     public void DenseTraceKeepsExtremaLapEdgesAndSegmentsWithinPlotResolution()
     {
         var points = Enumerable.Range(0, 18_000).Select(index => new GapPlotPoint(

@@ -48,12 +48,15 @@ internal sealed class LanTelemetryShare(
     private readonly AppPerformanceState _performance = performance;
     private readonly LiveOverlayWindowCaptureStore _windows = windows;
     private readonly OverlayFailureLogProvider _overlayFailures = overlayFailures;
+    private readonly SettingsInputTrace _settingsInput = new();
     private readonly SemaphoreSlim _lifecycle = new(1, 1);
     private WebApplication? _server;
     private bool _stopping;
     private string? _url;
 
     public string? Url => Volatile.Read(ref _url);
+
+    internal SettingsInputTrace? ActiveSettingsInputTrace => Url is null ? null : _settingsInput;
 
     public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
@@ -94,6 +97,7 @@ internal sealed class LanTelemetryShare(
 
             var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
             var authorization = Encoding.ASCII.GetBytes($"Bearer {token}");
+            _settingsInput.Reset();
             var feed = new Feed(this);
             var builder = WebApplication.CreateSlimBuilder();
             builder.Configuration.Sources.Clear();
@@ -192,6 +196,10 @@ internal sealed class LanTelemetryShare(
         {
             response = Results.Bytes(feed.Live(), "application/json");
         }
+        else if (path == "/api/settings-input")
+        {
+            response = Results.Json(feed.SettingsInput(), JsonOptions);
+        }
         else if (path.StartsWithSegments("/api/raw", out var file))
         {
             response = feed.RawFile(file.Value?.TrimStart('/') ?? string.Empty, context.Response);
@@ -223,6 +231,8 @@ internal sealed class LanTelemetryShare(
         private DateTimeOffset _refreshAt;
         private AppPerformanceSnapshot? _performance;
         private DateTimeOffset _performanceRefreshAt;
+
+        public SettingsInputTraceSnapshot SettingsInput() => owner._settingsInput.Snapshot();
 
         public byte[] Live()
         {
@@ -292,6 +302,7 @@ internal sealed class LanTelemetryShare(
                     capture.LastFrameCapturedAtUtc,
                     overlayErrors,
                     recentOverlayFailures = owner._overlayFailures.Snapshot(),
+                    settingsInput = SettingsInput(),
                     performance = ReadPerformance(now),
                     windows = owner._windows.Snapshot()
                 }

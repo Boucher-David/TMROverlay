@@ -21,6 +21,7 @@ internal sealed class LiveTelemetryStore : ILiveTelemetrySource, ILiveTelemetryS
     private readonly LiveFuelPerLapWindowEstimator _fuelPerLapWindowEstimator = new();
     private readonly LiveInputTraceHistory _inputTrace = new();
     private readonly LiveSdkLapHistory _sdkLapHistory = new();
+    private readonly LiveTeamDriverChangeTracker _teamDriverChanges = new();
     private readonly TirePaceHistory _tirePaceHistory;
     private readonly TireCrossoverTracker _tireCrossover;
     private readonly List<TirePaceLap> _earlierTireLaps = [];
@@ -109,6 +110,7 @@ internal sealed class LiveTelemetryStore : ILiveTelemetrySource, ILiveTelemetryS
                 _fuelPerLapWindowEstimator.Reset();
                 _inputTrace.Reset();
                 _sdkLapHistory.Reset();
+                _teamDriverChanges.Reset();
                 _tireCrossover.Reset();
                 _earlierTireLaps.Clear();
                 _earlierTireDecisions.Clear();
@@ -133,6 +135,7 @@ internal sealed class LiveTelemetryStore : ILiveTelemetrySource, ILiveTelemetryS
                     ? LiveFuelPerLapWindow.Empty
                     : _snapshot.FuelPerLapWindow,
                 RecentFocusLapTimes = sourceChanged ? [] : _snapshot.RecentFocusLapTimes,
+                TeamDriverChanges = sourceChanged ? null : _snapshot.TeamDriverChanges,
                 TireCrossover = sourceChanged ? null : _snapshot.TireCrossover
             };
         }
@@ -152,6 +155,7 @@ internal sealed class LiveTelemetryStore : ILiveTelemetrySource, ILiveTelemetryS
             _fuelPerLapWindowEstimator.Reset();
             _inputTrace.Reset();
             _sdkLapHistory.Reset();
+            _teamDriverChanges.Reset();
             _tireCrossover.Reset();
             _earlierTireLaps.Clear();
             _earlierTireDecisions.Clear();
@@ -189,6 +193,7 @@ internal sealed class LiveTelemetryStore : ILiveTelemetrySource, ILiveTelemetryS
                 _fuelPerLapWindowEstimator.Reset();
                 _inputTrace.Reset();
                 _sdkLapHistory.Reset();
+                _teamDriverChanges.Reset();
                 var evidence = _tireCrossover.Evidence();
                 _earlierTireLaps.AddRange(evidence.Laps);
                 _earlierTireDecisions.AddRange(evidence.Decisions);
@@ -209,6 +214,7 @@ internal sealed class LiveTelemetryStore : ILiveTelemetrySource, ILiveTelemetryS
                     ? _snapshot.FuelPerLapWindow
                     : LiveFuelPerLapWindow.Empty,
                 RecentFocusLapTimes = sameFuelBurnSession ? _snapshot.RecentFocusLapTimes : [],
+                TeamDriverChanges = sameFuelBurnSession ? _snapshot.TeamDriverChanges : null,
                 TireCrossover = sameFuelBurnSession ? _snapshot.TireCrossover : null
             };
         }
@@ -302,6 +308,9 @@ internal sealed class LiveTelemetryStore : ILiveTelemetrySource, ILiveTelemetryS
                 HasSessionInfoForCurrentCollection = _snapshot.HasSessionInfoForCurrentCollection,
                 FuelPerLapWindow = fuelPerLapWindow,
                 RecentFocusLapTimes = _sdkLapHistory.Observe(sample, models.Reference.FocusCarIdx),
+                TeamDriverChanges = _snapshot.HasSessionInfoForCurrentCollection
+                    ? _teamDriverChanges.Observe(_context, sample.CapturedAtUtc)
+                    : null,
                 TireCrossover = _tireCrossover.Observe(_context, sample, models)
             };
             _lastActiveSnapshot = _snapshot;

@@ -55,6 +55,25 @@ describe('standings browser rendering', () => {
     expect(contentText(currentOverlay.document)).not.toMatch(/\d(?:\.\d+)?L\b/i);
   });
 
+  it('shows a class-specific SOF and marks only the driver who just took over', async () => {
+    const model = standingsDisplayModel();
+    model.rows[2].headerDetail = '3 cars | SOF 2234 | 12.40 laps';
+    model.rows[4].cells[2] = '⇄ Focus Racer';
+    model.rows[4].driverChangedAtUtc = '2026-12-13T21:00:00Z';
+
+    currentOverlay = await renderBrowserOverlay('standings', {
+      live: freshLiveSnapshot({}),
+      model
+    });
+
+    const headers = [...currentOverlay.document.querySelectorAll('.class-header-detail')]
+      .map(element => element.textContent);
+    expect(headers).toEqual(['2 cars | 10.00 laps', '3 cars | SOF 2234 | 12.40 laps']);
+    const markedNames = [...currentOverlay.document.querySelectorAll('tbody td')]
+      .filter(element => element.textContent.includes('⇄'));
+    expect(markedNames.map(element => element.textContent)).toEqual(['⇄ Focus Racer']);
+  });
+
   it('marks partial standings rows for faded rendering', async () => {
     const model = standingsDisplayModel();
     model.rows[5] = carRow(

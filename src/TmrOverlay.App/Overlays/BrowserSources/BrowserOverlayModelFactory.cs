@@ -329,7 +329,8 @@ internal sealed class BrowserOverlayModelFactory
             now,
             browserSettings.MaximumRows,
             browserSettings.OtherClassRowsPerClass,
-            browserSettings.ClassSeparatorsEnabled);
+            browserSettings.ClassSeparatorsEnabled,
+            browserSettings.ClassStrengthOfFieldEnabled);
         var hasBodyRows = hasRenderableContent && viewModel.Rows.Count > 0;
         var columns = hasBodyRows
             ? BrowserColumnsWithValidationCapacity(browserSettings.Columns)
@@ -347,7 +348,8 @@ internal sealed class BrowserOverlayModelFactory
                     IsPendingGrid: row.IsPendingGrid,
                     CarClassColorHex: row.CarClassColorHex,
                     HeaderTitle: row.IsClassHeader ? row.Driver : null,
-                    HeaderDetail: row.IsClassHeader ? ClassHeaderDetail(row.Gap, row.Interval) : null,
+                    HeaderDetail: row.IsClassHeader ? row.ClassHeaderDetail : null,
+                    DriverChangedAtUtc: row.DriverChangedAtUtc,
                     CellTones: columns
                         .Select(column => StandingsCellTone(row, column.DataKey))
                         .ToArray()))
@@ -376,7 +378,7 @@ internal sealed class BrowserOverlayModelFactory
         {
             OverlayContentColumnSettings.DataClassPosition => row.IsClassHeader ? string.Empty : row.ClassPosition,
             OverlayContentColumnSettings.DataCarNumber => row.IsClassHeader ? string.Empty : row.CarNumber,
-            OverlayContentColumnSettings.DataDriver => row.Driver,
+            OverlayContentColumnSettings.DataDriver => row.DriverDisplay,
             OverlayContentColumnSettings.DataGap => row.IsClassHeader ? row.Gap : row.Gap,
             OverlayContentColumnSettings.DataInterval => row.Interval,
             OverlayContentColumnSettings.DataFastestLap => row.FastestLap,
@@ -3811,6 +3813,14 @@ internal sealed class BrowserOverlayModelFactory
         if (string.Equals(overlayId, StandingsOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase))
         {
             settings.Add(new(
+                OverlayOptionKeys.StandingsClassStrengthOfFieldEnabled,
+                OverlayContentColumnSettings.ContentEnabledForSession(
+                    overlay,
+                    OverlayOptionKeys.StandingsClassStrengthOfFieldEnabled,
+                    defaultEnabled: false,
+                    sessionKind),
+                session));
+            settings.Add(new(
                 "carsInClass",
                 overlay.GetIntegerOption(
                     OverlayOptionKeys.StandingsCarsInClass,
@@ -4138,11 +4148,6 @@ internal sealed class BrowserOverlayModelFactory
     private static string BrowserStatus(IReadOnlyList<BrowserOverlayHeaderItem> headerItems, string fallback)
     {
         return fallback;
-    }
-
-    private static string ClassHeaderDetail(params string[] parts)
-    {
-        return string.Join(" | ", parts.Where(part => !string.IsNullOrWhiteSpace(part)));
     }
 
     private static string FormatPosition(int? position)
@@ -4808,7 +4813,9 @@ internal sealed record BrowserOverlayDisplayRow(
     string? HeaderDetail,
     bool IsPlaceholder = false,
     int? RelativeLapDelta = null,
-    IReadOnlyList<string?>? CellTones = null);
+    IReadOnlyList<string?>? CellTones = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    DateTimeOffset? DriverChangedAtUtc = null);
 
 internal sealed record BrowserOverlayHeaderItem(
     string Key,

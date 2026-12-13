@@ -976,6 +976,13 @@ public sealed class StandingsOverlayViewModelTests
                 OverallLeaderProgressLaps = 90.50d,
                 RacePaceSeconds = 90d
             },
+            IRatingProjection = LiveIRatingProjectionModel.Empty with
+            {
+                ClassProjections =
+                [
+                    new LiveIRatingProjectionClass(4098, "GT3 Class", 2, 2234, [])
+                ]
+            },
             RaceProjection = LiveRaceProjectionModel.Empty with
             {
                 HasData = true,
@@ -997,7 +1004,7 @@ public sealed class StandingsOverlayViewModelTests
                 ClassGroups:
                 [
                     new LiveScoringClassGroup(4000, "GTP", "#33CEFF", false, gtpRows.Length, gtpRows),
-                    new LiveScoringClassGroup(4098, "GT3", "#FFDA59", true, gt3Rows.Length, gt3Rows)
+                    new LiveScoringClassGroup(4098, "GT3 Class", "#FFDA59", true, gt3Rows.Length, gt3Rows)
                 ],
                 Rows: allRows),
             Timing = LiveTimingModel.Empty with
@@ -1024,6 +1031,28 @@ public sealed class StandingsOverlayViewModelTests
             viewModel.Rows
                 .Where(row => row.IsClassHeader)
                 .Select(row => $"{row.Driver}:{row.Interval}"));
+        Assert.All(viewModel.Rows, row => Assert.Null(row.ClassStrengthOfField));
+        var withStrengthOfField = StandingsOverlayViewModel.From(
+            snapshot, now, maximumRows: 4, otherClassRowsPerClass: 1, showClassStrengthOfField: true);
+        Assert.Equal(
+            new[] { "2 cars | 9.50 laps", "2 cars | SOF 2234 | 8.60 laps" },
+            withStrengthOfField.Rows.Where(row => row.IsClassHeader).Select(row => row.ClassHeaderDetail));
+
+        var changedAt = now.AddMinutes(-2);
+        var withDriverChange = snapshot with
+        {
+            TeamDriverChanges = new Dictionary<int, DateTimeOffset>
+            {
+                [1] = now.AddMinutes(-5),
+                [11] = changedAt
+            }
+        };
+        var swapRows = StandingsOverlayViewModel.From(withDriverChange, now).Rows;
+        var recent = Assert.Single(swapRows, row => row.DriverChangedAtUtc is not null);
+        Assert.Equal("GT3 Focus", recent.Driver);
+        Assert.Equal("⇄ GT3 Focus", recent.DriverDisplay);
+        Assert.Equal(changedAt, recent.DriverChangedAtUtc);
+
     }
 
     [Fact]

@@ -1345,7 +1345,8 @@ internal static class Program
                 return ReviewStandingsModel(
                     OverlaySessionKind.Race,
                     classCount: 2,
-                    sourceOverride: "source: preview fixture two-class layout");
+                    sourceOverride: "source: preview fixture two-class layout",
+                    showClassDetailsFixture: true);
             }
 
             if (string.Equals(slug, "three-class", StringComparison.OrdinalIgnoreCase))
@@ -1749,7 +1750,8 @@ internal static class Program
         int otherClassRows = 2,
         bool startingGrid = false,
         int classCount = 2,
-        string? sourceOverride = null)
+        string? sourceOverride = null,
+        bool showClassDetailsFixture = false)
     {
         var normalizedMode = OverlayAvailabilityEvaluator.NormalizeSessionKind(previewMode);
         var isRace = normalizedMode == OverlaySessionKind.Race;
@@ -1762,7 +1764,7 @@ internal static class Program
         var selectedColumns = allColumns
             .Where(column => selectedColumnIds.Contains(column.Id))
             .ToArray();
-        var rows = ReviewStandingsRows(isRace, selectedColumns, showClassSeparators, otherClassRows, startingGrid, classCount);
+        var rows = ReviewStandingsRows(isRace, selectedColumns, showClassSeparators, otherClassRows, startingGrid, classCount, showClassDetailsFixture);
         var status = $"{(startingGrid ? "starting grid" : "scoring")} | {ReviewPreviewLabel(previewMode)}";
         var source = sourceOverride ?? (startingGrid
             ? "source: starting grid + live timing"
@@ -1832,7 +1834,8 @@ internal static class Program
         bool showClassSeparators,
         int otherClassRows,
         bool startingGrid,
-        int classCount)
+        int classCount,
+        bool showClassDetailsFixture)
     {
         if (columns.Count == 0)
         {
@@ -1865,7 +1868,8 @@ internal static class Program
 
         if (normalizedClassCount >= 2 && includeClassHeaders && showOtherClass)
         {
-            rows.Add(ReviewClassHeader("LMP2", isRace && !startingGrid ? "2 cars | 10.00 laps" : "2 cars", "#33CEFF"));
+            rows.Add(ReviewClassHeader("LMP2", showClassDetailsFixture ? "2 cars | SOF 2140 | 10.00 laps"
+                : isRace && !startingGrid ? "2 cars | 10.00 laps" : "2 cars", "#33CEFF"));
         }
 
         if (normalizedClassCount >= 2 && showOtherClass)
@@ -1885,7 +1889,8 @@ internal static class Program
 
         if (includeClassHeaders)
         {
-            rows.Add(ReviewClassHeader("GT3", isRace && !startingGrid ? "3 cars | 12.40 laps" : "3 cars", "#FFAA00"));
+            rows.Add(ReviewClassHeader("GT3", showClassDetailsFixture ? "3 cars | SOF 2234 | 12.40 laps"
+                : isRace && !startingGrid ? "3 cars | 12.40 laps" : "3 cars", "#FFAA00"));
         }
 
         rows.Add(ReviewStandingsDataRow(
@@ -1904,7 +1909,7 @@ internal static class Program
             columns,
             classPosition: "24",
             carNumber: "#3094",
-            driver: "Tech Mates Racing",
+            driver: showClassDetailsFixture ? "⇄ Tech Mates Racing" : "Tech Mates Racing",
             gap: isRace ? (startingGrid ? "--" : "+3.4") : string.Empty,
             interval: isRace ? (startingGrid ? "--" : "0.0") : string.Empty,
             fastestLap: startingGrid ? "--" : "1:54.228",
@@ -6624,7 +6629,7 @@ internal static class Program
             ],
             "standings" =>
             [
-                SettingsTableMatrixSpec("standings.content", SettingsTablePanelBounds(ColumnRows(OverlayContentColumnSettings.Standings).Count), ColumnRows(OverlayContentColumnSettings.Standings), OverlaySettingsFor(StandingsOverlayDefinition.Definition), useSessionColumns)
+                SettingsTableMatrixSpec("standings.content", SettingsTablePanelBounds(StandingsContentRows().Count), StandingsContentRows(), OverlaySettingsFor(StandingsOverlayDefinition.Definition), useSessionColumns)
             ],
             "gap-to-leader" =>
             [
@@ -6721,6 +6726,14 @@ internal static class Program
         bool useSessionColumns)
     {
         return new SettingsMatrixSpec(kind, bounds, rows, settings, useSessionColumns, rowHeight, rowGap, columns, true, useSessionColumns ? SettingsMatrixShortSessionColumns : [SettingsMatrixCompactVisibleColumn], false);
+    }
+
+    private static IReadOnlyList<SettingsMatrixRowSpec> StandingsContentRows()
+    {
+        var definition = OverlayContentColumnSettings.Standings;
+        return ColumnRows(definition)
+            .Concat(BlockRows(definition).Where(row => row.EnabledOptionKey == OverlayOptionKeys.StandingsClassStrengthOfFieldEnabled))
+            .ToArray();
     }
 
     private static IReadOnlyList<SettingsMatrixRowSpec> ColumnRows(OverlayContentDefinition definition)
@@ -8302,6 +8315,7 @@ internal static class Program
         if (string.Equals(overlayId, StandingsOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase))
         {
             AddEffectiveContentSetting(values, settings, OverlayOptionKeys.StandingsClassSeparatorsEnabled, defaultEnabled: true, sessionKind, session);
+            AddEffectiveContentSetting(values, settings, OverlayOptionKeys.StandingsClassStrengthOfFieldEnabled, defaultEnabled: false, sessionKind, session);
             AddEffectiveSetting(
                 values,
                 "carsInClass",
@@ -10284,7 +10298,11 @@ internal static class Program
 
     private static void ApplyStandingsVariantSettings(OverlaySettings settings, string slug)
     {
-        if (string.Equals(slug, "no-pit", StringComparison.OrdinalIgnoreCase))
+        if (slug == "two-class")
+        {
+            settings.SetBooleanOption(OverlayOptionKeys.StandingsClassStrengthOfFieldEnabled, true);
+        }
+        else if (string.Equals(slug, "no-pit", StringComparison.OrdinalIgnoreCase))
         {
             SetStandingsColumnEnabled(settings, OverlayContentColumnSettings.StandingsPitColumnId, false);
         }

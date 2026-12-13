@@ -1935,6 +1935,9 @@ function reviewHasRenderableContent(overlayId, overlayState, session) {
 
 function reviewRenderableContentRows(overlayId, session) {
   const rows = reviewEffectiveContentRows(overlayId);
+  if (overlayId === 'standings') {
+    return rows.filter((row) => row.key !== 'standings.class-strength-of-field.enabled');
+  }
   if (overlayId !== 'fuel-calculator') {
     return rows;
   }
@@ -2886,6 +2889,13 @@ function effectiveSettingsOverlayState(overlayId, overlayState, previewMode = 'o
     };
   }
 
+  if (overlayId === 'standings' && fixtureVariant(searchParams) === 'standings-two-class') {
+    effectiveState = {
+      ...effectiveState,
+      content: { ...(effectiveState.content || {}), 'standings.class-strength-of-field.enabled': true }
+    };
+  }
+
   if (overlayId === 'standings' && fixtureVariant(searchParams) === 'standings-focused-class-only') {
     effectiveState = {
       ...effectiveState,
@@ -3107,7 +3117,8 @@ function reviewEffectiveContentRows(overlayId) {
       ['standings.content.standings.interval.enabled', 'Previous interval', true],
       ['standings.content.standings.fastest-lap.enabled', 'Fastest lap', true],
       ['standings.content.standings.last-lap.enabled', 'Last lap', true],
-      ['standings.content.standings.pit.enabled', 'Pit status', true]
+      ['standings.content.standings.pit.enabled', 'Pit status', true],
+      ['standings.class-strength-of-field.enabled', 'Class strength of field', false]
     ],
     relative: [
       ['relative.content.relative.position.enabled', 'Relative position', true],
@@ -10648,11 +10659,11 @@ function standingsDisplayModel(previewLabel = 'review fixture', session = 'race'
           ]
     : raceColumns
     ? [
-        headerRow('LMP2', '2 cars | 10.00 laps', '#33CEFF'),
+        headerRow('LMP2', fixture === 'standings-two-class' ? '2 cars | SOF 2140 | 10.00 laps' : '2 cars | 10.00 laps', '#33CEFF'),
         carRow(['1', '#8', 'Kousuke Konishi', 'Leader', '-45.0', '1:45.884', '1:46.210', ''], { cellTones: [null, null, null, null, null, 'best-lap', null, null] }),
-        headerRow('GT3', '3 cars | 12.40 laps', '#FFAA00'),
+        headerRow('GT3', fixture === 'standings-two-class' ? '3 cars | SOF 2234 | 12.40 laps' : '3 cars | 12.40 laps', '#FFAA00'),
         carRow(['1', '#000', 'Kauan Vigliazzi Teixeira Lemos', 'Leader', '-2.0', '1:53.112', '1:53.112', ''], { cellTones: [null, null, null, null, null, 'best-lap', 'best-lap', null] }),
-        carRow(['24', '#3094', 'Tech Mates Racing', '+3.4', '0.0', '1:54.228', '1:54.228', ''], { isReference: true, cellTones: [null, null, null, null, null, 'personal-best', 'personal-best', null] }),
+        carRow(['24', '#3094', fixture === 'standings-two-class' ? '⇄ Tech Mates Racing' : 'Tech Mates Racing', '+3.4', '0.0', '1:54.228', '1:54.228', ''], { isReference: true, cellTones: [null, null, null, null, null, 'personal-best', 'personal-best', null] }),
         carRow(['49', '#60', 'Tommie Wittens', '+8.9', '+5.5', '1:55.480', '1:56.004', 'IN'], { isPit: true })
       ]
     : [

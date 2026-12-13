@@ -9,6 +9,47 @@ namespace TmrOverlay.App.Tests.Telemetry;
 public sealed class LiveTelemetryStoreTests
 {
     [Fact]
+    public void RecordFrame_TracksDriverChangeOnlyWithinTheSameTeamAndSession()
+    {
+        var store = new LiveTelemetryStore();
+        var start = DateTimeOffset.Parse("2026-12-13T21:00:00Z");
+        store.MarkCollectionStarted("team-race", start);
+
+        void Observe(int team, int user, int session, int seconds, bool isTeamRace = true)
+        {
+            store.ApplySessionInfo($$"""
+                WeekendInfo:
+                 TeamRacing: {{(isTeamRace ? 1 : 0)}}
+                SessionInfo:
+                 CurrentSessionNum: {{session}}
+                 Sessions:
+                 - SessionNum: {{session}}
+                   SessionType: Race
+                DriverInfo:
+                 Drivers:
+                 - CarIdx: 7
+                   TeamID: {{team}}
+                   UserID: {{user}}
+                   UserName: Driver
+                """);
+            store.RecordFrame(CreateSample(capturedAtUtc: start.AddSeconds(seconds)));
+        }
+
+        Observe(17, 101, 1, 0);
+        Assert.Null(store.Snapshot().TeamDriverChanges);
+        Observe(17, 202, 1, 5);
+        Assert.Equal(start.AddSeconds(5), Assert.Single(store.Snapshot().TeamDriverChanges!).Value);
+        Observe(17, 202, 1, 7);
+        Assert.Equal(start.AddSeconds(5), Assert.Single(store.Snapshot().TeamDriverChanges!).Value);
+        Observe(18, 303, 1, 9);
+        Assert.Null(store.Snapshot().TeamDriverChanges);
+        Observe(18, 404, 2, 12);
+        Assert.Null(store.Snapshot().TeamDriverChanges);
+        Observe(18, 505, 2, 15, isTeamRace: false);
+        Assert.Null(store.Snapshot().TeamDriverChanges);
+    }
+
+    [Fact]
     public void LiveFuelSnapshot_FromKeepsFuelUseDiagnosticUntilMeasuredLap()
     {
         var context = new HistoricalSessionContext

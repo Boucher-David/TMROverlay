@@ -41,6 +41,7 @@ describe('data contract settings mapping', () => {
     expect(standings.footerRows).toEqual(['Focus lap times', ...sdkChromeOptions.footer.map(([, label]) => label)]);
     expect(contentRow(standings, 'Class gap').enabled).toBe(false);
     expect(contentRow(standings, 'Driver').enabled).toBe(true);
+    expect(contentRow(standings, 'Class strength of field').enabled).toBe(false);
 
     const relative = overlay(config, 'relative');
     expect(relative.carsEachSide).toBe(3);

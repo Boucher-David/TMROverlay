@@ -691,6 +691,17 @@
           "gaps": ["Windows native render replay from this compact snapshot is still missing"]
         },
         {
+          "id": "standings-class-details-and-driver-change",
+          "family": "content-toggles",
+          "tier": "tier1-ci-contract-fixtures",
+          "status": "partial",
+          "surfaces": ["windowsNative", "browserReview", "localhostObs"],
+          "testFiles": ["tests/TmrOverlay.App.Tests/Overlays/StandingsOverlayViewModelTests.cs", "tests/TmrOverlay.App.Tests/Telemetry/LiveTelemetryStoreTests.cs", "tests/browser-overlays/standingsRendering.test.js"],
+          "captureTargets": ["standings/two-class"],
+          "assertions": ["class rows use class-specific finish projections", "class SOF is optional and belongs to its own rated class", "a same-entry driver swap displays for five minutes"],
+          "gaps": ["An actual team driver swap has not yet been captured on Windows."]
+        },
+        {
           "id": "standings-starting-grid-real-data",
           "family": "real-data-window",
           "tier": "tier2-capture-derived-replay",

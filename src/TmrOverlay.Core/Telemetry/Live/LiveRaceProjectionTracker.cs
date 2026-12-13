@@ -93,7 +93,8 @@ internal sealed class LiveRaceProjectionTracker
             context,
             models,
             referenceClassPace,
-            overallLeaderPace,
+            finishLap,
+            overallLeaderPace.Value,
             context.Car.CarClassShortName)
             .ToArray();
 
@@ -150,7 +151,8 @@ internal sealed class LiveRaceProjectionTracker
         HistoricalSessionContext context,
         LiveRaceModels models,
         PaceSelection referenceClassPace,
-        PaceSelection overallLeaderPace,
+        double? overallFinishLap,
+        double? overallPaceSeconds,
         string? fallbackClassName)
     {
         var scoring = models.Scoring;
@@ -161,18 +163,27 @@ internal sealed class LiveRaceProjectionTracker
 
         foreach (var group in scoring.ClassGroups)
         {
-            var isReferenceClass = group.IsReferenceClass;
-            var pace = isReferenceClass && referenceClassPace.Value is not null
+            var leader = group.Rows
+                .OrderBy(row => row.ClassPosition ?? int.MaxValue)
+                .ThenBy(row => row.OverallPosition ?? int.MaxValue)
+                .FirstOrDefault();
+            var leaderTiming = leader is null ? null : models.Timing.OverallRows
+                .FirstOrDefault(row => row.CarIdx == leader.CarIdx);
+            var pace = group.IsReferenceClass && referenceClassPace.Value is not null
                 ? referenceClassPace
-                : SelectScoringClassPace(group, overallLeaderPace);
-            double? classProgress = isReferenceClass
-                ? models.RaceProgress.ClassLeaderProgressLaps
-                : null;
+                : SelectScoringClassPace(leader);
+            var classProgress = leaderTiming?.ProgressLaps
+                ?? (group.IsReferenceClass ? models.RaceProgress.ClassLeaderProgressLaps : null)
+                ?? leader?.LapsComplete;
             var lapsRemaining = EstimateClassLapsRemaining(
                 context,
                 models.Session,
                 classProgress,
-                pace.Value);
+                pace.Value,
+                models.RaceProgress.OverallLeaderProgressLaps,
+                overallFinishLap,
+                overallPaceSeconds,
+                leader?.OverallPosition == 1);
             yield return new LiveClassRaceProjection(
                 CarClass: group.CarClass,
                 ClassName: string.IsNullOrWhiteSpace(group.ClassName)
@@ -186,14 +197,8 @@ internal sealed class LiveRaceProjectionTracker
         }
     }
 
-    private static PaceSelection SelectScoringClassPace(
-        LiveScoringClassGroup group,
-        PaceSelection overallLeaderPace)
+    private static PaceSelection SelectScoringClassPace(LiveScoringRow? leader)
     {
-        var leader = group.Rows
-            .OrderBy(row => row.ClassPosition ?? int.MaxValue)
-            .ThenBy(row => row.OverallPosition ?? int.MaxValue)
-            .FirstOrDefault();
         if (LiveRaceProgressProjector.ValidLapTime(leader?.LastLapTimeSeconds) is { } lastLap)
         {
             return new PaceSelection(lastLap, "class leader last lap", 0.35d);
@@ -204,52 +209,53 @@ internal sealed class LiveRaceProjectionTracker
             return new PaceSelection(bestLap, "class leader best lap", 0.25d);
         }
 
-        return overallLeaderPace.Value is not null
-            ? new PaceSelection(overallLeaderPace.Value, overallLeaderPace.Source, overallLeaderPace.Confidence)
-            : PaceSelection.Unavailable;
+        return PaceSelection.Unavailable;
     }
 
     private static RaceLapEstimate EstimateClassLapsRemaining(
         HistoricalSessionContext context,
         LiveSessionModel session,
         double? classLeaderProgress,
-        double? paceSeconds)
+        double? paceSeconds,
+        double? overallLeaderProgress,
+        double? overallFinishLap,
+        double? overallPaceSeconds,
+        bool leadsOverall)
     {
-        if (session.SessionState is { } sessionState && sessionState >= 5)
+        if (IsRacePreGreen(context, session))
+        {
+            return new RaceLapEstimate(null, "unavailable");
+        }
+
+        if (session.SessionState is >= 6)
         {
             return new RaceLapEstimate(0d, "session ended");
         }
 
-        if (ValidLapCount(session.SessionLapsRemain) is { } lapsRemaining)
+        if (leadsOverall && ValidLapCount(session.SessionLapsRemain) is { } lapsRemaining)
         {
             return new RaceLapEstimate(lapsRemaining, "session laps remain");
         }
 
-        if (!IsTimedOrUnlimitedSession(context, session)
-            && ValidLapCount(session.SessionLapsTotal) is { } lapTotal)
+        if (classLeaderProgress is { } progress
+            && overallLeaderProgress is { } overallProgress
+            && overallFinishLap is { } finish
+            && finish >= overallProgress
+            && LiveRaceProgressProjector.ValidLapTime(overallPaceSeconds) is { } overallPace
+            && LiveRaceProgressProjector.ValidLapTime(paceSeconds) is { } classPace)
         {
-            return new RaceLapEstimate(
-                classLeaderProgress is { } progress
-                    ? Math.Max(0d, lapTotal - progress)
-                    : lapTotal,
-                "session lap total");
+            var secondsToFinish = (finish - overallProgress) * overallPace;
+            var finishProgress = Math.Ceiling(progress + secondsToFinish / classPace - 0.000001d);
+            return new RaceLapEstimate(Math.Max(0d, finishProgress - progress), "projected class finish");
         }
 
-        if (!IsRacePreGreen(context, session)
-            && session.SessionTimeRemainSeconds is { } remaining
+        if (session.SessionTimeRemainSeconds is { } remaining
             && remaining > 0d
             && LiveRaceProgressProjector.ValidLapTime(paceSeconds) is { } pace)
         {
-            if (classLeaderProgress is { } progress)
-            {
-                return new RaceLapEstimate(
-                    Math.Max(0d, Math.Ceiling(progress + remaining / pace) - progress),
-                    "timed class estimate");
-            }
-
-            return new RaceLapEstimate(
-                Math.Ceiling(remaining / pace + 1d),
-                "timed class estimate");
+            var current = classLeaderProgress ?? 0d;
+            var finishProgress = Math.Ceiling(current + remaining / pace);
+            return new RaceLapEstimate(Math.Max(0d, finishProgress - current), "timed class estimate");
         }
 
         return new RaceLapEstimate(null, "unavailable");
@@ -269,7 +275,8 @@ internal sealed class LiveRaceProjectionTracker
                 ?? raceProgress.StrategyCarProgressLaps;
         }
 
-        if (ValidLapCount(session.SessionLapsTotal) is { } lapTotal)
+        if (!IsTimedOrUnlimitedSession(context, session)
+            && ValidLapCount(session.SessionLapsTotal) is { } lapTotal)
         {
             return lapTotal;
         }

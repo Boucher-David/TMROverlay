@@ -264,7 +264,12 @@ internal sealed class StandingsForm : PersistentOverlayForm
                     DateTimeOffset.UtcNow,
                     CarsInClass(),
                     OtherClassRowsPerClass(),
-                    ClassSeparatorsEnabled());
+                    ClassSeparatorsEnabled(),
+                    OverlayContentColumnSettings.ContentEnabledForSession(
+                        _settings,
+                        OverlayOptionKeys.StandingsClassStrengthOfFieldEnabled,
+                        defaultEnabled: false,
+                        OverlayAvailabilityEvaluator.CurrentSessionKind(snapshot)));
                 viewModelSucceeded = true;
             }
             finally
@@ -598,6 +603,7 @@ internal sealed class StandingsForm : PersistentOverlayForm
             OverlayContentColumnSettings.ColumnsFor(_settings, OverlayContentColumnSettings.Standings)
                 .Select(column => $"{column.Id}:{column.DataKey}:{column.Enabled}:{column.Order}:{column.Width}:{column.Alignment}")
                 .Prepend(ClassSeparatorsEnabled() ? "true" : "false")
+                .Prepend(_settings.GetBooleanOption(OverlayOptionKeys.StandingsClassStrengthOfFieldEnabled, false).ToString())
                 .Prepend(OtherClassRowsPerClass().ToString(CultureInfo.InvariantCulture))
                 .Prepend(CarsInClass().ToString(CultureInfo.InvariantCulture))
                 .Prepend(OverlayChromeSettings.SettingsSignature(_settings)));
@@ -609,7 +615,9 @@ internal sealed class StandingsForm : PersistentOverlayForm
         {
             OverlayContentColumnSettings.DataClassPosition => row.ClassPosition,
             OverlayContentColumnSettings.DataCarNumber => row.CarNumber,
-            OverlayContentColumnSettings.DataDriver => row.Driver,
+            OverlayContentColumnSettings.DataDriver when row.ClassStrengthOfField is { } sof =>
+                FormattableString.Invariant($"{row.Driver} | SOF {sof}"),
+            OverlayContentColumnSettings.DataDriver => row.DriverDisplay,
             OverlayContentColumnSettings.DataGap => row.Gap,
             OverlayContentColumnSettings.DataInterval => row.Interval,
             OverlayContentColumnSettings.DataFastestLap => row.FastestLap,

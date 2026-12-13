@@ -112,6 +112,7 @@ internal static class OverlayContentColumnSettings
     public const string RelativeGapColumnId = "relative.gap";
     public const string RelativePitColumnId = "relative.pit";
     public const string StandingsClassSeparatorBlockId = "standings.class-separators";
+    public const string StandingsClassStrengthOfFieldBlockId = "standings.class-strength-of-field";
     public const string FuelCalculatorRacePlanBlockId = "fuel-calculator.race.plan";
     public const string FuelCalculatorRaceFuelBlockId = "fuel-calculator.race.fuel";
     public const string FuelCalculatorStintTargetsBlockId = "fuel-calculator.race.stint-targets";
@@ -221,7 +222,13 @@ internal static class OverlayContentColumnSettings
             CountLabel: "Other-class cars",
             DefaultCount: 2,
             MinimumCount: 0,
-            MaximumCount: 6)
+            MaximumCount: 6),
+        new(
+            StandingsClassStrengthOfFieldBlockId,
+            "Class strength of field",
+            "Show the rating-based strength of field alongside each class's car count when available.",
+            OverlayOptionKeys.StandingsClassStrengthOfFieldEnabled,
+            DefaultEnabled: false)
     ]);
 
     public static OverlayContentDefinition Relative { get; } = new(

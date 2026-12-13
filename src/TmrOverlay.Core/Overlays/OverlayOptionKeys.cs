@@ -30,6 +30,7 @@ internal static class OverlayOptionKeys
     public const string RadarMulticlassWarningSeconds = "radar.multiclass-warning-seconds";
     public const string RadarVisibilitySeconds = "radar.visibility-seconds";
     public const string StandingsClassSeparatorsEnabled = "standings.class-separators.enabled";
+    public const string StandingsClassStrengthOfFieldEnabled = "standings.class-strength-of-field.enabled";
     public const string StandingsCarsInClass = "standings.cars-in-class";
     public const string StandingsOtherClassRows = "standings.other-class-rows";
     public const string StandingsColumnClassWidth = "standings.column.cls-width";

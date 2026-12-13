@@ -748,7 +748,12 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             now,
             maximumRows: carsInClass,
             otherClassRowsPerClass: otherRows,
-            showClassSeparators: showClassSeparators);
+            showClassSeparators: showClassSeparators,
+            showClassStrengthOfField: OverlayContentColumnSettings.ContentEnabledForSession(
+                _settings,
+                OverlayOptionKeys.StandingsClassStrengthOfFieldEnabled,
+                defaultEnabled: false,
+                sessionKind));
         var visibleColumns = OverlayContentColumnSettings.VisibleColumnsFor(_settings, OverlayContentColumnSettings.Standings, sessionKind);
         var table = StandingsTableBodyFrom(viewModel, visibleColumns);
         return new DesignV2OverlayModel(
@@ -776,7 +781,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             row.IsPartial ? DesignV2Evidence.Partial : DesignV2Evidence.Measured,
             row.CarClassColorHex,
             row.IsClassHeader ? row.Driver : string.Empty,
-            row.IsClassHeader ? ClassHeaderDetail(row) : string.Empty,
+            row.IsClassHeader ? row.ClassHeaderDetail : string.Empty,
             CellForegrounds: CellForegroundsForStandingsRow(row, visibleColumns),
             IsPit: !string.IsNullOrWhiteSpace(row.Pit),
             IsPendingGrid: row.IsPendingGrid,
@@ -843,7 +848,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         {
             [OverlayContentColumnSettings.DataClassPosition] = row.IsClassHeader ? string.Empty : row.ClassPosition,
             [OverlayContentColumnSettings.DataCarNumber] = row.IsClassHeader ? string.Empty : row.CarNumber,
-            [OverlayContentColumnSettings.DataDriver] = row.Driver,
+            [OverlayContentColumnSettings.DataDriver] = row.DriverDisplay,
             [OverlayContentColumnSettings.DataGap] = row.Gap,
             [OverlayContentColumnSettings.DataInterval] = row.Interval,
             [OverlayContentColumnSettings.DataFastestLap] = row.FastestLap,
@@ -907,14 +912,6 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
                 && row.IsRecentCarBestLap
             || string.Equals(dataKey, OverlayContentColumnSettings.DataLastLap, StringComparison.Ordinal)
                 && row.IsRecentCarBestLastLap;
-    }
-
-    private static string ClassHeaderDetail(StandingsOverlayRowViewModel row)
-    {
-        var parts = new[] { row.Gap, row.Interval }
-            .Where(part => !string.IsNullOrWhiteSpace(part))
-            .ToArray();
-        return string.Join(" | ", parts);
     }
 
     private static string ClassHeaderDisplayText(string? value)

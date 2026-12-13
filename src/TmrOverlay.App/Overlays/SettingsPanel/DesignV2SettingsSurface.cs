@@ -870,7 +870,7 @@ internal sealed partial class DesignV2SettingsSurface : Control
                 AddContentMatrixControls(settings, relativeRows, relativeContentRect, UseContentSessionColumns(definition));
                 break;
             case "standings":
-                var standingsRows = ColumnContentRows(settings, OverlayContentColumnSettings.Standings);
+                var standingsRows = StandingsContentRows(settings);
                 var standingsContentRect = ContentTablePanelBounds(standingsRows.Count);
                 AddContentMatrixControls(settings, standingsRows, standingsContentRect, UseContentSessionColumns(definition));
                 break;
@@ -1530,7 +1530,7 @@ internal sealed partial class DesignV2SettingsSurface : Control
                 DrawContentMatrix(graphics, settings, "Content Display", relativeRows, relativeContentRect, UseContentSessionColumns(definition));
                 break;
             case "standings":
-                var standingsRows = ColumnContentRows(settings, OverlayContentColumnSettings.Standings);
+                var standingsRows = StandingsContentRows(settings);
                 var standingsContentRect = ContentTablePanelBounds(standingsRows.Count);
                 DrawContentMatrix(graphics, settings, "Content Display", standingsRows, standingsContentRect, UseContentSessionColumns(definition));
                 break;
@@ -2132,6 +2132,15 @@ internal sealed partial class DesignV2SettingsSurface : Control
     private OverlaySettings TrackMapSettings()
     {
         return OverlaySettingsFor(TrackMapOverlayDefinition.Definition);
+    }
+
+    private IReadOnlyList<ContentMatrixRow> StandingsContentRows(OverlaySettings settings)
+    {
+        var definition = OverlayContentColumnSettings.Standings;
+        return ColumnContentRows(settings, definition)
+            .Concat(BlockContentRows(settings, definition)
+                .Where(row => row.EnabledOptionKey == OverlayOptionKeys.StandingsClassStrengthOfFieldEnabled))
+            .ToArray();
     }
 
     private IReadOnlyList<ContentMatrixRow> ColumnContentRows(OverlaySettings settings, OverlayContentDefinition contentDefinition)

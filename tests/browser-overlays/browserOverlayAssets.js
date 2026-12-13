@@ -1183,7 +1183,8 @@ function settingsContentRows(id, overlayState = {}) {
         enabled('Previous interval'),
         enabled('Fastest lap'),
         enabled('Last lap'),
-        enabled('Pit status')
+        enabled('Pit status'),
+        enabled('Class strength of field', false)
       ];
     case 'relative':
       return [
@@ -1344,7 +1345,8 @@ function settingsContentOptionKey(id, label) {
       'Last lap': 'standings.content.standings.last-lap.enabled',
       'Pit status': 'standings.content.standings.pit.enabled',
       'Multiclass sections': 'standings.class-separators.enabled',
-      'Class separators': 'standings.class-separators.enabled'
+      'Class separators': 'standings.class-separators.enabled',
+      'Class strength of field': 'standings.class-strength-of-field.enabled'
     },
     relative: {
       'Relative position': 'relative.content.relative.position.enabled',

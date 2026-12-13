@@ -25,6 +25,8 @@ internal sealed record LiveTelemetrySnapshot(
 
     public TireCrossoverReport? TireCrossover { get; init; }
 
+    public IReadOnlyDictionary<int, DateTimeOffset>? TeamDriverChanges { get; init; }
+
     public IReadOnlyList<LiveSdkLapTime> RecentFocusLapTimes { get; init; } = [];
 
 

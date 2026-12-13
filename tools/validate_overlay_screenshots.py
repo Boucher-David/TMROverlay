@@ -7750,7 +7750,8 @@ def validate_standings_rows_for_variant(
                 failures.append(f"{path}: standings starting-grid expected one #60 pending-grid row")
         return
 
-    for token in ("LMP2", "2 CARS", "GT3", "3 CARS", "#8 Kousuke Konishi", "#000 Kauan Vigliazzi Teixeira Lemos", "#3094 Tech Mates Racing", "#60 Tommie Wittens"):
+    reference_text = "#3094 ⇄ Tech Mates Racing" if slug == "two-class" else "#3094 Tech Mates Racing"
+    for token in ("LMP2", "2 CARS", "GT3", "3 CARS", "#8 Kousuke Konishi", "#000 Kauan Vigliazzi Teixeira Lemos", reference_text, "#60 Tommie Wittens"):
         require_any_text(path, f"standings text {token!r}", row_texts, token, failures)
     if mode == "race":
         for token in ("Leader", "+3.4", "+5.5", "+8.9"):
@@ -7801,6 +7802,8 @@ def validate_standings_class_header_visible_contract(
 def expected_standings_class_header_visible_texts(mode: str, slug: str) -> list[str]:
     if slug == "class-separators-off":
         return []
+    if slug == "two-class":
+        return ["LMP2 2 CARS | SOF 2140 | 10.00 LAPS", "GT3 3 CARS | SOF 2234 | 12.40 LAPS"]
 
     classes: list[tuple[str, str, str]] = [
         ("LMP2", "2 CARS", "10.00 LAPS"),

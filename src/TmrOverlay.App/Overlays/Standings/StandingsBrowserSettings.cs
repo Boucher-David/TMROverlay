@@ -7,6 +7,7 @@ namespace TmrOverlay.App.Overlays.Standings;
 internal sealed record StandingsBrowserSettings(
     int MaximumRows,
     bool ClassSeparatorsEnabled,
+    bool ClassStrengthOfFieldEnabled,
     int OtherClassRowsPerClass,
     IReadOnlyList<OverlayContentBrowserColumn> Columns)
 {
@@ -17,6 +18,7 @@ internal sealed record StandingsBrowserSettings(
     public static StandingsBrowserSettings Default { get; } = new(
         MaximumRows: DefaultMaximumRows,
         ClassSeparatorsEnabled: true,
+        ClassStrengthOfFieldEnabled: false,
         OtherClassRowsPerClass: 2,
         Columns: OverlayContentColumnSettings.BrowserColumnsFor(null, OverlayContentColumnSettings.Standings));
 
@@ -38,6 +40,11 @@ internal sealed record StandingsBrowserSettings(
                 minimum: MinimumCarsInClass,
                 maximum: MaximumCarsInClass) ?? Default.MaximumRows,
             ClassSeparatorsEnabled: classSeparatorsEnabled,
+            ClassStrengthOfFieldEnabled: standings is not null && OverlayContentColumnSettings.ContentEnabledForSession(
+                standings,
+                OverlayOptionKeys.StandingsClassStrengthOfFieldEnabled,
+                defaultEnabled: false,
+                sessionKind),
             OtherClassRowsPerClass: classSeparatorsEnabled
                 ? standings?.GetIntegerOption(
                     OverlayOptionKeys.StandingsOtherClassRows,

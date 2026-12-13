@@ -9047,7 +9047,8 @@ internal static class Program
             configuredWidth = column.ConfiguredWidth,
             renderedWidth = column.RenderedWidth,
             alignment = column.Alignment,
-            bounds = RectEvidence(column.Bounds)
+            bounds = RectEvidence(column.Bounds),
+            textBounds = RectEvidence(column.TextBounds)
         };
     }
 
@@ -9124,6 +9125,7 @@ internal static class Program
             foreground = cell.Foreground,
             background = cell.Background,
             bounds = RectEvidence(cell.Bounds),
+            textBounds = cell.TextBounds is { } textBounds ? RectEvidence(textBounds) : null,
             textMetrics = NativeCellTextMetrics(cell)
         };
     }

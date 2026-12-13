@@ -716,8 +716,8 @@
           "status": "covered",
           "surfaces": ["browserReview", "localhostObs", "windowsNative"],
           "artifacts": ["browser-overlays/standings/min-scale.png", "localhost-overlays/standings/min-scale.png", "native-overlays/standings-min-scale.png"],
-          "testFiles": ["tests/browser-overlays/reviewServerContracts.test.js", "tests/browser-overlays/browserOverlayPlaywright.pw.spec.js", "tools/browser-review/render-screenshots.mjs", "tools/TmrOverlay.WindowsScreenshots/Program.cs", "tools/validate_overlay_screenshots.py"],
-          "assertions": ["scalePercent=60 preserves enabled columns", "rightmost enabled cell fits", "table geometry scales instead of dropping columns"]
+          "testFiles": ["tests/browser-overlays/reviewServerContracts.test.js", "tests/browser-overlays/browserOverlayPlaywright.pw.spec.js", "tests/TmrOverlay.App.Tests/Overlays/DesignV2TableRenderingTests.cs", "tools/browser-review/render-screenshots.mjs", "tools/TmrOverlay.WindowsScreenshots/Program.cs", "tools/validate_overlay_screenshots.py"],
+          "assertions": ["scalePercent=60 preserves enabled columns", "rightmost enabled cell fits and preserves the shared text inset at scale", "each column header and body cell use the same horizontal text bounds", "table geometry scales instead of dropping columns"]
         },
         {
           "id": "standings-obs-readiness",
@@ -808,8 +808,8 @@
           "status": "covered",
           "surfaces": ["browserReview", "localhostObs", "windowsNative"],
           "artifacts": ["browser-overlays/relative/min-scale.png", "localhost-overlays/relative/min-scale.png", "native-overlays/relative-min-scale.png"],
-          "testFiles": ["tools/browser-review/render-screenshots.mjs", "tools/TmrOverlay.WindowsScreenshots/Program.cs", "tools/validate_overlay_screenshots.py"],
-          "assertions": ["scalePercent=60 preserves configured columns and rows", "rightmost evidence fits", "table geometry scales without responsive column hiding"]
+          "testFiles": ["tests/browser-overlays/browserOverlayPlaywright.pw.spec.js", "tests/TmrOverlay.App.Tests/Overlays/DesignV2TableRenderingTests.cs", "tools/browser-review/render-screenshots.mjs", "tools/TmrOverlay.WindowsScreenshots/Program.cs", "tools/validate_overlay_screenshots.py"],
+          "assertions": ["scalePercent=60 preserves configured columns and rows", "rightmost timing or Pit text fits with the shared text inset at scale", "each column header and body cell use the same horizontal text bounds", "table geometry scales without responsive column hiding"]
         },
         {
           "id": "relative-obs-readiness",

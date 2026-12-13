@@ -74,6 +74,61 @@ test.describe('browser overlay Playwright integration', () => {
     expect(fit.escaped).toEqual([]);
   });
 
+  for (const [overlayId, lastLabel, model] of [
+    ['standings', 'PIT', standingsDisplayModel()],
+    ['relative', 'Est', relativeDisplayModel({
+      columns: relativeDisplayModel().columns.map((column, index) => index === 2
+        ? { ...column, label: 'Est', dataKey: 'gap', width: overlayGeometry().tableGeometry.relativeDeltaWidth }
+        : column)
+    })]
+  ]) {
+    for (const scale of [1, 0.6]) {
+      test(`aligns ${overlayId} headers and keeps ${lastLabel} inset at ${scale * 100}%`, async ({ page }, testInfo) => {
+        await installBrowserOverlayRoutes(page, overlayId, { live: freshLiveSnapshot({}), model });
+        await page.setViewportSize({ width: 720, height: 520 });
+        await page.goto(`http://localhost:8765/overlays/${overlayId}`);
+        await page.addStyleTag({ content: `.overlay { transform: scale(${scale}); transform-origin: top left; }` });
+
+        await expect(page.locator('thead th').last()).toHaveText(lastLabel);
+        const geometry = await page.locator('table').evaluate((table, renderScale) => {
+          const textLayout = (cell) => {
+            const rect = cell.getBoundingClientRect();
+            const style = getComputedStyle(cell);
+            const leftInset = Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.borderLeftWidth);
+            const rightInset = Number.parseFloat(style.paddingRight) + Number.parseFloat(style.borderRightWidth);
+            return {
+              left: rect.left + leftInset * renderScale,
+              right: rect.right - rightInset * renderScale,
+              align: style.textAlign,
+              fits: cell.scrollWidth <= cell.clientWidth + 1
+            };
+          };
+          return {
+            headings: Array.from(table.querySelectorAll('th'), textLayout),
+            rows: Array.from(table.querySelectorAll('tbody tr:not(.class-header)'), (row) =>
+              Array.from(row.cells, textLayout)),
+            right: table.getBoundingClientRect().right
+          };
+        }, scale);
+
+        expect(geometry.rows).not.toHaveLength(0);
+        for (const row of geometry.rows) {
+          expect(row).toHaveLength(geometry.headings.length);
+          for (const [index, cell] of row.entries()) {
+            const heading = geometry.headings[index];
+            expect(cell.align).toBe(heading.align);
+            expect(cell.left).toBeCloseTo(heading.left, 2);
+            expect(cell.right).toBeCloseTo(heading.right, 2);
+            expect(heading.fits).toBe(true);
+          }
+        }
+        expect(geometry.right - geometry.headings.at(-1).right)
+          .toBeCloseTo(overlayGeometry().tableGeometry.rightmostCellInsetMin * scale, 2);
+        await page.locator('.overlay').screenshot({ path: testInfo.outputPath('table.png') });
+      });
+    }
+  }
+
   test('fits standings rows inside advertised OBS browser source height', async ({ page }) => {
     const model = standingsDisplayModel({ rows: standingsRecommendedBrowserSourceRows() });
     const sourceSize = settingsBrowserSourceSize('standings', {

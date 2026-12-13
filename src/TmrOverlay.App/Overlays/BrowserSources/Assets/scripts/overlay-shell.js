@@ -2,6 +2,7 @@
     const geometry = {{GEOMETRY_JSON}};
     const gapGraphGeometry = geometry?.gapGraph || {};
     const metricRowsGeometry = geometry?.metricRows || {};
+    const tableGeometry = geometry.tableGeometry;
     const streamChatGeometry = geometry?.streamChat || {};
     const overlaySizesGeometry = geometry?.overlaySizes || {};
     const overlayEl = document.querySelector('.overlay');
@@ -141,7 +142,8 @@
       const colGroup = fixedWidth > 0
         ? `<colgroup>${headers.map((header) => `<col style="${columnWidthDeclaration(header)}">`).join('')}</colgroup>`
         : '';
-      const headerHtml = headers.map((header) => `<th${cellStyle(header)}>${escapeHtml(header.label)}</th>`).join('');
+      const headerHtml = headers.map((header, index) =>
+        `<th${cellStyle(header, index === headers.length - 1)}>${escapeHtml(header.label)}</th>`).join('');
       const rowHtml = rows.map((row) => {
         const classes = [
           row.isFocus || row.isReference || row.isReferenceCar ? 'focus' : '',
@@ -157,7 +159,8 @@
           return `<tr class="${classes}"${classHeaderStyle(row)}><td colspan="${Math.max(1, headers.length)}">${classHeaderContent(row)}</td></tr>`;
         }
 
-        const cells = headers.map((header, columnIndex) => `<td${cellStyle(header, row, columnIndex)}>${header.value(row)}</td>`).join('');
+        const cells = headers.map((header, index) =>
+          `<td${cellStyle(header, index === headers.length - 1, cellTone(row, index))}>${header.value(row)}</td>`).join('');
         return `<tr class="${classes}"${rowStyle(row)}>${cells}</tr>`;
       }).join('');
       return `<table${tableStyle}>${colGroup}<thead><tr>${headerHtml}</tr></thead><tbody>${rowHtml}</tbody></table>`;
@@ -203,14 +206,20 @@
       return `width:${width}px;`;
     }
 
-    function cellStyle(header, row = null, columnIndex = null) {
+    function cellStyle(header, isRightmost, tone = '') {
       const styles = [];
       const width = columnWidthDeclaration(header);
       if (width) styles.push(width);
       const align = ['left', 'right', 'center'].includes(header?.align) ? header.align : null;
       if (align) styles.push(`text-align:${align}`);
-      if (header?.dataKey === 'driver') styles.push('padding-left:14px');
-      const tone = row ? cellTone(row, columnIndex) : '';
+      const columnSize = columnWidth(header);
+      const inset = columnSize > 0 && columnSize <= tableGeometry.compactCellMaxWidth
+        ? tableGeometry.compactCellInsetX
+        : columnSize > 0 && columnSize <= tableGeometry.mediumCellMaxWidth
+          ? tableGeometry.mediumCellInsetX
+          : tableGeometry.wideCellInsetX;
+      const rightInset = isRightmost ? Math.max(inset, tableGeometry.rightmostCellInsetMin) : inset;
+      styles.push(`padding-left:${inset}px`, `padding-right:${rightInset}px`);
       if (tone === 'best-lap') styles.push('color:var(--tmr-best-lap)');
       if (tone === 'personal-best') styles.push('color:var(--tmr-green)');
       return styles.length ? ` style="${styles.join(';')}"` : '';

@@ -29,6 +29,7 @@ using TmrOverlay.Core.Settings;
 using TmrOverlay.Core.Telemetry.Live;
 using TmrOverlay.Core.TrackMaps;
 using FlagsGeometry = TmrOverlay.App.Overlays.OverlayGeometryContractValues.Flags;
+using TableGeometry = TmrOverlay.App.Overlays.OverlayGeometryContractValues.TableGeometry;
 using static TmrOverlay.App.Overlays.DesignV2.DesignV2RenderPrimitives;
 
 namespace TmrOverlay.App.Overlays.DesignV2;
@@ -3383,7 +3384,8 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         return column with
         {
             RenderedWidth = ScaleValue(column.RenderedWidth, scale),
-            Bounds = ScaleRect(column.Bounds, scale)
+            Bounds = ScaleRect(column.Bounds, scale),
+            TextBounds = ScaleRect(column.TextBounds, scale)
         };
     }
 
@@ -3756,13 +3758,15 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         {
             var column = table.Columns[columnIndex];
             var width = Math.Max(MinimumColumnWidth, column.Width) * fit;
+            var bounds = new RectangleF(x, rect.Top + TableHeaderTop, width, TableHeaderHeight);
             columns.Add(new DesignV2LayoutColumn(
                 columnIndex,
                 column.Label,
                 column.Width,
                 width,
                 AlignmentName(column.Alignment),
-                LayoutRect(new RectangleF(x, rect.Top + TableHeaderTop, width, TableHeaderHeight))));
+                LayoutRect(bounds),
+                LayoutRect(TableCellTextBounds(bounds, columnIndex == table.Columns.Count - 1))));
             x += width;
         }
 
@@ -3829,12 +3833,9 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             for (var columnIndex = 0; columnIndex < columns.Count; columnIndex++)
             {
                 var column = columns[columnIndex];
-                var padding = TableCellHorizontalPadding(column.RenderedWidth);
-                var cellRect = new RectangleF(
-                    x + padding,
-                    rowRect.Top,
-                    Math.Max(1f, column.RenderedWidth - padding * 2f),
-                    rowRect.Height);
+                var cellRect = TableCellTextBounds(
+                    new RectangleF(x, rowRect.Top, column.RenderedWidth, rowRect.Height),
+                    columnIndex == columns.Count - 1);
                 cells.Add(new DesignV2LayoutCell(
                     columnIndex,
                     column.Label,
@@ -3844,9 +3845,9 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
                 {
                     Foreground = ColorHex(TableCellTextColor(row, columnIndex, rowTextColor)),
                     TextBounds = LayoutRect(new RectangleF(
-                        x + padding,
+                        cellRect.Left,
                         textTop,
-                        Math.Max(1f, column.RenderedWidth - padding * 2f),
+                        cellRect.Width,
                         16f)),
                     TextFontPointSize = 9f,
                     TextFontStyle = row.IsReference || columnIndex == 0 ? "bold" : "regular"
@@ -5106,10 +5107,14 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         var renderedTableWidth = configuredWidth * fit;
         var x = rect.Left;
         using var headerFont = FontOf(7.8f, FontStyle.Bold);
-        foreach (var column in table.Columns)
+        for (var columnIndex = 0; columnIndex < table.Columns.Count; columnIndex++)
         {
+            var column = table.Columns[columnIndex];
             var width = Math.Max(MinimumColumnWidth, column.Width) * fit;
-            DrawText(graphics, column.Label, headerFont, TextMuted, new RectangleF(x, rect.Top + TableHeaderTop, width, TableHeaderHeight), column.Alignment);
+            var bounds = TableCellTextBounds(
+                new RectangleF(x, rect.Top + TableHeaderTop, width, TableHeaderHeight),
+                columnIndex == table.Columns.Count - 1);
+            DrawText(graphics, column.Label, headerFont, TextMuted, bounds, column.Alignment);
             x += width;
         }
 
@@ -5194,7 +5199,9 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
                 var column = table.Columns[columnIndex];
                 var width = Math.Max(MinimumColumnWidth, column.Width) * fit;
                 var value = columnIndex < row.Values.Count ? row.Values[columnIndex] : string.Empty;
-                var padding = TableCellHorizontalPadding(width);
+                var bounds = TableCellTextBounds(
+                    new RectangleF(x, textTop, width, 16),
+                    columnIndex == table.Columns.Count - 1);
                 if (columnIndex > 0)
                 {
                     graphics.DrawLine(separatorPen, x, rowRect.Top + 4, x, rowRect.Bottom - 4);
@@ -5205,7 +5212,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
                     value,
                     row.IsReference || columnIndex == 0 ? rowBoldFont : rowFont,
                     TableCellTextColor(row, columnIndex, rowTextColor),
-                    new RectangleF(x + padding, textTop, Math.Max(1f, width - padding * 2f), 16),
+                    bounds,
                     column.Alignment);
                 x += width;
             }
@@ -8214,14 +8221,20 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         return new RectangleF(outer.Left + 10, outer.Bottom - 24, Math.Max(1, outer.Width - 20), 14);
     }
 
-    private static float TableCellHorizontalPadding(float width)
+    private static RectangleF TableCellTextBounds(RectangleF bounds, bool isRightmost)
     {
-        return width switch
+        var inset = bounds.Width switch
         {
-            <= 38f => 3f,
-            <= 80f => 5f,
-            _ => 8f
+            <= TableGeometry.CompactCellMaxWidth => TableGeometry.CompactCellInsetX,
+            <= TableGeometry.MediumCellMaxWidth => TableGeometry.MediumCellInsetX,
+            _ => TableGeometry.WideCellInsetX
         };
+        var rightInset = isRightmost ? Math.Max(inset, TableGeometry.RightmostCellInsetMin) : inset;
+        return new RectangleF(
+            bounds.Left + inset,
+            bounds.Top,
+            Math.Max(1f, bounds.Width - inset - rightInset),
+            bounds.Height);
     }
 
     private static Color Blend(Color panel, Color accent, int panelWeight, int accentWeight)
@@ -8417,7 +8430,8 @@ internal sealed record DesignV2LayoutColumn(
     int ConfiguredWidth,
     float RenderedWidth,
     string Alignment,
-    DesignV2LayoutRect Bounds);
+    DesignV2LayoutRect Bounds,
+    DesignV2LayoutRect TextBounds);
 
 internal sealed record DesignV2LayoutRow(
     int Index,

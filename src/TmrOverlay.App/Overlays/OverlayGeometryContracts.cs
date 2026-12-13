@@ -994,6 +994,12 @@ internal sealed record OverlaySizesGeometryContract(
 
 internal sealed record TableGeometryContract(
     int BrowserWidthPadding,
+    int CompactCellMaxWidth,
+    int MediumCellMaxWidth,
+    int CompactCellInsetX,
+    int MediumCellInsetX,
+    int WideCellInsetX,
+    int RightmostCellInsetMin,
     int StandingsClassPositionWidth,
     int StandingsCarNumberWidth,
     int StandingsDriverWidth,

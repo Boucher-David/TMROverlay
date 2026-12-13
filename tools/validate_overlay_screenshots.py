@@ -5966,6 +5966,8 @@ def validate_overlay_semantics(
 
 def validate_overlay_contract(path: str, values: dict[str, object], failures: list[str]) -> None:
     overlay_id = values.get("overlayId")
+    if overlay_id in {"standings", "relative"} and values.get("shouldRender") is not False:
+        validate_table_text_alignment(path, values, failures)
     if isinstance(values.get("fixtureVariant"), str) and values.get("fixtureVariant"):
         validate_overlay_variant_contract(path, values, failures)
         return
@@ -5994,6 +5996,49 @@ def validate_overlay_contract(path: str, values: dict[str, object], failures: li
         validate_garage_cover_contract(path, values, failures)
     elif overlay_id == "stream-chat":
         validate_stream_chat_contract(path, values, failures)
+
+
+def validate_table_text_alignment(path: str, values: dict[str, object], failures: list[str]) -> None:
+    model = model_evidence(values)
+    columns = evidence_list(model, "columns")
+    if not columns:
+        return
+
+    data_rows = [
+        row for row in evidence_list(model, "rows")
+        if isinstance(row, dict) and normalize_row_kind(row) != "class-header"
+    ]
+    minimum_right_inset = geometry_number(overlay_geometry_section_for_constants("tableGeometry"), "rightmostCellInsetMin", 10)
+    tolerance = 0.05
+    for index, column in enumerate(columns):
+        label = text_value(column, "label")
+        bounds = get_manifest_value(column, "bounds")
+        text_bounds = get_manifest_value(column, "textBounds")
+        require_rect_within(path, f"{label} header text bounds", text_bounds, bounds, "column bounds", failures, tolerance=tolerance)
+        text_x = rect_number(text_bounds, "x")
+        text_width = rect_number(text_bounds, "width")
+        if text_x is None or text_width is None:
+            continue
+
+        if index == len(columns) - 1:
+            column_x = rect_number(bounds, "x")
+            column_width = rect_number(bounds, "width")
+            configured_width = get_manifest_value(column, "configuredWidth")
+            if column_x is not None and column_width is not None and isinstance(configured_width, (int, float)) and configured_width > 0:
+                inset = column_x + column_width - text_x - text_width
+                expected_inset = minimum_right_inset * column_width / configured_width
+                if inset + tolerance < expected_inset:
+                    failures.append(f"{path}: {label} rightmost text inset {inset:.3f}px is below {expected_inset:.3f}px")
+
+        for row in data_rows[:8]:
+            cells = evidence_list(row, "renderedCells")
+            cell_bounds = get_manifest_value(cells[index], "textBounds") if index < len(cells) else None
+            cell_x = rect_number(cell_bounds, "x")
+            cell_width = rect_number(cell_bounds, "width")
+            if cell_x is None or cell_width is None:
+                failures.append(f"{path}: {label} body cell missing text bounds")
+            elif abs(cell_x - text_x) > tolerance or abs(cell_width - text_width) > tolerance:
+                failures.append(f"{path}: {label} header and body horizontal text bounds differ")
 
 
 def validate_overlay_variant_contract(path: str, values: dict[str, object], failures: list[str]) -> None:
@@ -10734,6 +10779,24 @@ def validate_validator_mutations(failures: list[str], include_source_contracts: 
         failures=failures,
     )
     expect_mutation_failure(
+        name="standings PIT heading drifts from its row at minimum scale",
+        path="browser-overlays/standings/min-scale.png",
+        base=mutation_table_text_screenshot("PIT"),
+        mutate=lambda screenshot: set_nested_value(screenshot, ("modelEvidence", "columns", 0, "textBounds", "x"), 11),
+        validate=validate_table_text_alignment,
+        expected_tokens=("PIT header and body horizontal text bounds differ",),
+        failures=failures,
+    )
+    expect_mutation_failure(
+        name="relative EST heading loses its right inset at minimum scale",
+        path="native-overlays/relative-min-scale.png",
+        base=mutation_table_text_screenshot("Est"),
+        mutate=lambda screenshot: set_nested_value(screenshot, ("modelEvidence", "columns", 0, "textBounds", "width"), 22),
+        validate=validate_table_text_alignment,
+        expected_tokens=("Est rightmost text inset",),
+        failures=failures,
+    )
+    expect_mutation_failure(
         name="standings min-scale rightmost column clips out of scaled content",
         path="browser-overlays/standings-min-scale.png",
         base=mutation_standings_min_scale_screenshot(),
@@ -11897,6 +11960,23 @@ def mutation_settings_matrix_element(
             "fitsWidth": True,
             "fitsHeight": True,
             "whiteSpace": "nowrap",
+        },
+    }
+
+
+def mutation_table_text_screenshot(label: str) -> dict[str, object]:
+    return {
+        "modelEvidence": {
+            "columns": [{
+                "label": label,
+                "configuredWidth": 50,
+                "bounds": {"x": 7, "y": 4, "width": 30, "height": 15},
+                "textBounds": {"x": 10, "y": 4, "width": 21, "height": 15},
+            }],
+            "rows": [{
+                "kind": "row",
+                "renderedCells": [{"textBounds": {"x": 10, "y": 22, "width": 21, "height": 10}}],
+            }],
         },
     }
 

@@ -1122,6 +1122,18 @@ async function readDomDiagnostics(element) {
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, limit) || null;
+    const tableCellTextBounds = (element, bounds) => {
+      const style = window.getComputedStyle(element);
+      const scale = bounds.width / Number.parseFloat(style.width);
+      const left = (Number.parseFloat(style.borderLeftWidth) + Number.parseFloat(style.paddingLeft)) * scale;
+      const right = (Number.parseFloat(style.borderRightWidth) + Number.parseFloat(style.paddingRight)) * scale;
+      return {
+        x: round(bounds.x + left),
+        y: bounds.y,
+        width: round(bounds.width - left - right),
+        height: bounds.height
+      };
+    };
     const textMetricsFor = (element) => {
       const text = textFor(element, 500);
       if (!text) return null;
@@ -1445,6 +1457,9 @@ async function readDomDiagnostics(element) {
           className: String(element.className?.baseVal || element.className || '') || null,
           text: textFor(element),
           bounds,
+          ...((role === 'table-header-cell' || role === 'table-cell')
+            ? { textBounds: tableCellTextBounds(element, bounds) }
+            : {}),
           styles: styleFor(element),
           textMetrics: textMetricsFor(element),
           attributes: attributeEvidence(element)
@@ -2215,6 +2230,7 @@ function modelLayoutEvidence(model, layout, route = null) {
         renderedWidth: numberOrNull(rendered?.bounds?.width),
         alignment: stringOrNull(column?.alignment),
         bounds: rendered?.bounds || null,
+        textBounds: rendered?.textBounds || null,
         foreground: rendered?.styles?.color || null,
         background: rendered?.styles?.backgroundColor || null
       };
@@ -2345,6 +2361,7 @@ function renderedCellEvidence(cell, index, column) {
     foreground: cell?.styles?.color || null,
     background: cell?.styles?.backgroundColor || null,
     bounds: cell?.bounds || null,
+    textBounds: cell?.textBounds || null,
     textMetrics: cell?.textMetrics || null
   };
 }

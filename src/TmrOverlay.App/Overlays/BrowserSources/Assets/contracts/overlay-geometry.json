@@ -581,6 +581,12 @@
   },
   "tableGeometry": {
     "browserWidthPadding": 34,
+    "compactCellMaxWidth": 38,
+    "mediumCellMaxWidth": 80,
+    "compactCellInsetX": 3,
+    "mediumCellInsetX": 5,
+    "wideCellInsetX": 8,
+    "rightmostCellInsetMin": 10,
     "standingsClassPositionWidth": 35,
     "standingsCarNumberWidth": 50,
     "standingsDriverWidth": 250,

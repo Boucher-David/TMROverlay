@@ -94,3 +94,7 @@ derived `localRole`, and a nullable `isSpotting` field reserved for a future SDK
 or derived spotting signal.
 
 Local check on 2026-05-19: `npm run test:evidence-contract` passed the comparison, normalization, plumbing-separation, and cross-contract comparison tests, then failed the semantic product contract and explicit provenance tests as intended. The useful red families are redundant ordinary overlay titles, Input waiting/trace availability, and unavailable previews carrying stale-looking content.
+
+## Standings and Relative Table Geometry
+
+Table evidence includes `textBounds` for column headings and body cells. The screenshot validator compares their horizontal rectangles and checks the rightmost text inset after scaling. Native drawing and diagnostics use the same rectangles. Browser review and localhost derive the rectangles from the rendered cell padding and borders.

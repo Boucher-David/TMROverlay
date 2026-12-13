@@ -343,8 +343,6 @@
     body.relative-page td {
       overflow: hidden;
       text-overflow: ellipsis;
-      padding-left: 6px;
-      padding-right: 6px;
     }
 
     th,
@@ -398,7 +396,16 @@
     }
 
     tbody tr:not(.class-header) td + td {
-      border-left: 1px solid rgba(var(--tmr-text-muted-rgb), 0.09);
+      position: relative;
+    }
+
+    tbody tr:not(.class-header) td + td::before {
+      content: "";
+      position: absolute;
+      inset: 0 auto 0 0;
+      width: 1px;
+      background: var(--tmr-table-cell-separator, rgba(var(--tmr-text-muted-rgb), 0.09));
+      pointer-events: none;
     }
 
     tr.focus td {
@@ -408,7 +415,7 @@
     }
 
     tr.focus td + td {
-      border-left-color: rgba(var(--tmr-cyan-rgb), 0.22);
+      --tmr-table-cell-separator: rgba(var(--tmr-cyan-rgb), 0.22);
     }
 
     tr.focus.class-colored td:first-child {
@@ -437,7 +444,7 @@
     }
 
     tr.partial:not(.focus) td + td {
-      border-left-color: rgba(var(--tmr-text-muted-rgb), 0.055);
+      --tmr-table-cell-separator: rgba(var(--tmr-text-muted-rgb), 0.055);
     }
 
     tr.placeholder td {

@@ -570,6 +570,12 @@ internal static class OverlayGeometryContractValues
             PitServiceHeight: OverlaySizes.PitServiceHeight),
         TableGeometry: new TableGeometryContract(
             BrowserWidthPadding: TableGeometry.BrowserWidthPadding,
+            CompactCellMaxWidth: TableGeometry.CompactCellMaxWidth,
+            MediumCellMaxWidth: TableGeometry.MediumCellMaxWidth,
+            CompactCellInsetX: TableGeometry.CompactCellInsetX,
+            MediumCellInsetX: TableGeometry.MediumCellInsetX,
+            WideCellInsetX: TableGeometry.WideCellInsetX,
+            RightmostCellInsetMin: TableGeometry.RightmostCellInsetMin,
             StandingsClassPositionWidth: TableGeometry.StandingsClassPositionWidth,
             StandingsCarNumberWidth: TableGeometry.StandingsCarNumberWidth,
             StandingsDriverWidth: TableGeometry.StandingsDriverWidth,
@@ -1187,6 +1193,12 @@ internal static class OverlayGeometryContractValues
     internal static class TableGeometry
     {
         internal const int BrowserWidthPadding = 34;
+        internal const int CompactCellMaxWidth = 38;
+        internal const int MediumCellMaxWidth = 80;
+        internal const int CompactCellInsetX = 3;
+        internal const int MediumCellInsetX = 5;
+        internal const int WideCellInsetX = 8;
+        internal const int RightmostCellInsetMin = 10;
         internal const int StandingsClassPositionWidth = 35;
         internal const int StandingsCarNumberWidth = 50;
         internal const int StandingsDriverWidth = 250;

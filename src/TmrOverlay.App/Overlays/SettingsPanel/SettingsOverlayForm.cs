@@ -1667,6 +1667,18 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
             SaveAndApply();
         };
         page.Controls.Add(sectorBoundaryCheckBox);
+        var penaltyCheckBox = CreateCheckBox(
+            "Show penalty badges",
+            settings.GetBooleanOption(OverlayOptionKeys.TrackMapPenaltyBadgesEnabled, defaultValue: false),
+            264,
+            top + 122,
+            220);
+        penaltyCheckBox.CheckedChanged += (_, _) =>
+        {
+            settings.SetBooleanOption(OverlayOptionKeys.TrackMapPenaltyBadgesEnabled, penaltyCheckBox.Checked);
+            SaveAndApply();
+        };
+        page.Controls.Add(penaltyCheckBox);
         var buildCheckBox = CreateCheckBox(
             "Build local maps from IBT telemetry",
             settings.GetBooleanOption(OverlayOptionKeys.TrackMapBuildFromTelemetry, defaultValue: true),

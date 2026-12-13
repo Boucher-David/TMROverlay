@@ -82,6 +82,7 @@ internal static class AppSettingsMigrator
         OverlayOptionKeys.GapRaceOnlyDefaultApplied,
         OverlayOptionKeys.TrackMapBuildFromTelemetry,
         OverlayOptionKeys.TrackMapSectorBoundariesEnabled,
+        OverlayOptionKeys.TrackMapPenaltyBadgesEnabled,
         OverlayOptionKeys.StreamChatProvider,
         OverlayOptionKeys.StreamChatStreamlabsUrl,
         OverlayOptionKeys.StreamChatTwitchChannel,

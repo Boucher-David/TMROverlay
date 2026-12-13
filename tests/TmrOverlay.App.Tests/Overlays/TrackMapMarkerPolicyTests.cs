@@ -1,7 +1,13 @@
+using TmrOverlay.App.History;
+using TmrOverlay.App.Overlays.BrowserSources;
+using TmrOverlay.App.Overlays.Content;
+using TmrOverlay.App.Overlays.Relative;
+using TmrOverlay.App.Overlays.Standings;
 using TmrOverlay.App.Overlays.DesignV2;
 using TmrOverlay.App.Overlays.TrackMap;
 using TmrOverlay.Core.History;
 using TmrOverlay.Core.Overlays;
+using TmrOverlay.Core.Settings;
 using TmrOverlay.Core.Telemetry.Live;
 using TmrOverlay.Core.TrackMaps;
 using Xunit;
@@ -678,6 +684,141 @@ public sealed class TrackMapMarkerPolicyTests
         Assert.Contains(render.Labels!, label => label.Text == "1 lap down");
         Assert.Contains(render.Labels!, label => label.Text == "Pit road · 2 cars");
         Assert.Contains(render.Labels!, label => label.Text == "2+ laps down · 1 car · Focus #71");
+    }
+
+    [Theory]
+    [InlineData(0x00100000, "repair", "Meatball", "R")]
+    [InlineData(0x00010000, "black-flag", "Black flag", "B")]
+    [InlineData(0x00020000, "disqualified", "Disqualified", "X")]
+    [InlineData(0x00080000, "warning", "Warning", "!")]
+    [InlineData(0x00110000, "repair", "Meatball", "R")]
+    [InlineData(0x001A0000, "disqualified", "Disqualified", "X")]
+    [InlineData(0x00000004, null, null, null)]
+    [InlineData(0x00040000, null, null, null)]
+    [InlineData(0, null, null, null)]
+    [InlineData(null, null, null, null)]
+    public void CurrentPerCarFlags_DecodeOnlyConfirmedPenaltyBits(int? flags, string? kind, string? label, string? symbol)
+    {
+        var snapshot = PenaltySnapshot(flags);
+        var now = snapshot.LastUpdatedAtUtc!.Value;
+        var penalty = CarRaceControlPenalty.ReadCurrent(snapshot, now, enabled: true)?.GetValueOrDefault(10);
+
+        Assert.Equal(kind, penalty?.Kind);
+        Assert.Equal(label, penalty?.Label);
+        Assert.Equal(symbol, penalty?.Symbol);
+        if (penalty is not null)
+        {
+            Assert.Equal(flags, penalty.SessionFlags);
+            Assert.Equal("CarIdxSessionFlags", penalty.Source);
+        }
+
+        Assert.Null(CarRaceControlPenalty.ReadCurrent(snapshot, now, enabled: false));
+        Assert.Null(CarRaceControlPenalty.ReadCurrent(snapshot with { HasFrameForCurrentContext = false }, now, enabled: true));
+        Assert.Null(CarRaceControlPenalty.ReadCurrent(snapshot, now.AddSeconds(3), enabled: true));
+    }
+
+    [Theory]
+    [InlineData(TrackMapModes.Track)]
+    [InlineData(TrackMapModes.Rings)]
+    [InlineData(TrackMapModes.Rows)]
+    public void TrackMap_RendersOptInBadgeBesideClassColoredMarker(string mode)
+    {
+        var snapshot = PenaltySnapshot(0x00100000);
+        var now = snapshot.LastUpdatedAtUtc!.Value;
+        var settings = new OverlaySettings { Id = "track-map" };
+        TrackMapModes.Save(settings, mode);
+        var withoutBadges = TrackMapRenderModel.FromViewModel(TrackMapOverlayViewModel.From(snapshot, now, settings, null));
+        var plain = Assert.Single(withoutBadges.Markers, marker => marker.CarIdx == 10);
+
+        settings.SetBooleanOption(OverlayOptionKeys.TrackMapPenaltyBadgesEnabled, true);
+        var withBadges = TrackMapRenderModel.FromViewModel(TrackMapOverlayViewModel.From(snapshot, now, settings, null));
+        var marked = Assert.Single(withBadges.Markers, marker => marker.CarIdx == 10);
+        var badge = Assert.IsType<TrackMapPenaltyBadge>(marked.PenaltyBadge);
+
+        Assert.Equal("Meatball", badge.Penalty.Label);
+        Assert.Equal(10, badge.Penalty.CarIdx);
+        Assert.True(badge.Bounds.X > marked.X + marked.Radius);
+        Assert.Equal(plain, marked with { PenaltyBadge = null });
+        Assert.Null(Assert.Single(withBadges.Markers, marker => marker.CarIdx == 12).PenaltyBadge);
+    }
+
+    [Theory]
+    [InlineData("standings")]
+    [InlineData("relative")]
+    public void PenaltyColumn_UsesOptInSettingsAndPreservesSourceInBrowserAndNativeModels(string overlayId)
+    {
+        var snapshot = PenaltySnapshot(0x00100000);
+        var now = snapshot.LastUpdatedAtUtc!.Value;
+        var settings = new ApplicationSettings();
+        var overlay = settings.GetOrAddOverlay(overlayId, 800, 400);
+        overlay.Enabled = true;
+        var factory = new BrowserOverlayModelFactory(new SessionHistoryQueryService(new SessionHistoryOptions
+        {
+            Enabled = false,
+            ResolvedUserHistoryRoot = Path.GetTempPath(),
+            ResolvedBaselineHistoryRoot = Path.GetTempPath()
+        }));
+
+        Assert.True(factory.TryBuild(overlayId, snapshot, settings, now, out var disabled));
+        Assert.DoesNotContain(disabled.Model.Columns, column => column.DataKey == OverlayContentColumnSettings.DataPenalty);
+
+        var definition = overlayId == "standings" ? OverlayContentColumnSettings.Standings : OverlayContentColumnSettings.Relative;
+        overlay.SetBooleanOption($"{overlayId}.content.{overlayId}.penalty.enabled", true);
+        Assert.True(factory.TryBuild(overlayId, snapshot, settings, now, out var enabled));
+        var browserColumn = Assert.Single(enabled.Model.Columns, column => column.DataKey == OverlayContentColumnSettings.DataPenalty);
+        var browserColumnIndex = Array.IndexOf(enabled.Model.Columns.ToArray(), browserColumn);
+        var browserRow = Assert.Single(enabled.Model.Rows, row => row.IsReference);
+        Assert.Equal("Meatball", browserRow.Cells[browserColumnIndex]);
+        Assert.Equal("CarIdxSessionFlags", browserRow.Penalty?.Source);
+
+        var columns = OverlayContentColumnSettings.VisibleColumnsFor(overlay, definition, OverlaySessionKind.Practice);
+        var table = overlayId == "standings"
+            ? DesignV2LiveOverlayForm.StandingsTableBodyFrom(
+                StandingsOverlayViewModel.From(snapshot, now, showPenalties: true), columns)
+            : DesignV2LiveOverlayForm.RelativeTableBodyFrom(
+                RelativeOverlayViewModel.From(snapshot, now, 2, 2, showPenalties: true), columns, 2, 2);
+        var nativeRow = Assert.Single(table.Rows, row => row.IsReference);
+        Assert.Equal(browserRow.Penalty, nativeRow.Penalty);
+        Assert.Contains("Meatball", nativeRow.Values);
+
+        var missing = snapshot with { LatestSample = snapshot.LatestSample! with { AllCars = null } };
+        Assert.True(factory.TryBuild(overlayId, missing, settings, now, out var missingEvidence));
+        Assert.All(missingEvidence.Model.Rows.Where(row => !row.IsClassHeader), row =>
+        {
+            Assert.Null(row.Penalty);
+            Assert.Empty(row.Cells[browserColumnIndex]);
+        });
+    }
+
+    private static LiveTelemetrySnapshot PenaltySnapshot(int? flags)
+    {
+        var snapshot = TimingSnapshot("Practice",
+        [
+            Row(10, hasTakenGrid: true) with { LapDistPct = 0.3d, ClassPosition = 1, OverallPosition = 1, BestLapTimeSeconds = 90d },
+            Row(12, hasTakenGrid: true) with { LapDistPct = 0.7d, ClassPosition = 2, OverallPosition = 2, BestLapTimeSeconds = 92d }
+        ]);
+        var sample = Sample(10, 10, onPitRoad: false, playerTrackSurface: 3) with
+        {
+            SessionFlags = 0x00020000,
+            AllCars =
+            [
+                new(10, 0, 0.3d, 25d, 25d, 1, 1, 4098, 3, false, SessionFlags: flags),
+                new(12, 0, 0.7d, 34d, 34d, 2, 2, 4098, 3, false, SessionFlags: null)
+            ]
+        };
+        return snapshot with
+        {
+            IsConnected = true,
+            IsCollecting = true,
+            LastUpdatedAtUtc = sample.CapturedAtUtc,
+            HasFrameForCurrentContext = true,
+            LatestSample = sample,
+            Models = snapshot.Models with
+            {
+                IsLiveSampleModel = true,
+                Reference = LiveReferenceModel.Empty with { FocusCarIdx = 10, ReferenceCarClass = 4098 }
+            }
+        };
     }
 
     private static LiveTimingRow Row(int carIdx, bool hasTakenGrid)

@@ -883,11 +883,8 @@ internal sealed partial class DesignV2SettingsSurface : Control
                 var fuelRows = BlockContentRows(settings, OverlayContentColumnSettings.FuelCalculator);
                 AddContentMatrixControls(settings, fuelRows, ContentTablePanelBounds(fuelRows.Count), UseContentSessionColumns(definition));
                 break;
-            case "track-map" when TrackMapModes.FromSettings(settings) == TrackMapModes.Track:
-                var trackRows = new ContentMatrixRow[]
-                {
-                    new("Sector boundaries", OverlayOptionKeys.TrackMapSectorBoundariesEnabled, true)
-                };
+            case "track-map":
+                var trackRows = TrackMapContentRows(settings);
                 AddContentMatrixControls(
                     settings,
                     trackRows,
@@ -1544,19 +1541,7 @@ internal sealed partial class DesignV2SettingsSurface : Control
                 DrawContentMatrix(graphics, settings, "Content Display", fuelRows, ContentTablePanelBounds(fuelRows.Count), UseContentSessionColumns(definition));
                 break;
             case "track-map":
-                if (TrackMapModes.FromSettings(settings) != TrackMapModes.Track)
-                {
-                    var panelBounds = ContentTablePanelBounds(1);
-                    DrawPanel(graphics, panelBounds, "Content Display");
-                    var row = DesignV2SettingsLayout.FieldRowBounds(panelBounds, 0, panelBounds.Width - 32);
-                    DrawText(graphics, "Sector boundaries are available in Track mode.", row, 13f, FontStyle.Regular, TextSecondary);
-                    break;
-                }
-
-                var trackRows = new ContentMatrixRow[]
-                {
-                    new("Sector boundaries", OverlayOptionKeys.TrackMapSectorBoundariesEnabled, true)
-                };
+                var trackRows = TrackMapContentRows(settings);
                 DrawContentMatrix(
                     graphics,
                     settings,
@@ -2141,6 +2126,14 @@ internal sealed partial class DesignV2SettingsSurface : Control
             .Concat(BlockContentRows(settings, definition)
                 .Where(row => row.EnabledOptionKey == OverlayOptionKeys.StandingsClassStrengthOfFieldEnabled))
             .ToArray();
+    }
+
+    private static ContentMatrixRow[] TrackMapContentRows(OverlaySettings settings)
+    {
+        ContentMatrixRow penalties = new("Penalty badges", OverlayOptionKeys.TrackMapPenaltyBadgesEnabled, false);
+        return TrackMapModes.FromSettings(settings) == TrackMapModes.Track
+            ? [new("Sector boundaries", OverlayOptionKeys.TrackMapSectorBoundariesEnabled, true), penalties]
+            : [penalties];
     }
 
     private IReadOnlyList<ContentMatrixRow> ColumnContentRows(OverlaySettings settings, OverlayContentDefinition contentDefinition)

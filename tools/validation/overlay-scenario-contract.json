@@ -630,6 +630,19 @@
       },
       "scenarios": [
         {
+          "id": "standings-direct-car-penalty",
+          "family": "content-variants",
+          "tier": "tier1-ci-contract-fixtures",
+          "status": "partial",
+          "surfaces": ["browserReview", "localhostObs", "windowsNative"],
+          "fixtures": ["fixtures/screenshot-scenarios/car-race-control-penalty.json"],
+          "artifacts": ["browser-overlays/standings/penalties.png", "localhost-overlays/standings/penalties.png", "native-overlays/standings-penalties.png", "browser-overlays/standings/penalties-missing.png", "localhost-overlays/standings/penalties-missing.png", "native-overlays/standings-penalties-missing.png"],
+          "testFiles": ["tests/TmrOverlay.App.Tests/Overlays/TrackMapMarkerPolicyTests.cs", "tests/browser-overlays/penaltyRendering.pw.spec.js", "tools/TmrOverlay.WindowsScreenshots/Program.cs"],
+          "validatorRules": ["tools/validate_overlay_screenshots.py:validate_penalty_variant"],
+          "assertions": ["Positive current CarIdxSessionFlags evidence renders repair for exactly the matching car.", "Missing per-car evidence suppresses the marker badge or displays an empty penalty cell."],
+          "gaps": ["Windows native screenshot execution and observed live penalty examples remain pending."]
+        },
+        {
           "id": "standings-populated-session-modes",
           "family": "populated",
           "tier": "tier1-ci-contract-fixtures",
@@ -746,6 +759,19 @@
         "tier3-release-native-parity": "partial"
       },
       "scenarios": [
+        {
+          "id": "relative-direct-car-penalty",
+          "family": "content-variants",
+          "tier": "tier1-ci-contract-fixtures",
+          "status": "partial",
+          "surfaces": ["browserReview", "localhostObs", "windowsNative"],
+          "fixtures": ["fixtures/screenshot-scenarios/car-race-control-penalty.json"],
+          "artifacts": ["browser-overlays/relative/penalties.png", "localhost-overlays/relative/penalties.png", "native-overlays/relative-penalties.png", "browser-overlays/relative/penalties-missing.png", "localhost-overlays/relative/penalties-missing.png", "native-overlays/relative-penalties-missing.png"],
+          "testFiles": ["tests/TmrOverlay.App.Tests/Overlays/TrackMapMarkerPolicyTests.cs", "tests/browser-overlays/penaltyRendering.pw.spec.js", "tools/TmrOverlay.WindowsScreenshots/Program.cs"],
+          "validatorRules": ["tools/validate_overlay_screenshots.py:validate_penalty_variant"],
+          "assertions": ["Positive current CarIdxSessionFlags evidence renders repair for exactly the matching car.", "Missing per-car evidence suppresses the marker badge or displays an empty penalty cell."],
+          "gaps": ["Windows native screenshot execution and observed live penalty examples remain pending."]
+        },
         {
           "id": "relative-populated-session-modes",
           "family": "populated",
@@ -1347,6 +1373,19 @@
         "tier3-release-native-parity": "partial"
       },
       "scenarios": [
+        {
+          "id": "track-map-direct-car-penalty",
+          "family": "content-variants",
+          "tier": "tier1-ci-contract-fixtures",
+          "status": "partial",
+          "surfaces": ["browserReview", "localhostObs", "windowsNative"],
+          "fixtures": ["fixtures/screenshot-scenarios/car-race-control-penalty.json"],
+          "artifacts": ["browser-overlays/track-map/track-penalties.png", "localhost-overlays/track-map/track-penalties.png", "native-overlays/track-map-track-penalties.png", "browser-overlays/track-map/rings-penalties.png", "localhost-overlays/track-map/rings-penalties.png", "native-overlays/track-map-rings-penalties.png", "browser-overlays/track-map/rows-penalties.png", "localhost-overlays/track-map/rows-penalties.png", "native-overlays/track-map-rows-penalties.png", "browser-overlays/track-map/track-penalties-missing.png", "localhost-overlays/track-map/track-penalties-missing.png", "native-overlays/track-map-track-penalties-missing.png"],
+          "testFiles": ["tests/TmrOverlay.App.Tests/Overlays/TrackMapMarkerPolicyTests.cs", "tests/browser-overlays/penaltyRendering.pw.spec.js", "tools/TmrOverlay.WindowsScreenshots/Program.cs"],
+          "validatorRules": ["tools/validate_overlay_screenshots.py:validate_penalty_variant"],
+          "assertions": ["Positive current CarIdxSessionFlags evidence renders repair for exactly the matching car.", "Missing per-car evidence suppresses the marker badge or displays an empty penalty cell.", "Track, Rings, and Rows place the badge beside the unchanged class-colored marker."],
+          "gaps": ["Windows native screenshot execution and observed live penalty examples remain pending."]
+        },
         {
           "id": "track-map-populated-and-fallback",
           "family": "populated",

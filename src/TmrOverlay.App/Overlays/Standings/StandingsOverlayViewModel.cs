@@ -18,7 +18,8 @@ internal sealed record StandingsOverlayViewModel(
         int maximumRows = 8,
         int otherClassRowsPerClass = 2,
         bool showClassSeparators = true,
-        bool showClassStrengthOfField = false)
+        bool showClassStrengthOfField = false,
+        bool showPenalties = false)
     {
         var availability = OverlayAvailabilityEvaluator.FromSnapshot(
             snapshot,
@@ -48,6 +49,7 @@ internal sealed record StandingsOverlayViewModel(
             return Waiting("waiting for focus car");
         }
 
+        var penalties = CarRaceControlPenalty.ReadCurrent(snapshot, now, showPenalties);
         var isRaceSession = IsRaceSession(snapshot);
         var requiresValidLap = RequiresValidLapBeforeRendering(snapshot);
         var requestedMaximumRows = Math.Clamp(maximumRows, 1, MaximumRenderedRows);
@@ -86,7 +88,7 @@ internal sealed record StandingsOverlayViewModel(
             return new StandingsOverlayViewModel(
                 scoringStatus,
                 SourceText(scoring, snapshot.Models.Coverage),
-                ApplyRecentDriverChanges(scoringRows, snapshot.TeamDriverChanges, now));
+                DecorateRows(scoringRows, penalties, snapshot.TeamDriverChanges, now));
         }
 
         var orderedCandidateRows = PreferredRows(timing)
@@ -130,7 +132,7 @@ internal sealed record StandingsOverlayViewModel(
         return new StandingsOverlayViewModel(
             timingStatus,
             SourceText(timing),
-            ApplyRecentDriverChanges(candidateRows, snapshot.TeamDriverChanges, now));
+            DecorateRows(candidateRows, penalties, snapshot.TeamDriverChanges, now));
     }
 
     private static StandingsOverlayRowViewModel[] ScoringRows(
@@ -798,12 +800,13 @@ internal sealed record StandingsOverlayViewModel(
             CarIdx: scoringRow.CarIdx);
     }
 
-    private static IReadOnlyList<StandingsOverlayRowViewModel> ApplyRecentDriverChanges(
+    private static IReadOnlyList<StandingsOverlayRowViewModel> DecorateRows(
         StandingsOverlayRowViewModel[] rows,
+        IReadOnlyDictionary<int, CarRaceControlPenalty>? penalties,
         IReadOnlyDictionary<int, DateTimeOffset>? driverChanges,
         DateTimeOffset now)
     {
-        if (driverChanges is null)
+        if (penalties is null && driverChanges is null)
         {
             return rows;
         }
@@ -811,13 +814,24 @@ internal sealed record StandingsOverlayViewModel(
         for (var index = 0; index < rows.Length; index++)
         {
             var row = rows[index];
-            if (row.CarIdx is { } carIdx
-                && driverChanges.TryGetValue(carIdx, out var changedAt)
+            if (row.CarIdx is not { } carIdx)
+            {
+                continue;
+            }
+
+            if (penalties?.TryGetValue(carIdx, out var penalty) == true)
+            {
+                row = row with { Penalty = penalty };
+            }
+
+            if (driverChanges?.TryGetValue(carIdx, out var changedAt) == true
                 && changedAt <= now
                 && now - changedAt < LiveTeamDriverChangeTracker.DisplayDuration)
             {
-                rows[index] = row with { DriverChangedAtUtc = changedAt };
+                row = row with { DriverChangedAtUtc = changedAt };
             }
+
+            rows[index] = row;
         }
 
         return rows;
@@ -1188,7 +1202,8 @@ internal sealed record StandingsOverlayRowViewModel(
     bool IsRecentCarBestLastLap = false,
     int? CarIdx = null,
     DateTimeOffset? DriverChangedAtUtc = null,
-    int? ClassStrengthOfField = null)
+    int? ClassStrengthOfField = null,
+    CarRaceControlPenalty? Penalty = null)
 {
     public string DriverDisplay => DriverChangedAtUtc is null ? Driver : $"⇄ {Driver}";
 

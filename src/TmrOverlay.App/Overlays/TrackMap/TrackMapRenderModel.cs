@@ -32,7 +32,7 @@ internal sealed class TrackMapRenderModelBuilder
         if (viewModel.Mode != TrackMapModes.Track)
         {
             ResetSmoothing();
-            return TrackMapLapGroupsRenderModel.Build(viewModel);
+            return TrackMapRenderModel.FromViewModel(viewModel);
         }
 
         var trackMapKey = viewModel.TrackMap?.Identity.Key;
@@ -221,7 +221,8 @@ internal sealed record TrackMapRenderModel(
     {
         if (viewModel.Mode != TrackMapModes.Track)
         {
-            return TrackMapLapGroupsRenderModel.Build(viewModel);
+            var radial = TrackMapLapGroupsRenderModel.Build(viewModel);
+            return radial with { Markers = AddPenaltyBadges(radial.Markers, viewModel.Penalties) };
         }
 
         markers ??= viewModel.Markers;
@@ -253,7 +254,21 @@ internal sealed record TrackMapRenderModel(
             viewModel.IsAvailable,
             hasGeneratedMap ? "generated" : "circle",
             primitives,
-            renderMarkers);
+            AddPenaltyBadges(renderMarkers, viewModel.Penalties));
+    }
+
+    private static IReadOnlyList<TrackMapRenderMarker> AddPenaltyBadges(
+        IReadOnlyList<TrackMapRenderMarker> markers,
+        IReadOnlyDictionary<int, CarRaceControlPenalty>? penalties)
+    {
+        if (penalties is null)
+        {
+            return markers;
+        }
+
+        return markers.Select(marker => penalties.TryGetValue(marker.CarIdx, out var penalty)
+            ? marker with { PenaltyBadge = TrackMapPenaltyBadge.BesideMarker(penalty, marker.X, marker.Y, marker.Radius) }
+            : marker).ToArray();
     }
 
     internal static bool IsFinite(double value)
@@ -857,6 +872,8 @@ internal sealed record TrackMapRenderMarker(
     double AlertPulseProgress = 0d,
     double AlertRingRadius = 0d,
     TrackMapRenderColor? AlertRingStroke = null,
-    double AlertRingStrokeWidth = 0d);
+    double AlertRingStrokeWidth = 0d,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    TrackMapPenaltyBadge? PenaltyBadge = null);
 
 internal sealed record TrackMapRenderColor(int Red, int Green, int Blue, int Alpha);

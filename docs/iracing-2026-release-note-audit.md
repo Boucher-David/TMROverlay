@@ -72,3 +72,8 @@ continue to require normal local focus/progress.
 - A multi-pace-start/late-driver-swap capture to validate the existing race-control and team-stint provenance against the fixed SDK behaviour.
 
 The offline capture-analysis and fixture-export scripts follow the same schema-driven bound, so newly captured large fields can be inspected and turned into replay fixtures without silently dropping high-index cars.
+
+
+## 2027 Season 1 initial build, December 2026
+
+iRacing added Meatball to the stock Track Map status icons. The release notes describe the change in stock Track Map rendering. The SDK corpus already records `CarIdxSessionFlags` as a 72-slot `irBitField`, and the live collector and raw replay already populate it in normalized per-car timing rows. TMR’s opt-in indicators use the existing collector, capture format, and replay schema. The corpus has no verified dedicated per-car slowdown channel. [2027 Season 1 release notes](https://support.iracing.com/support/solutions/articles/31000180089-2027-season-1-initial-release-notes-2026-12-08-01-) · [SDK availability corpus](../fixtures/telemetry-analysis/sdk-field-availability-corpus.md)

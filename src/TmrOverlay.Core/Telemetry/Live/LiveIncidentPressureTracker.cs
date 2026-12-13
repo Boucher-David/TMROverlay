@@ -7,10 +7,6 @@ internal sealed class LiveIncidentPressureTracker
     private const int OnTrackSurface = 3;
     private const int PitRoadApproachSurface = 1;
     private const int PitRoadSurface = 2;
-    private const int BlackFlag = 0x00010000;
-    private const int DisqualifyFlag = 0x00020000;
-    private const int FurledFlag = 0x00080000;
-    private const int RepairFlag = 0x00100000;
 
     private readonly Dictionary<int, IncidentCarState> _cars = [];
 
@@ -137,10 +133,10 @@ internal sealed class LiveIncidentPressureTracker
         int? focusCarIdx)
     {
         var flags = car.SessionFlags;
-        var hasBlack = HasFlag(flags, BlackFlag);
-        var hasDisqualify = HasFlag(flags, DisqualifyFlag);
-        var hasRepair = HasFlag(flags, RepairFlag);
-        var hasFurled = HasFlag(flags, FurledFlag);
+        var hasBlack = HasFlag(flags, LiveRaceControlFlags.Black);
+        var hasDisqualify = HasFlag(flags, LiveRaceControlFlags.Disqualify);
+        var hasRepair = HasFlag(flags, LiveRaceControlFlags.Repair);
+        var hasFurled = HasFlag(flags, LiveRaceControlFlags.Furled);
         var isOffTrack = IsOffTrack(car.TrackSurface, car.OnPitRoad);
         var pressureScore = state.ObservedOffTrackTransitions
             + (isOffTrack ? 1d : 0d)

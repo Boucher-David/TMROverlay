@@ -75,6 +75,7 @@ internal static class OverlayOptionKeys
     public const string GapTrendStatusEnabled = "gap.trend.status.enabled";
     public const string GapRaceOnlyDefaultApplied = "gap.race-only-default-applied";
     public const string TrackMapMode = "track-map.mode";
+    public const string TrackMapPenaltyBadgesEnabled = "track-map.penalty-badges.enabled";
     public const string TrackMapBuildFromTelemetry = "track-map.build-from-telemetry";
     public const string TrackMapSectorBoundariesEnabled = "track-map.sector-boundaries.enabled";
     public const string StreamChatProvider = "stream-chat.provider";

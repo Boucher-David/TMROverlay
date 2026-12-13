@@ -36,6 +36,8 @@ starts with test-only semantic projections of shared simple-overlay adapters
 presentation model. Geometry, chrome, and pixel parity remain their existing
 surface-specific contracts.
 
+The per-car penalty variants check the rendered label or adjacent badge and the matching `CarIdxSessionFlags` provenance in each overlay manifest. The missing-evidence variants keep the option enabled with no positive flag and check for an empty column or absent badge. The C# model tests independently feed raw per-car flags into the production projection, and the Playwright cases exercise the shared browser markup in the review and localhost routes.
+
 The scenario JSON remains an evidence registry, not application input. Its
 top-level execution suites bind selected covered scenarios to generated
 manifests after screenshot validation. The first suite executes every

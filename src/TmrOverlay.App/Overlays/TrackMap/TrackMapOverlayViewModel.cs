@@ -18,7 +18,8 @@ internal sealed record TrackMapOverlayViewModel(
     bool IncludeUserMaps,
     TrackMapDocument? TrackMap,
     string Mode = TrackMapModes.Track,
-    LiveTrackMapLapGroups? LapGroups = null)
+    LiveTrackMapLapGroups? LapGroups = null,
+    IReadOnlyDictionary<int, CarRaceControlPenalty>? Penalties = null)
 {
     public static TrackMapOverlayViewModel Empty { get; } = new(
         Title: "Track Map",
@@ -41,6 +42,12 @@ internal sealed record TrackMapOverlayViewModel(
         var availability = OverlayAvailabilityEvaluator.FromSnapshot(snapshot, now);
         var sessionKind = OverlayAvailabilityEvaluator.CurrentSessionKind(snapshot);
         var mode = TrackMapModes.FromSettings(settings);
+        var showPenalties = availability.IsAvailable && OverlayContentColumnSettings.ContentEnabledForSession(
+            settings,
+            OverlayOptionKeys.TrackMapPenaltyBadgesEnabled,
+            defaultEnabled: false,
+            sessionKind);
+        var penalties = CarRaceControlPenalty.ReadCurrent(snapshot, now, showPenalties);
         if (mode != TrackMapModes.Track)
         {
             var hasFreshFrame = availability.IsAvailable && snapshot.HasFrameForCurrentContext
@@ -62,7 +69,8 @@ internal sealed record TrackMapOverlayViewModel(
                 Status = status,
                 Source = groups is null ? "source: waiting" : "source: live lap progress",
                 IsAvailable = hasFreshFrame,
-                LapGroups = groups
+                LapGroups = groups,
+                Penalties = penalties
             };
         }
 
@@ -87,7 +95,8 @@ internal sealed record TrackMapOverlayViewModel(
                 OverlayOptionKeys.TrackMapBuildFromTelemetry,
                 defaultEnabled: true,
                 sessionKind),
-            TrackMap: trackMap);
+            TrackMap: trackMap,
+            Penalties: penalties);
     }
 
     private static string TrackMapStatus(

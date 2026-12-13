@@ -1112,6 +1112,8 @@ internal static class Program
             new NativeOverlayVariantSpec(FuelCalculatorOverlayDefinition.Definition.Id, "race-information-off", "Race Information Off"),
             new NativeOverlayVariantSpec(FuelCalculatorOverlayDefinition.Definition.Id, "no-data", "No Data"),
             new NativeOverlayVariantSpec(FuelCalculatorOverlayDefinition.Definition.Id, "min-scale", "Minimum Scale"),
+            new NativeOverlayVariantSpec(StandingsOverlayDefinition.Definition.Id, "penalties", "Penalties"),
+            new NativeOverlayVariantSpec(StandingsOverlayDefinition.Definition.Id, "penalties-missing", "Penalties Missing"),
             new NativeOverlayVariantSpec(StandingsOverlayDefinition.Definition.Id, "chrome-off", "Chrome Off"),
             new NativeOverlayVariantSpec(StandingsOverlayDefinition.Definition.Id, "one-class", "One Class"),
             new NativeOverlayVariantSpec(StandingsOverlayDefinition.Definition.Id, "two-class", "Two Classes"),
@@ -1126,6 +1128,8 @@ internal static class Program
             new NativeOverlayVariantSpec(StandingsOverlayDefinition.Definition.Id, "no-results-chrome-on", "No Results Chrome On"),
             new NativeOverlayVariantSpec(StandingsOverlayDefinition.Definition.Id, "header-footer-empty", "Header And Footer Without Results"),
             new NativeOverlayVariantSpec(StandingsOverlayDefinition.Definition.Id, "min-scale", "Minimum Scale"),
+            new NativeOverlayVariantSpec(RelativeOverlayDefinition.Definition.Id, "penalties", "Penalties"),
+            new NativeOverlayVariantSpec(RelativeOverlayDefinition.Definition.Id, "penalties-missing", "Penalties Missing"),
             new NativeOverlayVariantSpec(RelativeOverlayDefinition.Definition.Id, "chrome-off", "Chrome Off"),
             new NativeOverlayVariantSpec(RelativeOverlayDefinition.Definition.Id, "rightmost-evidence", "Rightmost Evidence"),
             new NativeOverlayVariantSpec(RelativeOverlayDefinition.Definition.Id, "driver-only", "Driver Only"),
@@ -1169,6 +1173,10 @@ internal static class Program
             new NativeOverlayVariantSpec(GapToLeaderOverlayDefinition.Definition.Id, "tire-trend-off", "Tire Trend Off"),
             new NativeOverlayVariantSpec(GapToLeaderOverlayDefinition.Definition.Id, "trend-off", "Trend Off"),
             new NativeOverlayVariantSpec(GapToLeaderOverlayDefinition.Definition.Id, "graph-off", "Graph Off"),
+            new NativeOverlayVariantSpec(TrackMapOverlayDefinition.Definition.Id, "track-penalties", "Track Penalties"),
+            new NativeOverlayVariantSpec(TrackMapOverlayDefinition.Definition.Id, "rings-penalties", "Rings Penalties"),
+            new NativeOverlayVariantSpec(TrackMapOverlayDefinition.Definition.Id, "rows-penalties", "Rows Penalties"),
+            new NativeOverlayVariantSpec(TrackMapOverlayDefinition.Definition.Id, "track-penalties-missing", "Track Penalties Missing"),
             new NativeOverlayVariantSpec(TrackMapOverlayDefinition.Definition.Id, "circle-fallback", "Circle Fallback"),
             new NativeOverlayVariantSpec(TrackMapOverlayDefinition.Definition.Id, "rings", "Rings"),
             new NativeOverlayVariantSpec(TrackMapOverlayDefinition.Definition.Id, "rows", "Rows"),
@@ -1474,6 +1482,14 @@ internal static class Program
             return ReviewFuelWaitingModel();
         }
 
+        if (slug is ("penalties" or "penalties-missing") && overlayId is ("standings" or "relative"))
+        {
+            var table = overlayId == "standings"
+                ? ReviewStandingsModel(OverlaySessionKind.Race)
+                : ReviewRelativeModel(OverlaySessionKind.Race, includePitColumn: false);
+            return ReviewPenaltyTableModel(table, includePenalty: slug == "penalties");
+        }
+
         if (string.Equals(overlayId, FuelCalculatorOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase))
         {
             return slug switch
@@ -1560,6 +1576,10 @@ internal static class Program
         {
             return slug switch
             {
+                "track-penalties" => ReviewTrackMapModel(includePenalty: true),
+                "track-penalties-missing" => ReviewTrackMapModel(),
+                "rings-penalties" => ReviewTrackMapLapGroupsModel(TrackMapModes.Rings, "populated", includePenalty: true),
+                "rows-penalties" => ReviewTrackMapLapGroupsModel(TrackMapModes.Rows, "populated", includePenalty: true),
                 "rings" => ReviewTrackMapLapGroupsModel(TrackMapModes.Rings, "populated"),
                 "rows" => ReviewTrackMapLapGroupsModel(TrackMapModes.Rows, "populated"),
                 "rings-waiting" => ReviewTrackMapLapGroupsModel(TrackMapModes.Rings, "waiting"),
@@ -2239,7 +2259,7 @@ internal static class Program
             ShowFooter: false);
     }
 
-    private static DesignV2OverlayModel ReviewTrackMapModel(bool includeMarkers = true, bool includeGeneratedMap = true)
+    private static DesignV2OverlayModel ReviewTrackMapModel(bool includeMarkers = true, bool includeGeneratedMap = true, bool includePenalty = false)
     {
         TrackMapDocument? document = includeGeneratedMap ? ReviewTrackMapDocument() : null;
         var status = includeGeneratedMap ? "live" : "track map | circle fallback";
@@ -2274,7 +2294,8 @@ internal static class Program
             ShowSectorBoundaries: true,
             InternalOpacity: TrackMapBrowserSettings.Default.InternalOpacity,
             IncludeUserMaps: true,
-            TrackMap: document);
+            TrackMap: document,
+            Penalties: includePenalty ? ReviewMapPenalties() : null);
         var renderModel = TrackMapRenderModel.FromViewModel(viewModel);
         return new DesignV2OverlayModel(
             "Track Map",
@@ -2325,7 +2346,34 @@ internal static class Program
             ShouldRender: true);
     }
 
-    private static DesignV2OverlayModel ReviewTrackMapLapGroupsModel(string mode, string scenario)
+    private static CarRaceControlPenalty ReviewCarPenalty()
+    {
+        var path = Path.Combine(FindRepositoryRoot(), "fixtures", "screenshot-scenarios", "car-race-control-penalty.json");
+        return JsonSerializer.Deserialize<CarRaceControlPenalty>(File.ReadAllText(path), new JsonSerializerOptions(JsonSerializerDefaults.Web))
+            ?? throw new InvalidDataException("Missing per-car penalty fixture.");
+    }
+
+    private static IReadOnlyDictionary<int, CarRaceControlPenalty> ReviewMapPenalties()
+    {
+        var penalty = ReviewCarPenalty();
+        return new Dictionary<int, CarRaceControlPenalty> { [penalty.CarIdx] = penalty };
+    }
+
+    private static DesignV2OverlayModel ReviewPenaltyTableModel(DesignV2OverlayModel model, bool includePenalty)
+    {
+        var table = (DesignV2TableBody)model.Body;
+        var fixture = includePenalty ? ReviewCarPenalty() : null;
+        var columns = table.Columns.Append(new DesignV2Column("Penalty",
+            OverlayGeometryContractValues.TableGeometry.PenaltyStatusWidth, ContentAlignment.MiddleRight)).ToArray();
+        var rows = table.Rows.Select(row => row with
+        {
+            Values = row.Values.Append(row.IsReference ? fixture?.Label ?? string.Empty : string.Empty).ToArray(),
+            Penalty = row.IsReference ? fixture : null
+        }).ToArray();
+        return model with { Body = table with { Columns = columns, Rows = rows } };
+    }
+
+    private static DesignV2OverlayModel ReviewTrackMapLapGroupsModel(string mode, string scenario, bool includePenalty = false)
     {
         var fixturePath = Path.Combine(FindRepositoryRoot(), "fixtures", "screenshot-scenarios", "track-map-lap-groups.json");
         using var fixture = JsonDocument.Parse(File.ReadAllText(fixturePath));
@@ -2337,6 +2385,7 @@ internal static class Program
             Mode = mode,
             IsAvailable = true,
             LapGroups = groups,
+            Penalties = includePenalty ? ReviewMapPenalties() : null,
             Status = groups.State == LiveTrackMapLapGroups.Ready ? "live" : "waiting for lap groups",
             Source = "source: synthetic lap-group fixture"
         };
@@ -6641,7 +6690,11 @@ internal static class Program
             ],
             "track-map" =>
             [
-                SettingsTableMatrixSpec("track-map.content", SettingsTablePanelBounds(1), [new SettingsMatrixRowSpec(OverlayOptionKeys.TrackMapSectorBoundariesEnabled, "Sector boundaries", OverlayOptionKeys.TrackMapSectorBoundariesEnabled, true)], OverlaySettingsFor(TrackMapOverlayDefinition.Definition), useSessionColumns)
+                SettingsTableMatrixSpec("track-map.content", SettingsTablePanelBounds(2),
+                [
+                    new SettingsMatrixRowSpec(OverlayOptionKeys.TrackMapSectorBoundariesEnabled, "Sector boundaries", OverlayOptionKeys.TrackMapSectorBoundariesEnabled, true),
+                    new SettingsMatrixRowSpec(OverlayOptionKeys.TrackMapPenaltyBadgesEnabled, "Penalty badges", OverlayOptionKeys.TrackMapPenaltyBadgesEnabled, false)
+                ], OverlaySettingsFor(TrackMapOverlayDefinition.Definition), useSessionColumns)
             ],
             "input-state" =>
             [
@@ -8472,6 +8525,7 @@ internal static class Program
 
         if (string.Equals(overlayId, TrackMapOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase))
         {
+            AddEffectiveContentSetting(values, settings, OverlayOptionKeys.TrackMapPenaltyBadgesEnabled, defaultEnabled: false, sessionKind, session);
             AddEffectiveContentSetting(values, settings, OverlayOptionKeys.TrackMapSectorBoundariesEnabled, defaultEnabled: true, sessionKind, session);
             return;
         }
@@ -8762,6 +8816,7 @@ internal static class Program
                 "FAST" => "fastest-lap",
                 "LAST" => "last-lap",
                 "PIT" => "pit",
+                "PENALTY" => "penalty",
                 _ => label
             };
         }
@@ -8774,6 +8829,7 @@ internal static class Program
                 "DRIVER" => "driver",
                 "DELTA" or "EST" => "gap",
                 "PIT" => "pit",
+                "PENALTY" => "penalty",
                 _ => label
             };
         }
@@ -9070,6 +9126,7 @@ internal static class Program
             headerDetail = isClassHeader ? row.Detail : null,
             classColorHex = row.ClassColorHex,
             relativeLapDelta = row.RelativeLapDelta,
+            penalty = row.Penalty,
             evidence = row.Evidence,
             text = row.Text,
             detail = row.Detail,
@@ -9756,6 +9813,10 @@ internal static class Program
             label = item.Label,
             labelColor = item.LabelColor,
             alertKind = item.AlertKind,
+            penalty = item.Penalty,
+            penaltyBadgeBounds = item.PenaltyBadgeBounds is { } penaltyBadgeBounds
+                ? RectEvidence(penaltyBadgeBounds)
+                : null,
             alertRingBounds = item.AlertRingBounds is { } alertRingBounds
                 ? RectEvidence(alertRingBounds)
                 : null,
@@ -10083,6 +10144,26 @@ internal static class Program
 
     private static OverlaySettings? NativeVariantSettings(OverlayDefinition definition, string slug)
     {
+        if (slug is ("penalties" or "penalties-missing") && definition.Id is ("standings" or "relative"))
+        {
+            var penaltySettings = OverlaySettingsFor(definition);
+            penaltySettings.SetBooleanOption($"{definition.Id}.content.{definition.Id}.penalty.enabled", true);
+            var size = OverlayContentSizing.BaseSizeFor(definition, penaltySettings, OverlaySessionKind.Race);
+            penaltySettings.Width = size.Width;
+            penaltySettings.Height = size.Height;
+            return penaltySettings;
+        }
+
+        if (definition.Id == TrackMapOverlayDefinition.Definition.Id && slug.Contains("-penalties", StringComparison.Ordinal))
+        {
+            var penaltySettings = OverlaySettingsFor(definition);
+            penaltySettings.SetBooleanOption(OverlayOptionKeys.TrackMapPenaltyBadgesEnabled, true);
+            var mode = slug.StartsWith("rings-", StringComparison.Ordinal) ? TrackMapModes.Rings
+                : slug.StartsWith("rows-", StringComparison.Ordinal) ? TrackMapModes.Rows : TrackMapModes.Track;
+            TrackMapModes.Save(penaltySettings, mode);
+            return penaltySettings;
+        }
+
         if (definition.Id == TrackMapOverlayDefinition.Definition.Id && slug is "rings" or "rows" or "rings-waiting")
         {
             var mapSettings = OverlaySettingsFor(definition);

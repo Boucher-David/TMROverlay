@@ -259,7 +259,12 @@ internal sealed class RelativeForm : PersistentOverlayForm
             var viewModelSucceeded = false;
             try
             {
-                viewModel = RelativeOverlayViewModel.From(snapshot, now, carsAhead, carsBehind);
+                viewModel = RelativeOverlayViewModel.From(
+                    snapshot,
+                    now,
+                    carsAhead,
+                    carsBehind,
+                    showPenalties: DisplayColumns().Any(column => column.DataKey == OverlayContentColumnSettings.DataPenalty));
                 viewModelSucceeded = true;
             }
             finally
@@ -592,6 +597,7 @@ internal sealed class RelativeForm : PersistentOverlayForm
             OverlayContentColumnSettings.DataDriver => row.Driver,
             OverlayContentColumnSettings.DataGap => row.Gap,
             OverlayContentColumnSettings.DataPit => row.IsPit ? "IN" : string.Empty,
+            OverlayContentColumnSettings.DataPenalty => row.Penalty?.Label ?? string.Empty,
             _ => string.Empty
         };
     }

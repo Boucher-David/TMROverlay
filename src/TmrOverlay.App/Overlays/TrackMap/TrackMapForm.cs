@@ -254,7 +254,7 @@ internal sealed class TrackMapForm : PersistentOverlayForm
             return;
         }
 
-        var markers = SmoothMarkers(_viewModel.Markers.Select(ToTrackMapMarker).ToArray());
+        var markers = SmoothMarkers(_viewModel.Markers.Select(marker => ToTrackMapMarker(marker, _viewModel.Penalties)).ToArray());
         using var interiorBrush = TrackInteriorBrush();
         var sectors = _viewModel.Sectors;
         var showSectorBoundaries = _viewModel.ShowSectorBoundaries;
@@ -688,6 +688,14 @@ internal sealed class TrackMapForm : PersistentOverlayForm
             {
                 DrawFocusPositionText(graphics, positionLabel, positionFont, markerRect);
             }
+
+            if (marker.Penalty is { } penalty)
+            {
+                var badge = TrackMapPenaltyBadge.BesideMarker(penalty, point.X, point.Y, radius);
+                TrackMapNativeRenderer.DrawPenaltyBadge(
+                    graphics, RectangleF.Empty, badge, 1f, 1f,
+                    (size, style) => CreateFont(OverlayTheme.DefaultFontFamily, size, style));
+            }
         }
     }
 
@@ -821,14 +829,17 @@ internal sealed class TrackMapForm : PersistentOverlayForm
         return NormalizeProgress(current + delta * Math.Clamp(alpha, 0d, 1d));
     }
 
-    private static TrackMapMarker ToTrackMapMarker(TrackMapOverlayMarker marker)
+    private static TrackMapMarker ToTrackMapMarker(
+        TrackMapOverlayMarker marker,
+        IReadOnlyDictionary<int, CarRaceControlPenalty>? penalties)
     {
         return new TrackMapMarker(
             marker.CarIdx,
             marker.LapDistPct,
             marker.IsFocus,
             MarkerColor(marker.ClassColorHex, marker.IsFocus, marker.IsPlayerFocus),
-            FormatPositionLabel(marker.Position));
+            FormatPositionLabel(marker.Position),
+            penalties?.GetValueOrDefault(marker.CarIdx));
     }
 
     private static string? FormatPositionLabel(int? position)
@@ -885,7 +896,8 @@ internal sealed class TrackMapForm : PersistentOverlayForm
         double LapDistPct,
         bool IsFocus,
         Color Color,
-        string? PositionLabel);
+        string? PositionLabel,
+        CarRaceControlPenalty? Penalty);
 
     private readonly record struct SectorBoundaryTick(PointF Start, PointF End);
 

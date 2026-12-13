@@ -330,7 +330,8 @@ internal sealed class BrowserOverlayModelFactory
             browserSettings.MaximumRows,
             browserSettings.OtherClassRowsPerClass,
             browserSettings.ClassSeparatorsEnabled,
-            browserSettings.ClassStrengthOfFieldEnabled);
+            browserSettings.ClassStrengthOfFieldEnabled,
+            showPenalties: HasPenaltyColumn(browserSettings.Columns));
         var hasBodyRows = hasRenderableContent && viewModel.Rows.Count > 0;
         var columns = hasBodyRows
             ? BrowserColumnsWithValidationCapacity(browserSettings.Columns)
@@ -352,7 +353,8 @@ internal sealed class BrowserOverlayModelFactory
                     DriverChangedAtUtc: row.DriverChangedAtUtc,
                     CellTones: columns
                         .Select(column => StandingsCellTone(row, column.DataKey))
-                        .ToArray()))
+                        .ToArray(),
+                    Penalty: row.Penalty))
                 .ToArray()
             : [];
         var headerItems = HeaderItems(overlay, snapshot, viewModel.Status, viewModel.Rows.Count == 0 ? "waiting" : "info");
@@ -384,6 +386,7 @@ internal sealed class BrowserOverlayModelFactory
             OverlayContentColumnSettings.DataFastestLap => row.FastestLap,
             OverlayContentColumnSettings.DataLastLap => row.LastLap,
             OverlayContentColumnSettings.DataPit => row.Pit,
+            OverlayContentColumnSettings.DataPenalty => row.Penalty?.Label ?? string.Empty,
             _ => string.Empty
         };
     }
@@ -426,7 +429,8 @@ internal sealed class BrowserOverlayModelFactory
             snapshot,
             now,
             browserSettings.CarsAhead,
-            browserSettings.CarsBehind);
+            browserSettings.CarsBehind,
+            showPenalties: HasPenaltyColumn(browserSettings.Columns));
         var columns = BrowserColumnsWithValidationCapacity(browserSettings.Columns);
         BrowserOverlayDisplayRow[] rows = viewModel.Rows.Count == 0
             ? []
@@ -448,7 +452,8 @@ internal sealed class BrowserOverlayModelFactory
                         CarClassColorHex: row.ClassColorHex,
                         HeaderTitle: null,
                         HeaderDetail: null,
-                        RelativeLapDelta: row.LapDeltaToReference))
+                        RelativeLapDelta: row.LapDeltaToReference,
+                        Penalty: row.Penalty))
                 .ToArray();
         var headerItems = HeaderItems(overlay, snapshot, viewModel.Status, viewModel.Rows.Count == 0 ? "waiting" : "info");
 
@@ -461,6 +466,11 @@ internal sealed class BrowserOverlayModelFactory
             rows,
             headerItems,
             ShouldRenderTable(columns, rows));
+    }
+
+    private static bool HasPenaltyColumn(IReadOnlyList<OverlayContentBrowserColumn> columns)
+    {
+        return columns.Any(column => column.DataKey == OverlayContentColumnSettings.DataPenalty);
     }
 
     private static BrowserOverlayDisplayRow BrowserPlaceholderRow(int cellCount)
@@ -499,6 +509,7 @@ internal sealed class BrowserOverlayModelFactory
             OverlayContentColumnSettings.DataDriver => row.Driver,
             OverlayContentColumnSettings.DataGap => row.Gap,
             OverlayContentColumnSettings.DataPit => row.IsPit ? "PIT" : string.Empty,
+            OverlayContentColumnSettings.DataPenalty => row.Penalty?.Label ?? string.Empty,
             _ => string.Empty
         };
     }
@@ -3898,6 +3909,14 @@ internal sealed class BrowserOverlayModelFactory
         else if (string.Equals(overlayId, TrackMapOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase))
         {
             settings.Add(new(
+                OverlayOptionKeys.TrackMapPenaltyBadgesEnabled,
+                OverlayContentColumnSettings.ContentEnabledForSession(
+                    overlay,
+                    OverlayOptionKeys.TrackMapPenaltyBadgesEnabled,
+                    defaultEnabled: false,
+                    sessionKind),
+                session));
+            settings.Add(new(
                 OverlayOptionKeys.TrackMapSectorBoundariesEnabled,
                 OverlayContentColumnSettings.ContentEnabledForSession(
                     overlay,
@@ -4815,7 +4834,9 @@ internal sealed record BrowserOverlayDisplayRow(
     int? RelativeLapDelta = null,
     IReadOnlyList<string?>? CellTones = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    DateTimeOffset? DriverChangedAtUtc = null);
+    DateTimeOffset? DriverChangedAtUtc = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    CarRaceControlPenalty? Penalty = null);
 
 internal sealed record BrowserOverlayHeaderItem(
     string Key,

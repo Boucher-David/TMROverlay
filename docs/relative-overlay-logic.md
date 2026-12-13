@@ -26,6 +26,8 @@ The Windows overlay reads:
 
 It treats snapshots older than 1.5 seconds as stale and shows a waiting state instead of keeping old rows visible.
 
+The optional **Penalty** column is off by default. It uses the visible row's car index, including the currently focused entry, to join current `CarIdxSessionFlags` evidence. Missing flags leave the cell empty, and placeholder rows never carry flags. [Per-car race control](overlay-logic.md#per-car-race-control)
+
 ## Row Selection
 
 `RelativeOverlayViewModel.From` builds:

@@ -59,3 +59,17 @@ When implementation changes:
 2. Search docs, mocks, tests, skills, browser review assets, and localhost routes for old behavior names or old assumptions.
 3. Regenerate screenshots when visual overlay behavior changed.
 4. Run screenshot validation after regenerated artifacts are written.
+
+
+## Per-car race control
+
+Track Map badges and the Standings and Relative Penalty columns use the current frame's normalized `HistoricalTelemetrySample.AllCars[].SessionFlags` from `CarIdxSessionFlags`. Each positive result carries the matched `CarIdx`, label, and original bit field to the overlay display model. The display requires a fresh frame from the current telemetry source and session.
+
+| SDK signal | Mask | Table label | Map symbol |
+| --- | --- | --- | --- |
+| Disqualify | `0x00020000` | Disqualified | `X` |
+| Repair | `0x00100000` | Meatball | `R` |
+| Black | `0x00010000` | Black flag | `B` |
+| Furled | `0x00080000` | Warning | `!` |
+
+When multiple recognized bits are set, the first matching row in the table determines the label. The current corpus has no verified dedicated per-car slowdown channel. A generic black flag keeps its SDK meaning, and ordinary race flags and serviceable alone leave these indicators empty. [iRacing SDK flags reference](https://sajax.github.io/irsdkdocs/telemetry/sessionflags.html)

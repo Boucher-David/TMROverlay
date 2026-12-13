@@ -16,7 +16,7 @@ internal static class OverlayBehaviorDescriptorCatalog
             ScalePolicy: OverlayScalePolicy.VisualScale,
             SessionPolicy: OverlaySessionPolicy.AllSessions,
             ObsReadinessPolicy: OverlayObsReadinessPolicy.RouteAndModelExpected,
-            EvidenceFields: ["rowIdentities", "columnKeys", "classHeaders", "referenceRow"]),
+            EvidenceFields: ["rowIdentities", "columnKeys", "classHeaders", "referenceRow", "penaltySource"]),
         new(
             Id: "relative",
             BodyKind: "table",
@@ -29,7 +29,7 @@ internal static class OverlayBehaviorDescriptorCatalog
             ScalePolicy: OverlayScalePolicy.VisualScale,
             SessionPolicy: OverlaySessionPolicy.OpenQualifyingOnly,
             ObsReadinessPolicy: OverlayObsReadinessPolicy.RouteAndModelExpected,
-            EvidenceFields: ["rowIdentities", "gapText", "lapRelationship", "referenceRow"]),
+            EvidenceFields: ["rowIdentities", "gapText", "lapRelationship", "referenceRow", "penaltySource"]),
         new(
             Id: "fuel-calculator",
             BodyKind: "metrics",
@@ -120,7 +120,7 @@ internal static class OverlayBehaviorDescriptorCatalog
             ScalePolicy: OverlayScalePolicy.VisualScale,
             SessionPolicy: OverlaySessionPolicy.AllSessions,
             ObsReadinessPolicy: OverlayObsReadinessPolicy.RouteAndModelExpected,
-            EvidenceFields: ["markerIds", "focusCar", "mapSource", "vectorBounds"]),
+            EvidenceFields: ["markerIds", "focusCar", "mapSource", "vectorBounds", "penaltyBadges"]),
         new(
             Id: "flags",
             BodyKind: "flags",

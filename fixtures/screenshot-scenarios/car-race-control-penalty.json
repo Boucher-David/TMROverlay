@@ -1,0 +1,8 @@
+{
+  "carIdx": 42,
+  "kind": "repair",
+  "label": "Meatball",
+  "symbol": "R",
+  "sessionFlags": 1048576,
+  "source": "CarIdxSessionFlags"
+}

@@ -52,12 +52,18 @@ function trackMapSvg(renderModel) {
   const width = finiteOr(renderModel.width, 360);
   const height = finiteOr(renderModel.height, 360);
   const primitives = (renderModel.primitives || []).map(primitiveMarkup).join('');
-  const markers = (renderModel.markers || []).map(markerMarkup).join('');
+  const markerModels = renderModel.markers || [];
+  const markers = markerModels.map(markerMarkup).join('');
+  const badges = markerModels.map(marker => penaltyBadgeMarkup(marker.penaltyBadge)).join('');
+  const statuses = markerModels.filter(marker => marker.penaltyBadge?.penalty?.label)
+    .map(marker => marker.penaltyBadge.penalty.label).join(', ');
+  const description = statuses ? `Track map. Penalties: ${statuses}` : 'Track map';
   const labels = (renderModel.labels || []).map(labelMarkup).join('');
   return `
-    <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Track map">
+    <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(description)}">
       ${primitives}
       ${markers}
+      ${badges}
       ${labels}
     </svg>`;
 }
@@ -146,6 +152,22 @@ function markerMarkup(marker) {
       ${circle}
       <text x="${number(marker.x)}" y="${number(finiteOr(marker.y, 0) + finiteOr(marker.labelFontSize, 7.6) * 0.38)}" text-anchor="middle" font-size="${number(marker.labelFontSize)}" font-weight="800" fill="${colorCss(marker.labelColor) || 'rgba(5,13,17,1)'}">${escapeHtml(marker.label)}</text>
     </g>`;
+}
+
+function penaltyBadgeMarkup(badge) {
+  const fill = colorCss(badge?.fill);
+  const bounds = badge?.bounds;
+  const penalty = badge?.penalty;
+  if (!fill || !bounds || !penalty) return '';
+
+  const x = finiteOr(bounds.x, 0) + finiteOr(bounds.width, 0) / 2;
+  const y = finiteOr(bounds.y, 0) + finiteOr(bounds.height, 0) / 2;
+  const radius = Math.min(finiteOr(bounds.width, 0), finiteOr(bounds.height, 0)) / 2;
+  return `<g class="track-map-penalty-badge" data-car-idx="${number(penalty.carIdx)}" data-penalty="${escapeHtml(penalty.kind)}">
+    <title>${escapeHtml(penalty.label)}</title>
+    <circle cx="${number(x)}" cy="${number(y)}" r="${number(radius)}" fill="${fill}" stroke="white"></circle>
+    <text x="${number(x)}" y="${number(y)}" text-anchor="middle" dominant-baseline="central" font-size="${number(badge.fontSize)}" font-weight="700" fill="white">${escapeHtml(penalty.symbol)}</text>
+  </g>`;
 }
 
 function alertRingMarkup(marker) {

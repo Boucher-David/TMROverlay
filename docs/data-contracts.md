@@ -22,6 +22,8 @@ compatibly, or explicitly skip unsupported versions without destroying them:
 - `track-maps/user/*.json`
 - `settings/overlay-bridge/rooms/<public-room-instance-hash>.json`
 
+The opt-in Track Map penalty badges and Standings and Relative Penalty columns use existing boolean options in `settings/settings.json`. Older settings files default these options to disabled. The telemetry collector and replay keep their established `CarIdxSessionFlags` frames and the display models expose optional penalty evidence with the SDK source and raw bits.
+
 ### Versioned Diagnostics
 
 These are diagnostic contracts. They should remain parseable by tools that know

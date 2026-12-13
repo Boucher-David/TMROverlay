@@ -244,6 +244,9 @@ internal static class OverlayGeometryContractValues
         CanvasOverlays: new CanvasOverlaysGeometryContract(
             TrackMapWidth: CanvasOverlays.TrackMapWidth,
             TrackMapHeight: CanvasOverlays.TrackMapHeight,
+            TrackMapPenaltyBadgeDiameter: CanvasOverlays.TrackMapPenaltyBadgeDiameter,
+            TrackMapPenaltyBadgeGap: CanvasOverlays.TrackMapPenaltyBadgeGap,
+            TrackMapPenaltyBadgeFontSize: CanvasOverlays.TrackMapPenaltyBadgeFontSize,
             CarRadarWidth: CanvasOverlays.CarRadarWidth,
             CarRadarHeight: CanvasOverlays.CarRadarHeight,
             GarageCoverWidth: CanvasOverlays.GarageCoverWidth,
@@ -588,6 +591,9 @@ internal static class OverlayGeometryContractValues
             RelativeDriverWidth: TableGeometry.RelativeDriverWidth,
             RelativeDeltaWidth: TableGeometry.RelativeDeltaWidth,
             RelativePitStatusWidth: TableGeometry.RelativePitStatusWidth,
+            PenaltyStatusWidth: TableGeometry.PenaltyStatusWidth,
+            PenaltyStatusMinimumWidth: TableGeometry.PenaltyStatusMinimumWidth,
+            PenaltyStatusMaximumWidth: TableGeometry.PenaltyStatusMaximumWidth,
             RelativeMinimumHeight: TableGeometry.RelativeMinimumHeight,
             RelativeHeightChrome: TableGeometry.RelativeHeightChrome,
             RelativeRowHeight: TableGeometry.RelativeRowHeight,
@@ -855,6 +861,9 @@ internal static class OverlayGeometryContractValues
     {
         internal const int TrackMapWidth = 360;
         internal const int TrackMapHeight = 360;
+        internal const int TrackMapPenaltyBadgeDiameter = 13;
+        internal const int TrackMapPenaltyBadgeGap = 2;
+        internal const int TrackMapPenaltyBadgeFontSize = 9;
         internal const int CarRadarWidth = 300;
         internal const int CarRadarHeight = 300;
         internal const int GarageCoverWidth = 1280;
@@ -1211,6 +1220,9 @@ internal static class OverlayGeometryContractValues
         internal const int RelativeDriverWidth = 240;
         internal const int RelativeDeltaWidth = 70;
         internal const int RelativePitStatusWidth = 48;
+        internal const int PenaltyStatusWidth = 108;
+        internal const int PenaltyStatusMinimumWidth = 92;
+        internal const int PenaltyStatusMaximumWidth = 150;
         internal const int RelativeMinimumHeight = 160;
         internal const int RelativeHeightChrome = 96;
         internal const int RelativeRowHeight = 26;

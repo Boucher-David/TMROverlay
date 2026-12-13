@@ -414,6 +414,14 @@ MIN_SCALE_EFFECTIVE_BROWSER_SOURCE_SIZES = {
 }
 
 OVERLAY_VARIANT_SPECS = (
+    ("standings", "penalties", "fixture=standings-penalties", True, None),
+    ("standings", "penalties-missing", "fixture=standings-penalties-missing", True, None),
+    ("relative", "penalties", "fixture=relative-penalties", True, None),
+    ("relative", "penalties-missing", "fixture=relative-penalties-missing", True, None),
+    ("track-map", "track-penalties", "fixture=track-map-track-penalties", True, None),
+    ("track-map", "rings-penalties", "fixture=track-map-rings-penalties", True, None),
+    ("track-map", "rows-penalties", "fixture=track-map-rows-penalties", True, None),
+    ("track-map", "track-penalties-missing", "fixture=track-map-track-penalties-missing", True, None),
     ("fuel-calculator", "waiting", "fixture=fuel-waiting", True, None),
     ("fuel-calculator", "calculating", "fixture=fuel-calculating", True, None),
     ("fuel-calculator", "plan-off", "fixture=fuel-plan-off", True, None),
@@ -704,6 +712,12 @@ WEB_OVERLAY_VARIANT_EXPECTED_SIZES = {
     ("input-state", "graph-only"): (380, 260),
     ("input-state", "rail-only"): (276, 260),
 }
+PENALTY_COLUMN_WIDTH = int(overlay_geometry_section_for_constants("tableGeometry")["penaltyStatusWidth"])
+WEB_OVERLAY_VARIANT_EXPECTED_SIZES.update({
+    (overlay_id, slug): (width + PENALTY_COLUMN_WIDTH, height)
+    for overlay_id, width, height in (("standings", 677, 313), ("relative", 392, 308))
+    for slug in ("penalties", "penalties-missing")
+})
 WEB_OVERLAY_VARIANT_EXPECTED_SIZES.update({
     key: size
     for key, size in MIN_SCALE_EXPECTED_SIZES.items()
@@ -6055,6 +6069,10 @@ def validate_overlay_variant_contract(path: str, values: dict[str, object], fail
 
     validate_overlay_variant_scenario(path, values, overlay_id, slug, failures)
 
+    if slug.endswith(("-penalties", "-penalties-missing")) or slug in {"penalties", "penalties-missing"}:
+        validate_penalty_variant(path, values, overlay_id, slug, failures)
+        return
+
     if slug == "min-scale":
         validate_min_scale_variant(path, values, overlay_id, failures)
         if overlay_id == "standings":
@@ -6218,6 +6236,61 @@ def validate_overlay_variant_scenario(
         expected_fixture = f"browser-review/static-overlay-model/{slug}"
         if scenario.get("fixture") != expected_fixture:
             failures.append(f"{path}: expected native fixture {expected_fixture!r}, got {scenario.get('fixture')!r}")
+
+
+def validate_penalty_variant(
+    path: str,
+    values: dict[str, object],
+    overlay_id: str,
+    slug: str,
+    failures: list[str],
+) -> None:
+    model = model_evidence(values)
+    has_penalty = not slug.endswith("-missing")
+    expected = [{
+        "carIdx": 42, "kind": "repair", "label": "Meatball",
+        "symbol": "R", "sessionFlags": 0x00100000, "source": "CarIdxSessionFlags",
+    }] if has_penalty else []
+    require_equal(path, "penalty fixture shouldRender", values.get("shouldRender"), True, failures)
+    option = "track-map.penalty-badges.enabled" if overlay_id == "track-map" else f"{overlay_id}.content.{overlay_id}.penalty.enabled"
+    settings = evidence_list(typed_dict(values.get("effectiveSettings")), "settings")
+    require_effective_setting_value(path, settings, option, True, failures)
+    if overlay_id == "track-map":
+        track_map = typed_dict(model.get("trackMap"))
+        map_kind = "generated" if slug.startswith("track-") else slug.split("-")[0]
+        require_equal(path, "penalty fixture Track Map kind", track_map.get("mapKind"), map_kind, failures)
+        markers = evidence_list(track_map, "items")
+        marked = [item for item in markers if get_manifest_value(item, "penalty") is not None]
+        require_equal(path, "map marker penalty source", [item["penalty"] for item in marked], expected, failures)
+        for item in marked:
+            require_equal(path, "penalty badge car identity", item.get("id"), item["penalty"]["carIdx"], failures)
+            badge_bounds = typed_dict(item.get("penaltyBadgeBounds"))
+            require_rect(path, badge_bounds, "penalty badge bounds", failures)
+            marker_bounds = typed_dict(item.get("bounds"))
+            badge_left = badge_bounds.get("x")
+            marker_left = marker_bounds.get("x")
+            marker_width = marker_bounds.get("width")
+            if all(isinstance(value, (float, int)) for value in (badge_left, marker_left, marker_width)) and badge_left <= marker_left + marker_width:
+                failures.append(f"{path}: penalty badge must have space beside its class-colored marker")
+        return
+
+    columns = evidence_list(model, "columns")
+    column_keys = [text_value(column, "dataKey") or text_value(column, "label").strip().lower() for column in columns]
+    require_equal(path, "visible penalty column count", column_keys.count("penalty"), 1, failures)
+    if "penalty" not in column_keys:
+        return
+    index = column_keys.index("penalty")
+    rows = [row for row in evidence_list(model, "rows") if get_manifest_value(row, "isClassHeader") is not True]
+    sources = [row["penalty"] for row in rows if get_manifest_value(row, "penalty") is not None]
+    require_equal(path, "table row penalty source", sources, expected, failures)
+    for row in rows:
+        cells = evidence_list(row, "cells")
+        label = "Meatball" if row.get("penalty") else ""
+        actual = cells[index] if index < len(cells) else ""
+        require_equal(path, "penalty cell text", actual or "", label, failures)
+        if label:
+            rendered = evidence_list(row, "renderedCells")
+            require_equal(path, "painted penalty cell text", text_value(rendered[index], "text") if index < len(rendered) else "", label, failures)
 
 
 def validate_fuel_waiting_variant(path: str, values: dict[str, object], failures: list[str]) -> None:

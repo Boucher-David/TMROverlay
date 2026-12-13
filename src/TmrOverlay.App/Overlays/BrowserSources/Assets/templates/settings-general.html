@@ -556,11 +556,9 @@
       function renderOverlayContent(overlay) {
         if (overlay.id === 'stream-chat') return renderStreamChatContent(overlay);
         if (overlay.id === 'track-map') {
-          return node('div', 'content-stack', {}, [
-            trackMapMode(overlay) === 'Track'
-              ? contentMatrix('Content Display', overlay.contentRows || [])
-              : panel('Content Display', '', [node('p', '', {}, ['Sector boundaries are available in Track mode.'])])
-          ]);
+          const rows = (overlay.contentRows || []).filter((row) =>
+            row.key !== 'track-map.sector-boundaries.enabled' || trackMapMode(overlay) === 'Track');
+          return node('div', 'content-stack', {}, [contentMatrix('Content Display', rows)]);
         }
         if (overlay.id === 'standings') {
           return node('div', 'content-stack standings-content', {}, [
@@ -1473,13 +1471,15 @@
             'Previous interval': tableGeometryNumber('standingsPreviousIntervalWidth', 60),
             'Fastest lap': tableGeometryNumber('standingsFastestLapWidth', 70),
             'Last lap': tableGeometryNumber('standingsLastLapWidth', 70),
-            'Pit status': tableGeometryNumber('standingsPitStatusWidth', 48)
+            'Pit status': tableGeometryNumber('standingsPitStatusWidth', 48),
+            Penalty: tableGeometryNumber('penaltyStatusWidth', 108)
           },
           relative: {
             'Relative position': tableGeometryNumber('relativePositionWidth', 48),
             Driver: tableGeometryNumber('relativeDriverWidth', 240),
             'Relative delta': tableGeometryNumber('relativeDeltaWidth', 70),
-            'Pit status': tableGeometryNumber('relativePitStatusWidth', 48)
+            'Pit status': tableGeometryNumber('relativePitStatusWidth', 48),
+            Penalty: tableGeometryNumber('penaltyStatusWidth', 108)
           }
         }[overlayId] || {};
       }

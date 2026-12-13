@@ -8,6 +8,9 @@ export const browserAssetRoot = resolve(repoRoot, 'src/TmrOverlay.App/Overlays/B
 const trackMapLapGroupFixture = JSON.parse(readFileSync(
   resolve(repoRoot, 'fixtures/screenshot-scenarios/track-map-lap-groups.json'), 'utf8'));
 
+export const carRaceControlPenaltyFixture = JSON.parse(readFileSync(
+  resolve(repoRoot, 'fixtures/screenshot-scenarios/car-race-control-penalty.json'), 'utf8'));
+
 export const pages = {
   standings: pageDefinition('standings', 'Standings', '/overlays/standings', {
     bodyClass: 'standings-page',
@@ -966,13 +969,15 @@ function tableColumnWidths(id) {
       'Previous interval': tableGeometryNumber('standingsPreviousIntervalWidth', 60),
       'Fastest lap': tableGeometryNumber('standingsFastestLapWidth', 70),
       'Last lap': tableGeometryNumber('standingsLastLapWidth', 70),
-      'Pit status': tableGeometryNumber('standingsPitStatusWidth', 48)
+      'Pit status': tableGeometryNumber('standingsPitStatusWidth', 48),
+      Penalty: tableGeometryNumber('penaltyStatusWidth', 108)
     },
     relative: {
       'Relative position': tableGeometryNumber('relativePositionWidth', 48),
       Driver: tableGeometryNumber('relativeDriverWidth', 240),
       'Relative delta': tableGeometryNumber('relativeDeltaWidth', 70),
-      'Pit status': tableGeometryNumber('relativePitStatusWidth', 48)
+      'Pit status': tableGeometryNumber('relativePitStatusWidth', 48),
+      Penalty: tableGeometryNumber('penaltyStatusWidth', 108)
     }
   }[id] || {};
 }
@@ -1184,6 +1189,7 @@ function settingsContentRows(id, overlayState = {}) {
         enabled('Fastest lap'),
         enabled('Last lap'),
         enabled('Pit status'),
+        enabled('Penalty', false),
         enabled('Class strength of field', false)
       ];
     case 'relative':
@@ -1191,7 +1197,8 @@ function settingsContentRows(id, overlayState = {}) {
         enabled('Relative position'),
         enabled('Driver'),
         enabled('Relative delta'),
-        enabled('Pit status', false)
+        enabled('Pit status', false),
+        enabled('Penalty', false)
       ];
     case 'gap-to-leader':
       return [
@@ -1216,7 +1223,8 @@ function settingsContentRows(id, overlayState = {}) {
       ];
     case 'track-map':
       return [
-        enabled('Sector boundaries')
+        enabled('Sector boundaries'),
+        enabled('Penalty badges', false)
       ];
     case 'stream-chat':
       return [
@@ -1343,6 +1351,7 @@ function settingsContentOptionKey(id, label) {
       'Previous interval': 'standings.content.standings.interval.enabled',
       'Fastest lap': 'standings.content.standings.fastest-lap.enabled',
       'Last lap': 'standings.content.standings.last-lap.enabled',
+      Penalty: 'standings.content.standings.penalty.enabled',
       'Pit status': 'standings.content.standings.pit.enabled',
       'Multiclass sections': 'standings.class-separators.enabled',
       'Class separators': 'standings.class-separators.enabled',
@@ -1352,6 +1361,7 @@ function settingsContentOptionKey(id, label) {
       'Relative position': 'relative.content.relative.position.enabled',
       Driver: 'relative.content.relative.driver.enabled',
       'Relative delta': 'relative.content.relative.gap.enabled',
+      Penalty: 'relative.content.relative.penalty.enabled',
       'Pit status': 'relative.content.relative.pit.enabled'
     },
     'fuel-calculator': {
@@ -1364,6 +1374,7 @@ function settingsContentOptionKey(id, label) {
     },
     'track-map': {
       'Sector boundaries': 'track-map.sector-boundaries.enabled',
+      'Penalty badges': 'track-map.penalty-badges.enabled',
       'Local map building': 'track-map.build-from-telemetry'
     },
     'input-state': {
@@ -2947,7 +2958,7 @@ function trackMapDisplayModel(page, live, settings) {
 
   const includeUserMaps = settings?.trackMapSettings?.includeUserMaps ?? settings?.includeUserMaps ?? true;
   const hasGeneratedTrackMap = hasGeneratedTrackMapAsset(settings?.trackMap);
-  const renderModel = trackMapRenderModel(live, settings);
+  const renderModel = trackMapPenaltyFixture(trackMapRenderModel(live, settings), settings);
   const markers = trackMapMarkers(live);
   const telemetryAvailable = telemetryIsAvailable(live);
   const hasMarkers = renderModel.markers.length > 0;
@@ -2983,7 +2994,7 @@ function alternateTrackMapDisplayModel(page, live, settings, mode) {
   // comes from the same C# TrackMapRenderModel used by Windows and localhost/OBS.
   const fixture = trackMapLapGroupFixture.cases[settings.trackMapSettings.lapGroupsFixture || 'populated'];
   const available = telemetryIsAvailable(live);
-  const renderModel = fixture.renderModels[mode];
+  const renderModel = trackMapPenaltyFixture(fixture.renderModels[mode], settings);
   const map = available
     ? { lapGroups: fixture.lapGroups, renderModel }
     : { renderModel: { ...renderModel, isAvailable: false, primitives: [], markers: [], labels: [] } };
@@ -2994,6 +3005,30 @@ function alternateTrackMapDisplayModel(page, live, settings, mode) {
     bodyKind: 'track-map',
     shouldRender: available,
     trackMap: map
+  };
+}
+
+function trackMapPenaltyFixture(renderModel, settings) {
+  if (!settings?.trackMapSettings?.showFixturePenalty) return renderModel;
+
+  const penalty = carRaceControlPenaltyFixture;
+  const geometry = overlayGeometry().canvasOverlays;
+  return {
+    ...renderModel,
+    markers: renderModel.markers.map(marker => marker.carIdx !== penalty.carIdx ? marker : {
+      ...marker,
+      penaltyBadge: {
+        penalty,
+        bounds: {
+          x: marker.x + marker.radius + geometry.trackMapPenaltyBadgeGap,
+          y: marker.y - geometry.trackMapPenaltyBadgeDiameter,
+          width: geometry.trackMapPenaltyBadgeDiameter,
+          height: geometry.trackMapPenaltyBadgeDiameter
+        },
+        fontSize: geometry.trackMapPenaltyBadgeFontSize,
+        fill: rgba(157, 24, 35, 255)
+      }
+    })
   };
 }
 

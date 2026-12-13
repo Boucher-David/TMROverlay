@@ -27,6 +27,14 @@ internal static class TrackMapNativeRenderer
             DrawTrackMapMarker(graphics, target, marker, scaleX, scaleY, fontOf);
         }
 
+        foreach (var marker in model.Markers)
+        {
+            if (marker.PenaltyBadge is { } badge)
+            {
+                DrawPenaltyBadge(graphics, target, badge, scaleX, scaleY, fontOf);
+            }
+        }
+
         foreach (var label in model.Labels ?? [])
         {
             var bounds = label.Bounds;
@@ -221,6 +229,23 @@ internal static class TrackMapNativeRenderer
             using var markerFont = fontOf((float)marker.LabelFontSize * Math.Min(scaleX, scaleY), FontStyle.Bold);
             DrawText(graphics, marker.Label, markerFont, RenderTrackMapColor(marker.LabelColor), markerRect, ContentAlignment.MiddleCenter);
         }
+    }
+
+    internal static void DrawPenaltyBadge(
+        Graphics graphics,
+        RectangleF target,
+        TrackMapPenaltyBadge badge,
+        float scaleX,
+        float scaleY,
+        Func<float, FontStyle, Font> fontOf)
+    {
+        var bounds = ScaleRect(target, badge.Bounds.X, badge.Bounds.Y, badge.Bounds.Width, badge.Bounds.Height, scaleX, scaleY);
+        using var background = new SolidBrush(RenderTrackMapColor(badge.Fill));
+        using var border = new Pen(Color.White);
+        using var font = fontOf((float)badge.FontSize * Math.Min(scaleX, scaleY), FontStyle.Bold);
+        graphics.FillEllipse(background, bounds);
+        graphics.DrawEllipse(border, bounds);
+        DrawText(graphics, badge.Penalty.Symbol, font, Color.White, bounds, ContentAlignment.MiddleCenter);
     }
 
     private static PointF ScalePoint(

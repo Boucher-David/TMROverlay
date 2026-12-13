@@ -744,6 +744,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             }
         }
 
+        var visibleColumns = OverlayContentColumnSettings.VisibleColumnsFor(_settings, OverlayContentColumnSettings.Standings, sessionKind);
         var viewModel = StandingsOverlayViewModel.From(
             snapshot,
             now,
@@ -754,8 +755,8 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
                 _settings,
                 OverlayOptionKeys.StandingsClassStrengthOfFieldEnabled,
                 defaultEnabled: false,
-                sessionKind));
-        var visibleColumns = OverlayContentColumnSettings.VisibleColumnsFor(_settings, OverlayContentColumnSettings.Standings, sessionKind);
+                sessionKind),
+            showPenalties: visibleColumns.Any(column => column.DataKey == OverlayContentColumnSettings.DataPenalty));
         var table = StandingsTableBodyFrom(viewModel, visibleColumns);
         return new DesignV2OverlayModel(
             "Standings",
@@ -786,7 +787,8 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             CellForegrounds: CellForegroundsForStandingsRow(row, visibleColumns),
             IsPit: !string.IsNullOrWhiteSpace(row.Pit),
             IsPendingGrid: row.IsPendingGrid,
-            CellTones: CellTonesForStandingsRow(row, visibleColumns))).ToArray();
+            CellTones: CellTonesForStandingsRow(row, visibleColumns),
+            Penalty: row.Penalty)).ToArray();
         var columns = rows.Length > 0
             ? visibleColumns
                 .Select(column => new DesignV2Column(column.Label, column.Width, AlignmentFor(column.Alignment)))
@@ -854,7 +856,8 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             [OverlayContentColumnSettings.DataInterval] = row.Interval,
             [OverlayContentColumnSettings.DataFastestLap] = row.FastestLap,
             [OverlayContentColumnSettings.DataLastLap] = row.LastLap,
-            [OverlayContentColumnSettings.DataPit] = row.Pit
+            [OverlayContentColumnSettings.DataPit] = row.Pit,
+            [OverlayContentColumnSettings.DataPenalty] = row.Penalty?.Label ?? string.Empty
         };
         return visibleColumns
             .Select(column => valuesByKey.TryGetValue(column.DataKey, out var value) ? value : string.Empty)
@@ -942,12 +945,13 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         }
 
         var carsEachSide = RelativeBrowserSettings.CarsEachSide(_settings);
+        var visibleColumns = OverlayContentColumnSettings.VisibleColumnsFor(_settings, OverlayContentColumnSettings.Relative, sessionKind);
         var viewModel = RelativeOverlayViewModel.From(
             snapshot,
             now,
             carsEachSide,
-            carsEachSide);
-        var visibleColumns = OverlayContentColumnSettings.VisibleColumnsFor(_settings, OverlayContentColumnSettings.Relative, sessionKind);
+            carsEachSide,
+            showPenalties: visibleColumns.Any(column => column.DataKey == OverlayContentColumnSettings.DataPenalty));
         var table = RelativeTableBodyFrom(viewModel, visibleColumns, carsEachSide, carsEachSide);
         return new DesignV2OverlayModel(
             "Relative",
@@ -979,7 +983,8 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
                     row.IsPartial ? DesignV2Evidence.Partial : DesignV2Evidence.Measured,
                     row.ClassColorHex,
                     RelativeLapDelta: row.LapDeltaToReference,
-                    IsPit: row.IsPit))
+                    IsPit: row.IsPit,
+                    Penalty: row.Penalty))
             .ToArray();
         return new DesignV2TableBody(
             columns,
@@ -1017,7 +1022,8 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             [OverlayContentColumnSettings.DataRelativePosition] = row.Position,
             [OverlayContentColumnSettings.DataDriver] = row.Driver,
             [OverlayContentColumnSettings.DataGap] = row.Gap,
-            [OverlayContentColumnSettings.DataPit] = row.IsPit ? "PIT" : string.Empty
+            [OverlayContentColumnSettings.DataPit] = row.IsPit ? "PIT" : string.Empty,
+            [OverlayContentColumnSettings.DataPenalty] = row.Penalty?.Label ?? string.Empty
         };
         return visibleColumns
             .Select(column => valuesByKey.TryGetValue(column.DataKey, out var value) ? value : string.Empty)
@@ -3864,6 +3870,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
                 Cells = cells,
                 Evidence = row.Evidence.ToString(),
                 RelativeLapDelta = row.RelativeLapDelta,
+                Penalty = row.Penalty,
                 ClassColorHex = row.ClassColorHex,
                 Background = ColorHex(TableRowFillColor(table, row)),
                 Foreground = ColorHex(row.IsReference ? TextPrimary : rowTextColor)
@@ -4898,6 +4905,10 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             Label = marker.Label,
             LabelColor = ColorHex(RenderTrackMapColor(marker.LabelColor)),
             AlertKind = marker.AlertKind,
+            Penalty = marker.PenaltyBadge?.Penalty,
+            PenaltyBadgeBounds = marker.PenaltyBadge is { Bounds: var badgeBounds }
+                ? LayoutRect(ScaleRect(target, badgeBounds.X, badgeBounds.Y, badgeBounds.Width, badgeBounds.Height, scaleX, scaleY))
+                : null,
             AlertRingBounds = alertRingBounds,
             AlertRingStroke = marker.AlertRingStroke is { } ringStroke ? ColorHex(RenderTrackMapColor(ringStroke)) : null,
             AlertRingStrokeWidth = marker.AlertRingStrokeWidth > 0d
@@ -8453,6 +8464,8 @@ internal sealed record DesignV2LayoutRow(
 
     public int? RelativeLapDelta { get; init; }
 
+    public CarRaceControlPenalty? Penalty { get; init; }
+
     public string? AuthorColorHex { get; init; }
 
     public IReadOnlyList<DesignV2LayoutCell> Cells { get; init; } = [];
@@ -8748,6 +8761,10 @@ internal sealed record DesignV2LayoutVectorItem(
     public string? LabelColor { get; init; }
 
     public string? AlertKind { get; init; }
+
+    public CarRaceControlPenalty? Penalty { get; init; }
+
+    public DesignV2LayoutRect? PenaltyBadgeBounds { get; init; }
 
     public DesignV2LayoutRect? AlertRingBounds { get; init; }
 
@@ -9094,7 +9111,8 @@ internal sealed record DesignV2TableRow(
     bool IsPit = false,
     bool IsPendingGrid = false,
     bool IsPlaceholder = false,
-    IReadOnlyList<string?>? CellTones = null);
+    IReadOnlyList<string?>? CellTones = null,
+    CarRaceControlPenalty? Penalty = null);
 
 internal sealed record DesignV2MetricRow(
     string Label,

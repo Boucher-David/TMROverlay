@@ -17,6 +17,7 @@ import {
   overlayGeometry,
   pitWallReviewModel,
   settingsBrowserSourceSize,
+  carRaceControlPenaltyFixture,
   sdkChromeOptions
 } from '../../tests/browser-overlays/browserOverlayAssets.js';
 import { renderBridgeWorkbenchHtml } from './bridge-workbench/render.mjs';
@@ -1535,7 +1536,7 @@ function reviewSettings(overlayId, previewMode = 'off', searchParams = new URLSe
     const trackMapFixture = fixtureVariant(searchParams);
     const mode = trackMapFixture.startsWith('track-map-rings') ? 'Rings'
       : trackMapFixture.startsWith('track-map-rows') ? 'Rows'
-        : fallbackMap ? 'Track' : overlayState.trackMapMode || 'Track';
+        : (fallbackMap || trackMapFixture.startsWith('track-map-track-')) ? 'Track' : overlayState.trackMapMode || 'Track';
     return {
       trackMap: fallbackMap ? null : reviewTrackMap(),
       trackMapSettings: {
@@ -1543,6 +1544,8 @@ function reviewSettings(overlayId, previewMode = 'off', searchParams = new URLSe
         lapGroupsFixture: trackMapFixture.endsWith('-waiting') ? 'waiting' : 'populated',
         internalOpacity: Math.max(0, Math.min(1, Number(overlayState.opacityPercent ?? 0) / 100)),
         showSectorBoundaries: contentEnabled(overlayState, 'Sector boundaries', true, [], session),
+        showFixturePenalty: !trackMapFixture.endsWith('-penalties-missing')
+          && contentEnabled(overlayState, 'track-map.penalty-badges.enabled', false, ['Penalty badges'], session),
         includeUserMaps: contentEnabled(
           overlayState,
           'track-map.build-from-telemetry',
@@ -2849,6 +2852,13 @@ function stableEvidenceJson(value) {
 
 function effectiveSettingsOverlayState(overlayId, overlayState, previewMode = 'off', searchParams = new URLSearchParams()) {
   let effectiveState = overlayState;
+  const fixture = fixtureVariant(searchParams);
+  if (fixture.endsWith('-penalties') || fixture.endsWith('-penalties-missing')) {
+    const key = overlayId === 'track-map'
+      ? 'track-map.penalty-badges.enabled'
+      : `${overlayId}.content.${overlayId}.penalty.enabled`;
+    effectiveState = { ...effectiveState, content: { ...(effectiveState.content || {}), [key]: true } };
+  }
   const sectionOffLabels = sectionOffContentLabelsByFixture.get(fixtureVariant(searchParams));
   if (sectionOffLabels) {
     effectiveState = withDisabledContentLabels(effectiveState, sectionOffLabels);
@@ -3118,13 +3128,15 @@ function reviewEffectiveContentRows(overlayId) {
       ['standings.content.standings.fastest-lap.enabled', 'Fastest lap', true],
       ['standings.content.standings.last-lap.enabled', 'Last lap', true],
       ['standings.content.standings.pit.enabled', 'Pit status', true],
+      ['standings.content.standings.penalty.enabled', 'Penalty', false],
       ['standings.class-strength-of-field.enabled', 'Class strength of field', false]
     ],
     relative: [
       ['relative.content.relative.position.enabled', 'Relative position', true],
       ['relative.content.relative.driver.enabled', 'Driver', true],
       ['relative.content.relative.gap.enabled', 'Relative delta', true],
-      ['relative.content.relative.pit.enabled', 'Pit status', false]
+      ['relative.content.relative.pit.enabled', 'Pit status', false],
+      ['relative.content.relative.penalty.enabled', 'Penalty', false]
     ],
     'fuel-calculator': [
       ['fuel-calculator.race.plan.enabled', 'Plan', true],
@@ -3146,7 +3158,8 @@ function reviewEffectiveContentRows(overlayId) {
       ['gap.trend.status.enabled', 'Status', true]
     ],
     'track-map': [
-      ['track-map.sector-boundaries.enabled', 'Sector boundaries', true]
+      ['track-map.sector-boundaries.enabled', 'Sector boundaries', true],
+      ['track-map.penalty-badges.enabled', 'Penalty badges', false]
     ],
     'stream-chat': [
       ['stream-chat.twitch.author-color', 'Author color', true],
@@ -3278,7 +3291,7 @@ function reviewDisplayModel(overlayId, previewMode = 'off', searchParams = new U
         const relativeModel = fixture === 'relative-empty-rows'
           ? relativeFocusOnlyDisplayModel(previewLabel, session)
           : relativeDisplayModel(previewLabel, session);
-        return withChrome(filterTableModelContent(filterRelativeReviewRows(relativeModel, effectiveOverlayState), 'relative', effectiveOverlayState, session));
+        return withChrome(filterTableModelContent(filterRelativeReviewRows(relativeModel, effectiveOverlayState), 'relative', effectiveOverlayState, session, fixture));
       }
     case 'fuel-calculator':
       {
@@ -4836,12 +4849,31 @@ function findClassHeaderBefore(rows, index) {
 
 function filterTableModelContent(model, overlayId, overlayState, session = null, fixture = '') {
   const labelForColumn = (column) => tableContentLabel(overlayId, column);
+  const penaltyOptionKey = `${overlayId}.content.${overlayId}.penalty.enabled`;
+  const hasPenaltyColumn = contentEnabled(overlayState, penaltyOptionKey, false, ['Penalty'], session);
+  if (hasPenaltyColumn && model.columns?.length) {
+    const fixturePenalty = fixture.endsWith('-penalties') ? carRaceControlPenaltyFixture : null;
+    model = {
+      ...model,
+      columns: [...model.columns, {
+        id: `${overlayId}.penalty`, label: 'Penalty', dataKey: 'penalty',
+        width: overlayGeometry().tableGeometry.penaltyStatusWidth, alignment: 'right'
+      }],
+      rows: (model.rows || []).map(row => {
+        if (row.isClassHeader) return row;
+        const penalty = row.isReference ? fixturePenalty : null;
+        return { ...row, cells: [...row.cells, penalty?.label || ''], ...(penalty ? { penalty } : {}) };
+      })
+    };
+  }
   const columnsWithIndex = (model.columns || []).map((column, index) => ({
     column,
     index,
     contentLabel: labelForColumn(column)
   }));
-  const visible = columnsWithIndex.filter((entry) => contentEnabled(overlayState, entry.contentLabel, tableContentDefault(overlayId, entry.contentLabel), [], session));
+  const visible = columnsWithIndex.filter((entry) => entry.column.dataKey === 'penalty'
+    ? hasPenaltyColumn
+    : contentEnabled(overlayState, entry.contentLabel, tableContentDefault(overlayId, entry.contentLabel), [], session));
   const suppressFallbackColumn = overlayId === 'standings'
     && columnsWithIndex.length > 0
     && visible.length === 0
@@ -4897,7 +4929,7 @@ function tableContentLabel(overlayId, column) {
 }
 
 function tableContentDefault(overlayId, label) {
-  if (overlayId === 'relative' && label === 'Pit status') {
+  if (label === 'Penalty' || (overlayId === 'relative' && label === 'Pit status')) {
     return false;
   }
 

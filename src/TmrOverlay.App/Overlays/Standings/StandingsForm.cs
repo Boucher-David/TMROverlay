@@ -269,7 +269,8 @@ internal sealed class StandingsForm : PersistentOverlayForm
                         _settings,
                         OverlayOptionKeys.StandingsClassStrengthOfFieldEnabled,
                         defaultEnabled: false,
-                        OverlayAvailabilityEvaluator.CurrentSessionKind(snapshot)));
+                        OverlayAvailabilityEvaluator.CurrentSessionKind(snapshot)),
+                    showPenalties: DisplayColumns().Any(column => column.DataKey == OverlayContentColumnSettings.DataPenalty));
                 viewModelSucceeded = true;
             }
             finally
@@ -623,6 +624,7 @@ internal sealed class StandingsForm : PersistentOverlayForm
             OverlayContentColumnSettings.DataFastestLap => row.FastestLap,
             OverlayContentColumnSettings.DataLastLap => row.LastLap,
             OverlayContentColumnSettings.DataPit => row.Pit,
+            OverlayContentColumnSettings.DataPenalty => row.Penalty?.Label ?? string.Empty,
             _ => string.Empty
         };
     }

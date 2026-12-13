@@ -46,6 +46,7 @@ internal static class AppSettingsMigrator
         OverlayOptionKeys.RadarMulticlassWarningSeconds,
         OverlayOptionKeys.RadarVisibilitySeconds,
         OverlayOptionKeys.StandingsClassSeparatorsEnabled,
+        OverlayOptionKeys.StandingsClassStrengthOfFieldEnabled,
         OverlayOptionKeys.StandingsCarsInClass,
         OverlayOptionKeys.StandingsOtherClassRows,
         OverlayOptionKeys.StandingsColumnClassWidth,
@@ -294,6 +295,7 @@ internal static class AppSettingsMigrator
                 or OverlayOptionKeys.RadarVisibilitySeconds,
             "standings" => key is
                 OverlayOptionKeys.StandingsClassSeparatorsEnabled
+                or OverlayOptionKeys.StandingsClassStrengthOfFieldEnabled
                 or OverlayOptionKeys.StandingsCarsInClass
                 or OverlayOptionKeys.StandingsOtherClassRows
                 or OverlayOptionKeys.StandingsColumnClassWidth
@@ -343,7 +345,8 @@ internal static class AppSettingsMigrator
                 or OverlayOptionKeys.GapRaceOnlyDefaultApplied,
             "track-map" => key is
                 OverlayOptionKeys.TrackMapBuildFromTelemetry
-                or OverlayOptionKeys.TrackMapSectorBoundariesEnabled,
+                or OverlayOptionKeys.TrackMapSectorBoundariesEnabled
+                or OverlayOptionKeys.TrackMapPenaltyBadgesEnabled,
             "stream-chat" => key is
                 OverlayOptionKeys.StreamChatProvider
                 or OverlayOptionKeys.StreamChatStreamlabsUrl

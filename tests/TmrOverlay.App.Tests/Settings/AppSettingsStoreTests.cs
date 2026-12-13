@@ -529,7 +529,8 @@ public sealed class AppSettingsStoreTests
                         "standings.content.standings.driver.order": "1",
                         "standings.column.driver-width": "360",
                         "standings.cars-in-class": "9",
-                        "standings.other-class-rows": "0"
+                        "standings.other-class-rows": "0",
+                        "standings.class-strength-of-field.enabled": "true"
                       }
                     },
                     {
@@ -537,7 +538,8 @@ public sealed class AppSettingsStoreTests
                       "enabled": true,
                       "options": {
                         "track-map.build-from-telemetry": "true",
-                        "track-map.sector-boundaries.enabled": "false"
+                        "track-map.sector-boundaries.enabled": "false",
+                        "track-map.penalty-badges.enabled": "true"
                       }
                     },
                     {
@@ -619,10 +621,12 @@ public sealed class AppSettingsStoreTests
             Assert.Equal(360, restartedStandings.GetIntegerOption(OverlayOptionKeys.StandingsColumnDriverWidth, 250, 180, 520));
             Assert.Equal(9, restartedStandings.GetIntegerOption(OverlayOptionKeys.StandingsCarsInClass, 14, 1, 24));
             Assert.Equal(0, restartedStandings.GetIntegerOption(OverlayOptionKeys.StandingsOtherClassRows, 2, 0, 6));
+            Assert.True(restartedStandings.GetBooleanOption(OverlayOptionKeys.StandingsClassStrengthOfFieldEnabled, defaultValue: false));
 
             var restartedTrackMap = restarted.Overlays.Single(overlay => overlay.Id == "track-map");
             Assert.True(restartedTrackMap.GetBooleanOption(OverlayOptionKeys.TrackMapBuildFromTelemetry, defaultValue: false));
             Assert.False(restartedTrackMap.GetBooleanOption(OverlayOptionKeys.TrackMapSectorBoundariesEnabled, defaultValue: true));
+            Assert.True(restartedTrackMap.GetBooleanOption(OverlayOptionKeys.TrackMapPenaltyBadgesEnabled, defaultValue: false));
 
             var restartedGarageCover = restarted.Overlays.Single(overlay => overlay.Id == "garage-cover");
             Assert.Equal(garageCoverPath, restartedGarageCover.GetStringOption(OverlayOptionKeys.GarageCoverImagePath));

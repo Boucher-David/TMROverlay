@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
   repoRoot,
-  renderAppValidatorReviewHtml
+  renderAppValidatorReviewHtml,
+  sdkChromeOptions
 } from './browserOverlayAssets.js';
 
 const snapshotSettings = JSON.parse(readFileSync(
@@ -36,8 +37,8 @@ describe('data contract settings mapping', () => {
     expect(standings.classSeparatorsEnabled).toBe(true);
     expect(standings.carsInClass).toBe(14);
     expect(standings.otherClassRows).toBe(0);
-    expect(standings.headerRows).toEqual(['Time remaining']);
-    expect(standings.footerRows).toEqual([]);
+    expect(standings.headerRows).toEqual(['Time remaining', 'Lap progress', ...sdkChromeOptions.header.map(([, label]) => label)]);
+    expect(standings.footerRows).toEqual(['Focus lap times', ...sdkChromeOptions.footer.map(([, label]) => label)]);
     expect(contentRow(standings, 'Class gap').enabled).toBe(false);
     expect(contentRow(standings, 'Driver').enabled).toBe(true);
 
@@ -47,7 +48,7 @@ describe('data contract settings mapping', () => {
 
     const fuel = overlay(config, 'fuel-calculator');
     expect(fuel.contentRows.map((row) => row.label)).toEqual(['Plan', 'Fuel', 'Stint targets', 'Fuel range', 'Fuel usage', 'Model readiness']);
-    expect(fuel.footerRows).toEqual([]);
+    expect(fuel.footerRows).toEqual(sdkChromeOptions.footer.map(([, label]) => label));
 
     const sessionWeather = overlay(config, 'session-weather');
     expect(contentRow(sessionWeather, 'Total time').enabled).toBe(false);
@@ -55,12 +56,17 @@ describe('data contract settings mapping', () => {
     expect(contentRow(sessionWeather, 'Car').enabled).toBe(true);
     expect(contentRow(sessionWeather, 'Laps total').enabled).toBe(true);
     expect(contentRow(sessionWeather, 'Facing wind').enabled).toBe(true);
-    expect(sessionWeather.footerRows).toEqual([]);
+    expect(sessionWeather.footerRows).toEqual(sdkChromeOptions.footer.map(([, label]) => label));
 
     const pitService = overlay(config, 'pit-service');
     expect(contentRow(pitService, 'Pressure').enabled).toBe(true);
     expect(contentRow(pitService, 'Fast repairs available').enabled).toBe(true);
-    expect(pitService.footerRows).toEqual([]);
+    expect(pitService.footerRows).toEqual(sdkChromeOptions.footer.map(([, label]) => label));
+
+    for (const id of ['car-radar', 'flags', 'stream-chat']) {
+      expect(overlay(config, id).headerRows).toEqual([]);
+      expect(overlay(config, id).footerRows).toEqual([]);
+    }
 
     const inputState = overlay(config, 'input-state');
     expect(contentRow(inputState, 'Brake trace').enabled).toBe(true);

@@ -24,3 +24,19 @@ Track temperatures, field strength, and entrant counts are useful candidates onc
 Class pace would fit a class band once we can publish the sample count and explain which laps qualify. A broadcast driver strip can give viewers the watched driver's position, lap times, and gaps in one place. That keeps viewer context independent of the driving overlay's footprint. Pit Service can reserve its top band for the verified stop state, with countdowns added once the underlying service timing is validated.
 
 Test these items with the four-hour AI Race, the online Race through the first scored lap, and focus changes in Practice. Verify requested settings, exact displayed values, known versus unavailable lap limits, lack of stale data, and independent native and browser rendering. The first renderer comparison can use compact synthetic fixtures which preserve the observed shapes and state transitions. [Live telemetry regression plan](live-telemetry-regression-plan.md)
+
+
+## SDK-backed options
+
+Standings, Relative, Fuel, Gap to Leader, Session Weather, and Pit Service offer the same opt-in settings for their eligible session types. Radar, Flags, and Stream Chat have no configurable header or footer items. Standings can keep either selected band visible while its table waits for rows. The other overlays retain their existing availability requirements, including local-car context for Fuel and Pit Service, Race for Gap to Leader, and shared traffic for Relative in Open Qualify.
+
+| Setting area | Options and sources |
+|---|---|
+| Session | Session type and track name from current session YAML, time remaining from the SDK clock, scheduled race length from `SessionLaps` and `SessionTime`, and reported laps remaining from `SessionLapsRemainEx` for lap-limited races. |
+| Track and weather | SDK track wetness or sky conditions, air and track temperature, reported precipitation, wind speed and compass direction, and the session YAML track-usage label. |
+| Clocks | Simulator time of day from `SessionTimeOfDay` and the host's local clock. Both follow the Windows time format. |
+| Footer | Focused car's last and best laps, up to three SDK lap times observed during the current session, SDK session fastest from `ResultsFastestLap.FastestTime`, valid live local delta from `LapDeltaToSessionBestLap`, and focused-entry incidents from local team telemetry or `ResultsPositions.Incidents`. |
+
+The simulator rain value represents reported precipitation. Strength of field and estimated remaining laps require separate modeling or a verified source. Existing fuel projections and class-divider settings remain in their respective overlay controls. iOverlay's public pages document the categories and show examples of the configurable bands without publishing its complete settings matrix. [iOverlay overlays](https://ioverlay.app/) · [iOverlay 2.0 release notes](https://www.ioverlay.app/release-notes?build=59&page=1)
+
+iRacing 2027 Season 1 expanded per-car arrays and changed session YAML encoding. The latest captures publish the session fastest and incident entries, and the existing raw schema already records `SessionTimeOfDay`, weather, lap timing, and race-length signals. The app now projects the time-of-day field through live ingestion and replay using the same optional decoder. The raw file format is unchanged. Header and footer display values retain their source labels in the localhost display model and LAN bridge. [iRacing release notes](https://support.iracing.com/support/solutions/articles/31000180089-2027-season-1-initial-release-notes-2026-12-08-01-) · [SDK availability corpus](../fixtures/telemetry-analysis/sdk-field-availability-corpus.json)

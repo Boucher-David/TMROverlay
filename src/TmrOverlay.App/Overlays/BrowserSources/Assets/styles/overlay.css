@@ -290,6 +290,12 @@
       text-overflow: ellipsis;
     }
 
+    body.standings-page .source:not([hidden]) {
+      height: var(--tmr-standings-footer-height);
+      line-height: var(--tmr-standings-footer-height);
+      padding-bottom: 0;
+    }
+
     body.car-radar-page .content,
     body.track-map-page .content,
     body.flags-page .content,

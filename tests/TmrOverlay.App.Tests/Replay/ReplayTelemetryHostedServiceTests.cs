@@ -184,6 +184,7 @@ public sealed class ReplayTelemetryHostedServiceTests
             FocusCarIdx: 19)));
         var sample = frame.Sample;
 
+        Assert.Equal(51840.5d, sample.SessionTimeOfDaySeconds);
         Assert.Equal(17, sample.RawCamCarIdx);
         Assert.Equal(19, sample.FocusCarIdx);
         Assert.Null(sample.FocusUnavailableReason);
@@ -355,6 +356,7 @@ DriverInfo:
             var firstPayload = layout.Payload(payload =>
             {
                 payload.WriteDouble("SessionTime", 10d);
+                payload.WriteSingle("SessionTimeOfDay", 51840.5f);
                 payload.WriteInt32("SessionTick", 600);
                 payload.WriteBoolean("IsOnTrack", true);
                 payload.WriteBoolean("IsInGarage", false);
@@ -478,6 +480,7 @@ DriverInfo:
             var layout = new RawPayloadLayout();
             return layout
                 .AddDouble("SessionTime", "s")
+                .Add("SessionTimeOfDay", "irFloat", 1, 4, "s")
                 .AddInt32("SessionTick")
                 .AddBoolean("IsOnTrack")
                 .AddBoolean("IsInGarage")
@@ -563,6 +566,12 @@ DriverInfo:
         }
 
         public void WriteInt32(string name, int value)
+        {
+            var field = _fields[name];
+            BitConverter.GetBytes(value).CopyTo(_payload, field.Offset);
+        }
+
+        public void WriteSingle(string name, float value)
         {
             var field = _fields[name];
             BitConverter.GetBytes(value).CopyTo(_payload, field.Offset);

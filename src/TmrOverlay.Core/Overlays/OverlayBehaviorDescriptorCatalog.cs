@@ -27,7 +27,7 @@ internal static class OverlayBehaviorDescriptorCatalog
             ChromePolicy: OverlayChromePolicy.HeaderFooterConfigurable,
             SizingPolicy: OverlaySizingPolicy.ContractGeometry,
             ScalePolicy: OverlayScalePolicy.VisualScale,
-            SessionPolicy: OverlaySessionPolicy.QualifyingUnsupported,
+            SessionPolicy: OverlaySessionPolicy.OpenQualifyingOnly,
             ObsReadinessPolicy: OverlayObsReadinessPolicy.RouteAndModelExpected,
             EvidenceFields: ["rowIdentities", "gapText", "lapRelationship", "referenceRow"]),
         new(

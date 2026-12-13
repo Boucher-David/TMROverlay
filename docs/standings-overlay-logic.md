@@ -32,7 +32,7 @@ When scoring is unavailable, the overlay falls back to the older timing-table be
 
 Standings does not promote `PlayerCarIdx` to the reference when `CamCarIdx`/focus is unavailable. It waits for a focus car so a spectator/teammate workflow does not accidentally show a player-centered table after focus telemetry is degraded.
 
-If iRacing is disconnected, live collection is stopped, or the latest snapshot is stale, the overlay no-renders instead of retaining old standings. When fresh telemetry exists but neither scoring nor timing rows are available, Standings may keep enabled header chrome such as race time visible, but the table/body section is hidden and no empty standings placeholder row is rendered. If all body content and header/footer chrome are disabled, the overlay remains hidden.
+If iRacing is disconnected, live collection is stopped, or the latest snapshot is stale, the overlay no-renders instead of retaining old standings. When fresh telemetry exists but neither scoring nor timing rows are available, Standings shows any selected header and footer values supported by the current telemetry. The window contracts to those bands and excludes the empty table. Each band can appear independently. If all body content and header/footer chrome are disabled, the overlay remains hidden.
 
 The native Standings window keeps the configured height while live row counts change. When only chrome is available, the Windows window region and paint surface shrink to the shared clock-only height. The area below the clock passes input through. The full table region returns as soon as rows qualify.
 

@@ -179,6 +179,8 @@ internal static class SessionPreviewTelemetryFixtures
         {
             CompletedStintCount = mode == OverlaySessionKind.Race ? 1 : 0,
             HasFrameForCurrentContext = true,
+            HasSessionInfoForCurrentCollection = true,
+            RecentFocusLapTimes = [new(sample.LapCompleted, 525.8d), new(sample.LapCompleted - 1, 523.3d), new(sample.LapCompleted - 2, 521.6d)],
             Models = models
         };
     }
@@ -264,6 +266,7 @@ internal static class SessionPreviewTelemetryFixtures
                 Result(PlayerCarIdx, 42, 24, 118, 521.6d, 525.8d),
                 Result(ChaseCarIdx, 60, 49, 117, 526.9d, 536.2d)
             ],
+            SessionFastestLap = Result(LmpLeaderCarIdx, 1, 1, 120, 488.1d, 493.0d),
             StartingGridPositions =
             [
                 Result(LmpLeaderCarIdx, 1, 1, 0, 488.1d, 493.0d),
@@ -320,6 +323,10 @@ internal static class SessionPreviewTelemetryFixtures
             IsGarageVisible: false,
             SessionTimeRemain: sessionRemain,
             SessionTimeTotal: sessionTime + sessionRemain,
+            SessionTimeOfDaySeconds: 51840d,
+            PlayerCarTeamIncidentCount: 3,
+            LapDeltaToSessionBestLapSeconds: 0.382d,
+            LapDeltaToSessionBestLapOk: true,
             SessionLapsRemainEx: mode == OverlaySessionKind.Race ? 32767 : null,
             SessionLapsTotal: mode == OverlaySessionKind.Race ? 32767 : null,
             SessionState: mode == OverlaySessionKind.Race ? 4 : 3,

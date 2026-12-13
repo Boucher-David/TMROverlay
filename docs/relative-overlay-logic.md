@@ -54,6 +54,10 @@ Scoring snapshot rows do not create Relative rows. If a car exists only in scori
 
 Pit-road cars are allowed to stay in Relative when they come from live nearby-car telemetry. Radar and spatial placement still exclude them, but Relative keeps them visible so the driver can see pit-lane cars being passed.
 
+### Qualifying
+
+Relative stays hidden in Lone Qualify and when the session type is ambiguous. An explicit current `Open Qualify` session can show Relative once a different car has usable nearby spatial placement and falls inside the configured ahead/behind window. Standings results and estimated gaps alone do not establish shared track use. The December AI capture contained Open Qualify but no usable on-track camera focus during that segment. The positive path is covered by a deterministic fixture. [iRacing qualifying formats](https://support.iracing.com/support/solutions/articles/31000169675-qualifying-conduct-scrutiny)
+
 ## Display Rules
 
 Rows show:

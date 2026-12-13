@@ -506,24 +506,21 @@ internal sealed class FuelCalculatorForm : PersistentOverlayForm, IUnitSystemAwa
             boldTextSize: 9.5f);
     }
 
-    private static OverlayChromeState ChromeStateFor(
+    private OverlayChromeState ChromeStateFor(
         FuelCalculatorViewModel viewModel,
         OverlayChromeTone tone,
         LiveTelemetrySnapshot live,
         OverlaySettings settings)
     {
         var showStatus = OverlayChromeSettings.ShowHeaderStatus(settings, live);
-        var timeRemaining = OverlayChromeSettings.ShowHeaderTimeRemaining(settings, live)
-            ? OverlayHeaderTimeFormatter.FormatTimeRemaining(live)
-            : string.Empty;
-        var footerMode = OverlayChromeSettings.ShowFooterSource(settings, live)
-            ? OverlayChromeFooterMode.Always
-            : OverlayChromeFooterMode.Never;
+        var timeRemaining = OverlayTimingChrome.HeaderText(settings, live, _unitSystem);
+        var footer = OverlayTimingChrome.FooterItems(settings, live);
+        var footerMode = footer.Count > 0 ? OverlayChromeFooterMode.Always : OverlayChromeFooterMode.Never;
         return new OverlayChromeState(
             "Fuel Calculator",
             showStatus ? viewModel.Status : string.Empty,
             tone,
-            viewModel.Source,
+            footer.Count > 0 ? OverlayTimingChrome.FooterText(footer) : viewModel.Source,
             footerMode,
             TimeRemaining: timeRemaining);
     }

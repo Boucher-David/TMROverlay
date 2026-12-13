@@ -623,7 +623,7 @@
         const chromeSessions = chromeSessionLabels(overlay);
         const matrixKind = settingsMatrixKind(overlay, title.toLowerCase());
         return panel(title, 'chrome-panel', [
-          node('div', 'chrome-table', { style: sessionColumnStyle(chromeSessions), ...matrixAttrs(matrixKind) }, [
+          node('div', rows.length > settingsGeometryNumber('chromeMatrixCompactAfterRows', 10) ? 'chrome-table compact' : 'chrome-table', { style: sessionColumnStyle(chromeSessions), ...matrixAttrs(matrixKind) }, [
             node('div', 'chrome-head item', matrixAttrs(matrixKind, -1, 0, '__header__', 'item'), ['Item']),
             ...chromeSessions.map((label, columnIndex) => node('div', 'chrome-head', matrixAttrs(matrixKind, -1, columnIndex + 1, '__header__', sessionKey(label)), [label])),
             ...rows.flatMap((rowItem, rowIndex) => [
@@ -799,7 +799,7 @@
       function settingsMatrixKind(overlay, region) {
         if (!overlay?.id) return null;
         if (overlay.id === 'stream-chat' && region === 'twitch') return 'stream-chat.twitch';
-        if (region === 'header') return `${overlay.id}.header`;
+        if (region === 'header' || region === 'footer') return `${overlay.id}.${region}`;
         if (region === 'content') return `${overlay.id}.content`;
         return null;
       }
@@ -1417,13 +1417,13 @@
           return false;
         }
 
-        return chromeEnabledReadonly(overlay, 'Header', 'Time remaining', sizingSession(overlay));
+        return (overlay.headerRows || []).some(label => chromeEnabledReadonly(overlay, 'Header', label, sizingSession(overlay)));
       }
 
       function chromeEnabledReadonly(overlay, area, label, session) {
         const key = area.toLowerCase();
         const sessionSuffix = sessionKey(session);
-        return overlay?.chrome?.[key]?.[label]?.[sessionSuffix] !== false;
+        return overlay?.chrome?.[key]?.[label]?.[sessionSuffix] ?? (key === 'header' && label === 'Time remaining');
       }
 
       function sizingSession(overlay) {
@@ -1676,7 +1676,7 @@
         overlay.chrome ||= {};
         overlay.chrome[key] ||= {};
         overlay.chrome[key][label] ||= {};
-        return overlay.chrome[key][label][sessionKey(session)] !== false;
+        return chromeEnabledReadonly(overlay, area, label, session);
       }
 
       function setChromeEnabled(overlay, area, label, session, enabled) {

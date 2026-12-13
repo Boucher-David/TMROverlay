@@ -16,7 +16,8 @@ import {
   renderSettingsGeneralReviewHtml,
   overlayGeometry,
   pitWallReviewModel,
-  settingsBrowserSourceSize
+  settingsBrowserSourceSize,
+  sdkChromeOptions
 } from '../../tests/browser-overlays/browserOverlayAssets.js';
 import { renderBridgeWorkbenchHtml } from './bridge-workbench/render.mjs';
 import { renderBridgeBrowserSimulationHtml } from './bridge-browser-simulation/render.mjs';
@@ -2251,12 +2252,16 @@ function standingsBrowserSourceHeightForModel(model, fallbackHeight) {
 
   const hasHeader = Array.isArray(model.headerItems)
     && model.headerItems.some((item) => String(item?.value || '').trim());
+  const hasFooter = Array.isArray(model.footerItems)
+    && model.footerItems.some((item) => String(item?.value || '').trim());
   if (model.rows.length <= 0) {
-    return hasHeader ? 40 : fallbackHeight;
+    if (!hasHeader && !hasFooter) return fallbackHeight;
+    return (hasHeader ? overlaySizeNumber('standingsChromeOnlyHeaderHeight', 40) : 2)
+      + (hasFooter ? overlaySizeNumber('standingsChromeOnlyFooterHeight', 28) : 0);
   }
 
   const persistedHeight = 313 - (hasHeader ? 0 : 38);
-  return reviewStandingsHeightForRows(model.rows.length, Math.max(28, persistedHeight), hasHeader, false);
+  return reviewStandingsHeightForRows(model.rows.length, Math.max(28, persistedHeight), hasHeader, hasFooter);
 }
 
 function reviewStandingsHeightForRows(rowCount, persistedHeight, showHeader, showFooter) {
@@ -3026,6 +3031,11 @@ function reviewEffectiveSettingList(
       `chrome.header.time-remaining.${session}`,
       chromeEnabled(overlayState, 'header', 'Time remaining', session, true),
       session));
+    for (const [area, options] of Object.entries(sdkChromeOptions)) {
+      for (const [id, label] of options) {
+        settings.push(effectiveSetting(`chrome.${area}.${id}.${session}`, chromeEnabled(overlayState, area, label, session, false), session));
+      }
+    }
   }
 
   if (overlayId === 'input-state') {
@@ -4526,7 +4536,8 @@ function applyReviewChrome(model, overlayId, previewMode, forceChromeOff = false
   if (model?.shouldRender === false) {
     return {
       ...model,
-      headerItems: []
+      headerItems: [],
+      footerItems: []
     };
   }
 
@@ -4534,9 +4545,26 @@ function applyReviewChrome(model, overlayId, previewMode, forceChromeOff = false
   const session = sessionKeyFromPreview(previewMode);
   const showTime = !forceChromeOff && chromeEnabled(overlayState, 'header', 'Time remaining', session, true);
   const fallbackTone = headerToneForItem('timeRemaining');
+  const selected = (area, values) => sdkChromeOptions[area]
+    .filter(([id, label]) => values[id] && !forceChromeOff && chromeEnabled(overlayState, area, label, session, false))
+    .map(([key]) => ({ key, value: values[key], source: 'preview fixture' }));
+  const header = {
+    'session-type': session === 'qualifying' ? 'Lone Qualify' : titleCase(session),
+    'race-length': session === 'race' ? '24:00:00' : null,
+    'track-name': 'Gesamtstrecke 24h', weather: 'Dry', 'track-temperature': 'Track 31 C',
+    'air-temperature': 'Air 22 C', rain: 'Rain 0%', wind: 'Wind NE 10 km/h',
+    'track-usage': 'Moderate Usage', 'sim-clock': 'Sim 14:24', 'local-clock': 'Local 10:00'
+  };
+  const footer = {
+    'last-lap': 'Last 8:45.800', 'best-lap': 'Best 8:41.600',
+    'last-3-laps': 'Recent 8:45.800 / 8:43.300 / 8:41.600', 'session-fastest': 'Fastest 8:08.100',
+    'session-best-delta': 'Δ best +0.382s', incidents: 'Inc 3x'
+  };
+  const footerItems = [...(model.footerItems || []), ...selected('footer', footer)];
   return {
     ...model,
-    headerItems: (model.headerItems || []).filter((item) => {
+    footerItems: footerItems.length ? footerItems : null,
+    headerItems: [...(model.headerItems || []), ...selected('header', header)].filter((item) => {
       const key = String(item?.key || '').toLowerCase();
       if (key === 'timeremaining') return showTime;
       if (key === 'status') return false;
@@ -10528,7 +10556,7 @@ function gridCell(value, tone) {
 }
 
 function standingsDisplayModel(previewLabel = 'review fixture', session = 'race', fixture = '') {
-  if (fixture === 'standings-no-results-chrome-on' || fixture === 'standings-zero-default-timing') {
+  if (['standings-no-results-chrome-on', 'standings-zero-default-timing', 'standings-header-footer-empty'].includes(fixture)) {
     return {
       overlayId: 'standings',
       title: 'Standings',
@@ -10541,6 +10569,9 @@ function standingsDisplayModel(previewLabel = 'review fixture', session = 'race'
       rows: [],
       metrics: [],
       shouldRender: true,
+      footerItems: fixture === 'standings-header-footer-empty'
+        ? [{ key: 'focusLastLap', value: 'Last 1:53.112', source: 'focus-live-timing', carIdx: 42 }]
+        : null,
       headerItems: [
         { key: 'timeRemaining', value: '06:37:08' }
       ]

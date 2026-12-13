@@ -3541,7 +3541,7 @@ internal sealed class DiagnosticsBundleService
                         0,
                         0,
                         defaultEnabled: false);
-                    var sessionAllowed = OverlaySessionPolicyEvaluator.IsAllowed(definition.Id, availability.SessionKind);
+                    var sessionAllowed = OverlaySessionPolicyEvaluator.IsAllowed(definition.Id, availability.SessionKind, snapshot);
                     var context = LiveLocalStrategyContext.ForRequirement(snapshot, now, definition.ContextRequirement);
                     return new
                     {

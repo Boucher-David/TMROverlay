@@ -21,20 +21,25 @@ namespace TmrOverlay.App.Tests.Overlays;
 
 public sealed class DesignV2TableVisibilityTests
 {
-    [Fact]
-    public Task Standings_ClockOnlyClipsTheWindowRegionAndRestoresItWhenRowsArrive() => RunOnUiThread(() =>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public Task Standings_ChromeOnlyClipsTheWindowRegionAndRestoresItWhenRowsArrive(bool header, bool footer) => RunOnUiThread(() =>
     {
         var definition = StandingsOverlayDefinition.Definition;
         var source = new PreviewSource { ClockOnly = true };
         using var fixture = new TableFixture();
-        using var form = fixture.Create(DesignV2LiveOverlayKind.Standings, definition, source);
+        using var form = fixture.Create(DesignV2LiveOverlayKind.Standings, definition, source, header, footer);
         var fullHeight = form.ClientSize.Height;
         var tablePoint = new Point(form.ClientSize.Width / 2, fullHeight / 2);
         form.RefreshForDiagnostics();
 
         Assert.True(form.DiagnosticShouldRender);
         Assert.Equal(fullHeight, form.ClientSize.Height);
-        Assert.Equal(StandingsOverlaySizing.ChromeOnlyClientHeight, form.DiagnosticSurfaceHeight);
+        Assert.Equal(StandingsOverlaySizing.ChromeOnlyHeight(header, footer), form.DiagnosticSurfaceHeight);
+        Assert.Equal(header, form.DiagnosticLayout.ShowHeader);
+        Assert.Equal(footer, form.DiagnosticLayout.ShowFooter);
         Assert.False(form.Region!.IsVisible(tablePoint));
 
         source.ClockOnly = false;
@@ -113,7 +118,14 @@ public sealed class DesignV2TableVisibilityTests
             var snapshot = SessionPreviewTelemetryFixtures.Build(Session, DateTimeOffset.UtcNow, 1);
             return ClockOnly ? snapshot with
             {
-                Models = snapshot.Models with { Scoring = LiveScoringModel.Empty, Timing = LiveTimingModel.Empty }
+                Models = snapshot.Models with
+                {
+                    Scoring = LiveScoringModel.Empty,
+                    Timing = LiveTimingModel.Empty with
+                    {
+                        FocusRow = snapshot.Models.Timing.FocusRow! with { LastLapTimeSeconds = 93.112d }
+                    }
+                }
             } : snapshot;
         }
     }
@@ -130,17 +142,22 @@ public sealed class DesignV2TableVisibilityTests
 
         public TableFixture() => _chat = new StreamChatOverlaySource(NullLogger<StreamChatOverlaySource>.Instance, _performance);
 
-        public DesignV2LiveOverlayForm Create(DesignV2LiveOverlayKind kind, OverlayDefinition definition, PreviewSource source) =>
-            new(kind, definition, source, new TrackMapStore(_storage),
+        public DesignV2LiveOverlayForm Create(DesignV2LiveOverlayKind kind, OverlayDefinition definition, PreviewSource source,
+            bool header = true, bool footer = false)
+        {
+            var settings = new OverlaySettings { Id = definition.Id, Width = definition.DefaultWidth, Height = 480, Opacity = 1d };
+            settings.SetBooleanOption(OverlayOptionKeys.ChromeHeaderTimeRemainingPractice, header);
+            settings.SetBooleanOption(OverlayOptionKeys.ChromeFooterFocusLapTimesPractice, footer);
+            return new(kind, definition, source, new TrackMapStore(_storage),
                 new SessionHistoryQueryService(new SessionHistoryOptions
                 {
                     Enabled = false,
                     ResolvedUserHistoryRoot = _storage.UserHistoryRoot,
                     ResolvedBaselineHistoryRoot = _storage.BaselineHistoryRoot
                 }),
-                _chat, _performance, NullLogger.Instance,
-                new OverlaySettings { Id = definition.Id, Width = definition.DefaultWidth, Height = 480, Opacity = 1d },
+                _chat, _performance, NullLogger.Instance, settings,
                 "Segoe UI", "Metric", () => { });
+        }
 
         public void Dispose() => _chat.Dispose();
     }

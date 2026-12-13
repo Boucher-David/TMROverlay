@@ -461,8 +461,11 @@ public sealed class BrowserOverlayModelFactoryTests
         Assert.Equal("suppress-rendered-content", response.Model.EffectiveSettings!.Rendered.UnavailableContentPolicy);
     }
 
-    [Fact]
-    public void StandingsLocalhostModel_RendersHeaderChromeWhileWaitingForRows()
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void StandingsLocalhostModel_RendersCompactSelectedChromeWhileWaitingForRows(bool header, bool footer)
     {
         var factory = new BrowserOverlayModelFactory(new SessionHistoryQueryService(new SessionHistoryOptions
         {
@@ -471,12 +474,20 @@ public sealed class BrowserOverlayModelFactoryTests
             ResolvedBaselineHistoryRoot = Path.Combine(Path.GetTempPath(), "tmr-overlay-test-baseline-history")
         }));
         var settings = new ApplicationSettings();
-        EnableOverlay(settings, "standings");
+        var overlay = EnableOverlay(settings, "standings");
+        overlay.SetBooleanOption(OverlayOptionKeys.ChromeHeaderTimeRemainingPractice, header);
+        overlay.SetBooleanOption(OverlayOptionKeys.ChromeFooterFocusLapTimesPractice, footer);
         var now = DateTimeOffset.Parse("2026-05-13T12:00:00Z", System.Globalization.CultureInfo.InvariantCulture);
-        var snapshot = LocalPlayerSnapshot(now) with
+        var preview = SessionPreviewTelemetryFixtures.Build(OverlaySessionKind.Practice, now, 1);
+        var snapshot = preview with
         {
-            Models = LocalPlayerSnapshot(now).Models with
+            Models = preview.Models with
             {
+                Scoring = LiveScoringModel.Empty,
+                Timing = LiveTimingModel.Empty with
+                {
+                    FocusRow = preview.Models.Timing.FocusRow! with { LastLapTimeSeconds = 113.112d, BestLapTimeSeconds = null }
+                },
                 Session = LiveSessionModel.Empty with
                 {
                     HasData = true,
@@ -495,12 +506,22 @@ public sealed class BrowserOverlayModelFactoryTests
         Assert.Empty(response.Model.Columns);
         Assert.Empty(response.Model.Rows);
         Assert.Equal("waiting for standings", response.Model.Status);
-        Assert.Contains(response.Model.HeaderItems, item => item.Key == "timeRemaining" && item.Value == "00:10:00");
+        Assert.Equal(header, response.Model.HeaderItems.Any(item => item.Key == "timeRemaining" && item.Value == "00:10:00"));
+        if (footer)
+        {
+            var item = Assert.Single(response.Model.FooterItems!);
+            Assert.Equal("focusLastLap", item.Key);
+            Assert.Equal("Last 1:53.112", item.Value);
+        }
+        else
+        {
+            Assert.Null(response.Model.FooterItems);
+        }
         Assert.Equal("chrome-only-placeholder", response.Model.EffectiveSettings!.Rendered.UnavailableContentPolicy);
         Assert.Empty(response.Model.EffectiveSettings.Rendered.ColumnKeys!);
         Assert.Equal(0, response.Model.EffectiveSettings.Rendered.TableStatus!.DataRowCount);
-        Assert.Equal(StandingsOverlaySizing.ChromeOnlyClientHeight, response.Model.EffectiveSettings.Rendered.BrowserSource.BaseHeight);
-        Assert.Equal(StandingsOverlaySizing.ChromeOnlyClientHeight, response.Model.EffectiveSettings.Rendered.BrowserSource.Height);
+        Assert.Equal(StandingsOverlaySizing.ChromeOnlyHeight(header, footer), response.Model.EffectiveSettings.Rendered.BrowserSource.BaseHeight);
+        Assert.Equal(StandingsOverlaySizing.ChromeOnlyHeight(header, footer), response.Model.EffectiveSettings.Rendered.BrowserSource.Height);
     }
 
     [Fact]

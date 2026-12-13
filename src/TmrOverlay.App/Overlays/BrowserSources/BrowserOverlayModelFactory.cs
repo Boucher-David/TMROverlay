@@ -265,6 +265,7 @@ internal sealed class BrowserOverlayModelFactory
             return false;
         }
 
+        model = ApplySelectedSdkChrome(model, FindOverlay(settings, overlayId), modelSnapshot, unitSystem);
         model = SuppressUnavailableRenderedContent(WithoutOrdinaryOverlayTitle(model));
 
         if (TryGetDefinition(overlayId, out var definition))
@@ -283,6 +284,30 @@ internal sealed class BrowserOverlayModelFactory
         response = new BrowserOverlayModelResponse(now, model);
         return true;
     }
+
+    private static BrowserOverlayDisplayModel ApplySelectedSdkChrome(
+        BrowserOverlayDisplayModel model, OverlaySettings? overlay, LiveTelemetrySnapshot snapshot, string unitSystem)
+    {
+        if (overlay is null || !OverlayChromeSettings.SupportsSdkChrome(overlay.Id))
+        {
+            return model;
+        }
+
+        var sdkHeaders = OverlayTimingChrome.SdkHeaderItems(overlay, snapshot, unitSystem);
+        var headers = sdkHeaders.Count == 0 ? model.HeaderItems :
+            [.. model.HeaderItems ?? [], .. sdkHeaders.Select(ToBrowserHeaderItem)];
+        var footer = OverlayTimingChrome.FooterItems(overlay, snapshot);
+        return model with
+        {
+            HeaderItems = headers,
+            FooterItems = footer.Count > 0 ? footer : null,
+            ShouldRender = model.ShouldRender || (overlay.Id == "standings"
+                && (ShouldRenderChromeOnlyTable(headers) || footer.Count > 0))
+        };
+    }
+
+    private static BrowserOverlayHeaderItem ToBrowserHeaderItem(OverlayTimingChromeItem item) =>
+        new(item.Key, item.Value) { Source = item.Source, CarIdx = item.CarIdx };
 
     private BrowserOverlayDisplayModel BuildStandings(
         LiveTelemetrySnapshot snapshot,
@@ -424,7 +449,6 @@ internal sealed class BrowserOverlayModelFactory
                         RelativeLapDelta: row.LapDeltaToReference))
                 .ToArray();
         var headerItems = HeaderItems(overlay, snapshot, viewModel.Status, viewModel.Rows.Count == 0 ? "waiting" : "info");
-        var footerItems = overlay is null ? [] : OverlayTimingChrome.FocusLapTimes(overlay, snapshot);
 
         return BrowserOverlayDisplayModel.Table(
             RelativeOverlayDefinition.Definition.Id,
@@ -434,10 +458,7 @@ internal sealed class BrowserOverlayModelFactory
             columns,
             rows,
             headerItems,
-            ShouldRenderTable(columns, rows)) with
-        {
-            FooterItems = footerItems.Count > 0 ? footerItems : null
-        };
+            ShouldRenderTable(columns, rows));
     }
 
     private static BrowserOverlayDisplayRow BrowserPlaceholderRow(int cellCount)
@@ -488,7 +509,7 @@ internal sealed class BrowserOverlayModelFactory
     {
         var overlay = FindOverlay(settings, FuelCalculatorOverlayDefinition.Definition.Id);
         var effectiveOverlay = OverlayOrDefault(settings, FuelCalculatorOverlayDefinition.Definition);
-        const bool showFooter = false;
+        var showFooter = OverlayTimingChrome.FooterItems(effectiveOverlay, snapshot).Count > 0;
         if (_fuelV2OverlayOptions.Enabled)
         {
             var tireHistory = _fuelV2TireHistoryQueryService?.Lookup(
@@ -2806,7 +2827,7 @@ internal sealed class BrowserOverlayModelFactory
             return "disabled | product hidden";
         }
 
-        if (OverlaySessionPolicyEvaluator.HiddenStatus(definition.Id, sessionKind) is { } sessionStatus)
+        if (OverlaySessionPolicyEvaluator.HiddenStatus(definition.Id, sessionKind, snapshot) is { } sessionStatus)
         {
             return $"hidden | {sessionStatus}";
         }
@@ -2821,11 +2842,10 @@ internal sealed class BrowserOverlayModelFactory
             : null;
         if (!(isFuelV2
                 ? HasFuelV2RenderableContent(overlay, sessionKind, fuelV2Context!)
-                : OverlayContentSizing.HasRenderableContent(definition, overlay, sessionKind)))
+                : OverlayContentSizing.HasRenderableContent(definition, overlay, sessionKind))
+            && !CanRenderChromeWithoutBodyData(definition, overlay, snapshot))
         {
-            return CanRenderChromeWithoutBodyData(definition, overlay, snapshot, sessionKind)
-                ? null
-                : "hidden | no enabled content";
+            return "hidden | no enabled content";
         }
 
         var context = isFuelV2
@@ -2870,12 +2890,14 @@ internal sealed class BrowserOverlayModelFactory
     private static bool CanRenderChromeWithoutBodyData(
         OverlayDefinition definition,
         OverlaySettings overlay,
-        LiveTelemetrySnapshot snapshot,
-        OverlaySessionKind? sessionKind)
+        LiveTelemetrySnapshot snapshot)
     {
         return string.Equals(definition.Id, StandingsOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase)
-            && OverlayChromeSettings.ShowHeaderTimeRemainingForSession(overlay, sessionKind)
-            && !string.IsNullOrWhiteSpace(OverlayHeaderTimeFormatter.FormatTimeRemaining(snapshot));
+            && (OverlayChromeSettings.ShowHeaderTimeRemaining(overlay, snapshot)
+                    && !string.IsNullOrWhiteSpace(OverlayHeaderTimeFormatter.FormatTimeRemaining(snapshot))
+                || OverlayTimingChrome.LapProgress(overlay, snapshot) is not null
+                || OverlayTimingChrome.SdkHeaderItems(overlay, snapshot, "Metric").Count > 0
+                || OverlayTimingChrome.FooterItems(overlay, snapshot).Count > 0);
     }
 
     private static string HiddenBodyKind(string overlayId)
@@ -2998,7 +3020,7 @@ internal sealed class BrowserOverlayModelFactory
         var effectiveSettings = new List<BrowserOverlayEffectiveSetting>
         {
             new("overlayEnabled", overlay.Enabled),
-            new($"session.{session}.allowed", OverlaySessionPolicyEvaluator.IsAllowed(overlayId, sessionKind)),
+            new($"session.{session}.allowed", OverlaySessionPolicyEvaluator.IsAllowed(overlayId, sessionKind, snapshot)),
             new("general.unitSystem", UnitSystem(settings)),
             new("scalePercent", (int)Math.Round(clampedScale * 100d)),
             new("opacityPercent", (int)Math.Round(clampedOpacity * 100d))
@@ -3401,16 +3423,19 @@ internal sealed class BrowserOverlayModelFactory
         }
 
         var hasVisibleHeader = model.HeaderItems.Any(item => !string.IsNullOrWhiteSpace(item.Value));
+        var hasVisibleFooter = model.FooterItems?.Count > 0;
         if (model.Rows.Count <= 0)
         {
-            return hasVisibleHeader ? StandingsOverlaySizing.ChromeOnlyClientHeight : fallbackHeight;
+            return hasVisibleHeader || hasVisibleFooter
+                ? StandingsOverlaySizing.ChromeOnlyHeight(hasVisibleHeader, hasVisibleFooter)
+                : fallbackHeight;
         }
 
         return StandingsOverlaySizing.TargetClientHeightForRows(
             model.Rows.Count,
             fallbackHeight,
             hasVisibleHeader,
-            showFooter: false);
+            showFooter: hasVisibleFooter);
     }
 
     private static bool IsSimpleTelemetryModelDrivenSizeOverlay(string overlayId)
@@ -3565,7 +3590,7 @@ internal sealed class BrowserOverlayModelFactory
         return string.Equals(model.OverlayId, StandingsOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase)
             && model.ShouldRender
             && model.Rows.Count == 0
-            && model.HeaderItems.Any(item => !string.IsNullOrWhiteSpace(item.Value));
+            && (ShouldRenderChromeOnlyTable(model.HeaderItems) || model.FooterItems?.Count > 0);
     }
 
     private static bool IsUnavailableModel(BrowserOverlayDisplayModel model)
@@ -3904,9 +3929,17 @@ internal sealed class BrowserOverlayModelFactory
         {
             settings.Add(new($"chrome.header.lap-progress.{session}", OverlayChromeSettings.ShowHeaderLapProgress(overlay, sessionKind), session));
         }
-        else if (overlayId == "relative")
+        if (overlayId is "relative" or "standings")
         {
             settings.Add(new($"chrome.footer.focus-lap-times.{session}", OverlayChromeSettings.ShowFooterFocusLapTimes(overlay, sessionKind), session));
+        }
+
+        if (OverlayChromeSettings.SupportsSdkChrome(overlayId))
+        {
+            foreach (var option in OverlayChromeSettings.SdkOptions)
+            {
+                settings.Add(new(option.Key(session), OverlayChromeSettings.ShowSdkOption(overlay, sessionKind, option), session));
+            }
         }
     }
 

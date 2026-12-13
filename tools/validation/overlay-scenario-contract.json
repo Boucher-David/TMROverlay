@@ -654,7 +654,7 @@
           "status": "partial",
           "surfaces": ["browserReview", "localhostObs", "windowsNative"],
           "fixtures": ["fixtures/telemetry-analysis/model-timeline/policy-valid.models.jsonl", "fixtures/telemetry-analysis/model-timeline/policy-regressions.models.jsonl"],
-          "artifacts": ["browser-overlays/standings/no-results-chrome-on.png", "localhost-overlays/standings/no-results-chrome-on.png", "native-overlays/standings-no-results-chrome-on.png", "browser-overlays/standings/zero-default-timing.png", "localhost-overlays/standings/zero-default-timing.png"],
+          "artifacts": ["browser-overlays/standings/no-results-chrome-on.png", "localhost-overlays/standings/no-results-chrome-on.png", "native-overlays/standings-no-results-chrome-on.png", "browser-overlays/standings/header-footer-empty.png", "localhost-overlays/standings/header-footer-empty.png", "native-overlays/standings-header-footer-empty.png", "browser-overlays/standings/zero-default-timing.png", "localhost-overlays/standings/zero-default-timing.png"],
           "testFiles": ["tests/tools/test_model_timeline_validator.py", "tests/TmrOverlay.App.Tests/Overlays/DesignV2TableVisibilityTests.cs", "tests/TmrOverlay.App.Tests/Overlays/BrowserOverlayModelFactoryTests.cs", "tests/browser-overlays/standingsRendering.test.js", "tests/browser-overlays/reviewServerContracts.test.js", "tests/browser-overlays/realDataSnapshotRendering.pw.spec.js"],
           "validatorRules": ["tools/analysis/validate_model_timeline.py:standings-chrome-no-data-hidden", "tools/analysis/validate_model_timeline.py:standings-no-data-content-visible"],
           "assertions": [
@@ -667,6 +667,16 @@
           "gaps": [
             "native screenshot generation must run on Windows to refresh the committed no-results chrome-on artifact"
           ]
+        },
+        {
+          "id": "standings-sdk-chrome-options",
+          "family": "content-toggles",
+          "tier": "tier1-ci-contract-fixtures",
+          "status": "covered",
+          "surfaces": ["browserReview", "localhostObs", "windowsNative"],
+          "artifacts": ["settings/standings/header.png", "settings/standings/footer.png"],
+          "testFiles": ["tests/TmrOverlay.App.Tests/Overlays/OverlaySdkChromeTests.cs", "tests/browser-overlays/dataContractSettingsMapping.test.js"],
+          "assertions": ["all eligible overlays offer the same opt-in SDK fields", "freshness, session type and focus scope gate the selected fields", "localhost and LAN display models preserve the source of each shown value"]
         },
         {
           "id": "standings-practice-no-results-stability",
@@ -742,7 +752,8 @@
           "status": "covered",
           "surfaces": ["browserReview", "localhostObs", "windowsNative"],
           "artifacts": ["browser-overlays/relative/qualifying.png", "localhost-overlays/relative/qualifying.png", "native-overlays/relative-qualifying.png"],
-          "assertions": ["qualifying mode is explicitly hidden/unsupported", "hidden qualifying state does not expose rows, columns, or visible header items"]
+          "testFiles": ["tests/TmrOverlay.App.Tests/Overlays/RelativeOverlayViewModelTests.cs"],
+          "assertions": ["lone or unclassified qualifying hides the overlay including chrome", "Open Qualify shows nearby cars only when current spatial evidence corroborates shared traffic"]
         },
         {
           "id": "relative-content-variants",

@@ -532,10 +532,8 @@ internal sealed class RelativeForm : PersistentOverlayForm
             ? OverlayChromeTone.Waiting
             : OverlayChromeTone.Info;
         var showStatus = OverlayChromeSettings.ShowHeaderStatus(settings, snapshot);
-        var timeRemaining = OverlayChromeSettings.ShowHeaderTimeRemaining(settings, snapshot)
-            ? OverlayHeaderTimeFormatter.FormatTimeRemaining(snapshot)
-            : string.Empty;
-        var footer = viewModel.Rows.Count > 0 ? OverlayTimingChrome.FocusLapTimes(settings, snapshot) : [];
+        var timeRemaining = OverlayTimingChrome.HeaderText(settings, snapshot, "Metric");
+        var footer = viewModel.Rows.Count > 0 ? OverlayTimingChrome.FooterItems(settings, snapshot) : [];
         var footerMode = footer.Count > 0
             ? OverlayChromeFooterMode.Always
             : OverlayChromeFooterMode.Never;
@@ -543,7 +541,7 @@ internal sealed class RelativeForm : PersistentOverlayForm
             "Relative",
             showStatus ? viewModel.Status : string.Empty,
             tone,
-            footer.Count > 0 ? string.Join("  |  ", footer.Select(item => item.Value)) : viewModel.Source,
+            footer.Count > 0 ? OverlayTimingChrome.FooterText(footer) : viewModel.Source,
             footerMode,
             TimeRemaining: timeRemaining);
     }

@@ -424,6 +424,7 @@ function geometryCssVariables() {
     '--tmr-metric-fuel-non-race-height': px(metricRows.fuelNonRaceHeight),
     '--tmr-metric-header-height': px(metricRows.headerChromeHeight),
     '--tmr-metric-footer-height': px(metricRows.footerChromeHeight),
+    '--tmr-standings-footer-height': px(overlaySizes.standingsChromeOnlyFooterHeight),
     '--tmr-metric-body-gap': px(metricRows.bodyGap),
     '--tmr-metric-content-padding-x': px(metricRows.contentPaddingX),
     '--tmr-metric-content-padding-top': px(metricRows.contentPaddingTop),
@@ -704,14 +705,31 @@ function settingsOverlayDefinition(id, reviewState = null, previewMode = 'off') 
   };
 }
 
-function settingsHeaderRows(id) {
-  return ['standings', 'relative', 'fuel-calculator', 'gap-to-leader', 'session-weather', 'pit-service'].includes(id)
-    ? ['Time remaining']
-    : [];
+export const sdkChromeOptions = {
+  header: [
+    ['session-type', 'Session type'], ['race-length', 'Race length'], ['laps-remaining', 'Laps remaining'],
+    ['track-name', 'Track name'], ['weather', 'Weather'], ['track-temperature', 'Track temperature'],
+    ['air-temperature', 'Air temperature'], ['rain', 'Rain'], ['wind', 'Wind'], ['track-usage', 'Track usage'],
+    ['sim-clock', 'Sim clock'], ['local-clock', 'Local clock']
+  ],
+  footer: [
+    ['last-lap', 'Last lap'], ['best-lap', 'Best lap'], ['last-3-laps', 'Last 3 laps'],
+    ['session-fastest', 'Session fastest'], ['session-best-delta', 'Live delta to session best'], ['incidents', 'Incidents']
+  ]
+};
+
+function supportsSdkChrome(id) {
+  return ['standings', 'relative', 'fuel-calculator', 'gap-to-leader', 'session-weather', 'pit-service'].includes(id);
 }
 
-function settingsFooterRows(_id) {
-  return [];
+function settingsHeaderRows(id) {
+  if (!supportsSdkChrome(id)) return [];
+  return ['Time remaining', ...(id === 'standings' ? ['Lap progress'] : []), ...sdkChromeOptions.header.map(([, label]) => label)];
+}
+
+function settingsFooterRows(id) {
+  if (!supportsSdkChrome(id)) return [];
+  return [...(['standings', 'relative'].includes(id) ? ['Focus lap times'] : []), ...sdkChromeOptions.footer.map(([, label]) => label)];
 }
 
 function providerLabelFromState(provider) {

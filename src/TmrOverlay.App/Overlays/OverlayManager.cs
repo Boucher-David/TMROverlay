@@ -772,7 +772,7 @@ internal sealed class OverlayManager : IDisposable
                 var settingsPreview = settings.Enabled
                     && _radarSettingsPreviewVisible
                     && string.Equals(registration.Definition.Id, CarRadarOverlayDefinition.Definition.Id, StringComparison.Ordinal);
-                var sessionAllowed = OverlaySessionPolicyEvaluator.IsAllowed(registration.Definition.Id, currentSession);
+                var sessionAllowed = OverlaySessionPolicyEvaluator.IsAllowed(registration.Definition.Id, currentSession, liveSnapshot);
                 var overlayLiveTelemetryAvailable = liveTelemetryAvailable || settingsPreview;
                 var contextAvailability = EvaluateOverlayContext(registration.Definition, liveSnapshot);
                 var contextAllowed = settingsPreview || contextAvailability.IsAvailable;
@@ -1090,7 +1090,7 @@ internal sealed class OverlayManager : IDisposable
                     sessionKind,
                     v2ViewModel.Overlay.MetricSections,
                     contentWidth: OverlayGeometryContracts.MetricRows.FuelV2WorkbenchWidth,
-                    hasRenderedHeader: HasRenderedHeaderTimeRemaining(settings, snapshot));
+                    hasRenderedHeader: HasRenderedHeaderChrome(settings, snapshot));
             }
 
             var strategyModel = OverlayBridgeFuelStrategyModelResolver.Resolve(
@@ -1115,7 +1115,7 @@ internal sealed class OverlayManager : IDisposable
                 sessionKind,
                 viewModel.MetricSections,
                 clampToDefaultHeight: !FuelLapsWorkbenchViewModel.Enabled,
-                hasRenderedHeader: HasRenderedHeaderTimeRemaining(settings, snapshot));
+                hasRenderedHeader: HasRenderedHeaderChrome(settings, snapshot));
         }
 
         if (string.Equals(definition.Id, PitServiceOverlayDefinition.Definition.Id, StringComparison.Ordinal))
@@ -1133,12 +1133,14 @@ internal sealed class OverlayManager : IDisposable
         return null;
     }
 
-    private static bool HasRenderedHeaderTimeRemaining(
+    private static bool HasRenderedHeaderChrome(
         OverlaySettings settings,
         LiveTelemetrySnapshot snapshot)
     {
-        return OverlayChromeSettings.ShowHeaderTimeRemaining(settings, snapshot)
-            && !string.IsNullOrWhiteSpace(OverlayHeaderTimeFormatter.FormatTimeRemaining(snapshot));
+        return (OverlayChromeSettings.ShowHeaderTimeRemaining(settings, snapshot)
+                && !string.IsNullOrWhiteSpace(OverlayHeaderTimeFormatter.FormatTimeRemaining(snapshot)))
+            || OverlayTimingChrome.LapProgress(settings, snapshot) is not null
+            || OverlayTimingChrome.SdkHeaderItems(settings, snapshot, "Metric").Count > 0;
     }
 
     private static Size? SimpleTelemetryModelDrivenBaseSize(
@@ -1561,7 +1563,11 @@ internal sealed class OverlayManager : IDisposable
         OverlaySessionKind? sessionKind)
     {
         return string.Equals(definition.Id, StandingsOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase)
-            && OverlayChromeSettings.ShowHeaderTimeRemainingForSession(settings, sessionKind);
+            && (OverlayChromeSettings.ShowHeaderTimeRemainingForSession(settings, sessionKind)
+                || OverlayChromeSettings.ShowHeaderLapProgress(settings, sessionKind)
+                || OverlayChromeSettings.ShowFooterFocusLapTimes(settings, sessionKind)
+                || OverlayChromeSettings.HasSelectedSdkOptions(settings, sessionKind, "header")
+                || OverlayChromeSettings.HasSelectedSdkOptions(settings, sessionKind, "footer"));
     }
 
     private static bool GapWindowEnabled(OverlayDefinition definition, OverlaySettings settings)

@@ -25,6 +25,9 @@ internal sealed record LiveTelemetrySnapshot(
 
     public TireCrossoverReport? TireCrossover { get; init; }
 
+    public IReadOnlyList<LiveSdkLapTime> RecentFocusLapTimes { get; init; } = [];
+
+
     // This is the V2-qualified completed-lap evidence. Keep it beside the
     // normalized live snapshot rather than teaching a renderer to recreate it
     // from the V1 aggregate fuel fields.

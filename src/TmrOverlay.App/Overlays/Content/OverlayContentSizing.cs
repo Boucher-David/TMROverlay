@@ -863,7 +863,8 @@ internal static class OverlayContentSizing
         }
 
         return OverlayChromeSettings.ShowHeaderTimeRemainingForSession(settings, sessionKind)
-            || OverlayChromeSettings.ShowHeaderLapProgress(settings, sessionKind);
+            || OverlayChromeSettings.ShowHeaderLapProgress(settings, sessionKind)
+            || OverlayChromeSettings.HasSelectedSdkOptions(settings, sessionKind, "header");
     }
 
     private static bool HasSelectedFooterChrome(
@@ -879,6 +880,7 @@ internal static class OverlayContentSizing
         }
 
         return OverlayChromeSettings.ShowFooterSourceForSession(settings, sessionKind)
-            || OverlayChromeSettings.ShowFooterFocusLapTimes(settings, sessionKind);
+            || OverlayChromeSettings.ShowFooterFocusLapTimes(settings, sessionKind)
+            || OverlayChromeSettings.HasSelectedSdkOptions(settings, sessionKind, "footer");
     }
 }

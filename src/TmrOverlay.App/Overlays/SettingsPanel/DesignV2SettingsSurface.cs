@@ -996,7 +996,8 @@ internal sealed partial class DesignV2SettingsSurface : Control
         }
 
         var sessionColumns = OverlaySettingsSessionColumns.ChromeColumnsFor(settings.Id);
-        var rect = ContentTablePanelBounds(rows.Count);
+        var (rowHeight, rowGap, checkSize) = ChromeMatrixRowMetrics(rows.Count);
+        var rect = ContentTablePanelBounds(rows.Count, rowHeight, rowGap);
         for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
         {
             var row = rows[rowIndex];
@@ -1004,7 +1005,7 @@ internal sealed partial class DesignV2SettingsSurface : Control
             {
                 var sessionKind = sessionColumns[index].Kind;
                 AddDynamic(new V2CheckControl(
-                    MatrixSessionCheckBounds(rowIndex, index, rect, sessionColumns.Count),
+                    MatrixSessionCheckBounds(rowIndex, index, rect, sessionColumns.Count, rowHeight, rowGap, checkSize),
                     string.Empty,
                     OverlaySettingsSessionColumns.ChromeEnabledFor(settings, row, sessionKind),
                     isOn =>
@@ -1632,7 +1633,8 @@ internal sealed partial class DesignV2SettingsSurface : Control
         string title,
         IReadOnlyList<SettingsOverlayTabSections.OverlayChromeSettingsRow> rows)
     {
-        var rect = ContentTablePanelBounds(Math.Max(1, rows.Count));
+        var (rowHeight, rowGap, _) = ChromeMatrixRowMetrics(rows.Count);
+        var rect = ContentTablePanelBounds(Math.Max(1, rows.Count), rowHeight, rowGap);
         DrawPanel(graphics, rect, title);
         if (!SupportsSharedChromeSettings(definition.Id))
         {
@@ -1656,18 +1658,23 @@ internal sealed partial class DesignV2SettingsSurface : Control
 
         for (var index = 0; index < rows.Count; index++)
         {
-            var rowBounds = MatrixItemCellBounds(rect, index, useSessionColumns: true, sessionColumns.Count);
+            var rowBounds = MatrixItemCellBounds(rect, index, useSessionColumns: true, sessionColumns.Count, rowHeight, rowGap);
             FillRounded(graphics, rowBounds, 8, Rgba(17, 28, 55, 200));
             StrokeRounded(graphics, rowBounds, 8, BorderDim, 1f);
-            DrawText(graphics, rows[index].Label, new Rectangle(rowBounds.Left + 16, rowBounds.Top + 3, rowBounds.Width - 32, 16), 12f, FontStyle.Regular, TextSecondary);
+            DrawText(graphics, rows[index].Label, new Rectangle(rowBounds.Left + 16, rowBounds.Top, rowBounds.Width - 32, rowBounds.Height), 12f, FontStyle.Regular, TextSecondary);
             for (var sessionIndex = 0; sessionIndex < sessionColumns.Count; sessionIndex++)
             {
-                var cellBounds = MatrixSessionCellBounds(rect, index, sessionIndex, sessionColumns.Count);
+                var cellBounds = MatrixSessionCellBounds(rect, index, sessionIndex, sessionColumns.Count, rowHeight, rowGap);
                 FillRounded(graphics, cellBounds, 8, Rgba(17, 28, 55, 200));
                 StrokeRounded(graphics, cellBounds, 8, BorderDim, 1f);
             }
         }
     }
+
+    internal static (int Height, int Gap, int CheckSize) ChromeMatrixRowMetrics(int rowCount) =>
+        rowCount > SettingsGeometry.ChromeMatrixCompactAfterRows
+            ? (SettingsGeometry.ChromeMatrixCompactRowHeight, SettingsGeometry.ChromeMatrixCompactRowGap, SettingsGeometry.ChromeMatrixCompactCheckSize)
+            : (MatrixRowHeight, MatrixRowGap, MatrixCheckSize);
 
     private void DrawContentMatrix(
         Graphics graphics,
@@ -2347,9 +2354,10 @@ internal sealed partial class DesignV2SettingsSurface : Control
         Rectangle rect,
         int sessionColumnCount,
         int rowHeight = MatrixRowHeight,
-        int rowGap = MatrixRowGap)
+        int rowGap = MatrixRowGap,
+        int checkSize = MatrixCheckSize)
     {
-        return CenteredCheckBounds(MatrixSessionCellBounds(rect, rowIndex, sessionIndex, sessionColumnCount, rowHeight, rowGap), MatrixCheckSize);
+        return CenteredCheckBounds(MatrixSessionCellBounds(rect, rowIndex, sessionIndex, sessionColumnCount, rowHeight, rowGap), checkSize);
     }
 
     private static Rectangle MatrixItemHeaderBounds(Rectangle rect, bool useSessionColumns, int sessionColumnCount)

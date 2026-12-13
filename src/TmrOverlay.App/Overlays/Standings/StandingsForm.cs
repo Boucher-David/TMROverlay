@@ -45,6 +45,8 @@ internal sealed class StandingsForm : PersistentOverlayForm
     private long? _lastRefreshSequence;
     private string? _lastSettingsSignature;
     private int _activeRowCapacity;
+    private int? _chromeOnlyHeight;
+    private Size? _appliedRegionSize;
     private string? _overlayError;
     private string? _lastLoggedError;
     private DateTimeOffset? _lastLoggedErrorAtUtc;
@@ -165,6 +167,7 @@ internal sealed class StandingsForm : PersistentOverlayForm
         _statusLabel.Size = OverlayChrome.StatusSize(ClientSize.Width, titleWidth: 160, minimumWidth: 120);
         _timeRemainingLabel.Location = OverlayChrome.HeaderTimeRemainingLocation(ClientSize.Width, titleWidth: 160);
         _timeRemainingLabel.Size = new Size(OverlayChrome.HeaderTimeRemainingWidth(ClientSize.Width, titleWidth: 160), OverlayTheme.Layout.OverlayStatusHeight);
+        ApplyCompactRegion();
         ApplyLayoutSizes();
     }
 
@@ -324,15 +327,22 @@ internal sealed class StandingsForm : PersistentOverlayForm
         try
         {
             var columns = DisplayColumns();
+            var chrome = OverlayAvailabilityEvaluator.FromSnapshot(snapshot, DateTimeOffset.UtcNow).IsAvailable
+                ? ChromeStateFor(viewModel, snapshot, _settings)
+                : new OverlayChromeState("Standings", string.Empty, OverlayChromeTone.Waiting, string.Empty, OverlayChromeFooterMode.Never);
+            var showTable = columns.Count > 0 && viewModel.Rows.Count > 0;
+            _chromeOnlyHeight = showTable ? null : StandingsOverlaySizing.ChromeOnlyHeight(
+                !string.IsNullOrWhiteSpace(chrome.TimeRemaining), chrome.FooterMode == OverlayChromeFooterMode.Always);
             changed |= ApplyColumns(columns);
+            changed |= ApplyCompactRegion();
             changed |= ApplyLayoutSizes();
-            changed |= OverlayChrome.SetVisibleIfChanged(_table, viewModel.Rows.Count > 0);
+            changed |= OverlayChrome.SetVisibleIfChanged(_table, showTable);
             changed |= OverlayChrome.ApplyChromeState(
                 this,
                 _titleLabel,
                 _statusLabel,
                 _sourceLabel,
-                ChromeStateFor(viewModel, snapshot, _settings),
+                chrome,
                 titleWidth: 160,
                 timeRemainingLabel: _timeRemainingLabel);
 
@@ -409,13 +419,31 @@ internal sealed class StandingsForm : PersistentOverlayForm
             changed = true;
         }
 
-        if (_sourceLabel.Location != OverlayChrome.SourceLocation(ClientSize.Height))
+        var footerLocation = OverlayChrome.SourceLocation(Math.Min(ClientSize.Height, _chromeOnlyHeight ?? ClientSize.Height));
+        if (_sourceLabel.Location != footerLocation)
         {
-            _sourceLabel.Location = OverlayChrome.SourceLocation(ClientSize.Height);
+            _sourceLabel.Location = footerLocation;
             changed = true;
         }
 
         return changed;
+    }
+
+    private bool ApplyCompactRegion()
+    {
+        Size? size = _chromeOnlyHeight is { } height
+            ? new Size(ClientSize.Width, Math.Min(ClientSize.Height, height))
+            : null;
+        if (size == _appliedRegionSize)
+        {
+            return false;
+        }
+
+        var previous = Region;
+        Region = size is { } compact ? new Region(new Rectangle(Point.Empty, compact)) : null;
+        _appliedRegionSize = size;
+        previous?.Dispose();
+        return true;
     }
 
     private bool ApplyColumns(IReadOnlyList<OverlayContentColumnState> columns)
@@ -725,21 +753,16 @@ internal sealed class StandingsForm : PersistentOverlayForm
         OverlaySettings settings)
     {
         var showStatus = OverlayChromeSettings.ShowHeaderStatus(settings, snapshot);
-        var timeRemaining = OverlayChromeSettings.ShowHeaderTimeRemaining(settings, snapshot)
-            ? OverlayHeaderTimeFormatter.FormatTimeRemaining(snapshot)
-            : string.Empty;
-        if (OverlayTimingChrome.LapProgress(settings, snapshot) is { } lapProgress)
-        {
-            timeRemaining = string.IsNullOrEmpty(timeRemaining) ? lapProgress.Value : $"{timeRemaining} | {lapProgress.Value}";
-        }
-        var footerMode = OverlayChromeSettings.ShowFooterSource(settings, snapshot)
+        var timeRemaining = OverlayTimingChrome.HeaderText(settings, snapshot, "Metric");
+        var footer = OverlayTimingChrome.FooterItems(settings, snapshot);
+        var footerMode = footer.Count > 0
             ? OverlayChromeFooterMode.Always
             : OverlayChromeFooterMode.Never;
         return new OverlayChromeState(
             "Standings",
             showStatus ? viewModel.Status : string.Empty,
             viewModel.Rows.Count == 0 ? OverlayChromeTone.Waiting : OverlayChromeTone.Normal,
-            viewModel.Source,
+            OverlayTimingChrome.FooterText(footer),
             footerMode,
             TimeRemaining: timeRemaining);
     }

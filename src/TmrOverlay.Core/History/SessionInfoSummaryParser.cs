@@ -106,6 +106,10 @@ internal static class SessionInfoSummaryParser
                 .Select(ToResultPosition)
                 .Where(position => position.CarIdx is not null)
                 .ToArray(),
+            SessionFastestLap = selectedSession?.FastestLaps
+                .Select(ToResultPosition)
+                .Where(result => result.CarIdx is >= 0 && result.FastestTimeSeconds is > 0 and < 86400)
+                .MinBy(result => result.FastestTimeSeconds),
             StartingGridPositions = parsed.QualifyResults
                 .Select(ToResultPosition)
                 .Where(position => position.CarIdx is not null)
@@ -127,7 +131,7 @@ internal static class SessionInfoSummaryParser
         var inDrivers = false;
         var inDriverTires = false;
         var inSectors = false;
-        var inResultPositions = false;
+        List<Dictionary<string, string>>? sessionResultRows = null;
         var inQualifyResults = false;
 
         foreach (var rawLine in yaml.Split('\n'))
@@ -154,7 +158,7 @@ internal static class SessionInfoSummaryParser
                 inDrivers = false;
                 inDriverTires = false;
                 inSectors = false;
-                inResultPositions = false;
+                sessionResultRows = null;
                 inQualifyResults = false;
                 continue;
             }
@@ -188,7 +192,7 @@ internal static class SessionInfoSummaryParser
                             FinishCurrentResultPosition();
                             FinishCurrentSession();
                             currentSession = new ParsedSession();
-                            inResultPositions = false;
+                            sessionResultRows = null;
                             if (TryReadKeyValue(trimmed, out var listKey, out var listValue))
                             {
                                 currentSession.Values[listKey] = listValue;
@@ -198,14 +202,15 @@ internal static class SessionInfoSummaryParser
 
                         if (currentSession is not null
                             && indent >= 3
-                            && string.Equals(trimmed, "ResultsPositions:", StringComparison.Ordinal))
+                            && trimmed is "ResultsPositions:" or "ResultsFastestLap:")
                         {
                             FinishCurrentResultPosition();
-                            inResultPositions = true;
+                            sessionResultRows = trimmed == "ResultsPositions:"
+                                ? currentSession.ResultPositions : currentSession.FastestLaps;
                             break;
                         }
 
-                        if (currentSession is not null && inResultPositions)
+                        if (sessionResultRows is not null)
                         {
                             if (indent == 3 && trimmed.StartsWith("- ", StringComparison.Ordinal))
                             {
@@ -228,10 +233,10 @@ internal static class SessionInfoSummaryParser
                             }
 
                             FinishCurrentResultPosition();
-                            inResultPositions = false;
+                            sessionResultRows = null;
                         }
 
-                        if (currentSession is not null && TryReadKeyValue(trimmed, out var activeSessionKey, out var activeSessionValue))
+                        if (currentSession is not null && indent == 3 && TryReadKeyValue(trimmed, out var activeSessionKey, out var activeSessionValue))
                         {
                             currentSession.Values[activeSessionKey] = activeSessionValue;
                         }
@@ -383,7 +388,7 @@ internal static class SessionInfoSummaryParser
         {
             if (currentSession is not null && currentResultPosition is not null)
             {
-                currentSession.ResultPositions.Add(currentResultPosition);
+                sessionResultRows?.Add(currentResultPosition);
                 currentResultPosition = null;
             }
         }
@@ -510,6 +515,7 @@ internal static class SessionInfoSummaryParser
             FastestLap = ReadInt(values, "FastestLap"),
             FastestTimeSeconds = ReadDouble(values, "FastestTime"),
             LastTimeSeconds = ReadDouble(values, "LastTime"),
+            Incidents = ReadInt(values, "Incidents"),
             LapsLed = ReadInt(values, "LapsLed"),
             LapsComplete = ReadInt(values, "LapsComplete"),
             LapsDriven = ReadDouble(values, "LapsDriven"),
@@ -663,5 +669,7 @@ internal static class SessionInfoSummaryParser
         public Dictionary<string, string> Values { get; } = new(StringComparer.OrdinalIgnoreCase);
 
         public List<Dictionary<string, string>> ResultPositions { get; } = [];
+
+        public List<Dictionary<string, string>> FastestLaps { get; } = [];
     }
 }

@@ -276,22 +276,28 @@ WINDOWS_SETTING_REGION_PNGS = [
     "states/settings-general-preview-race.png",
     "states/settings-standings-content.png",
     "states/settings-standings-header.png",
+    "states/settings-standings-footer.png",
     "states/settings-relative-content.png",
     "states/settings-relative-header.png",
+    "states/settings-relative-footer.png",
     "states/settings-gap-to-leader-content.png",
     "states/settings-gap-to-leader-header.png",
+    "states/settings-gap-to-leader-footer.png",
     "states/settings-track-map-content.png",
     "states/settings-stream-chat-content.png",
     "states/settings-stream-chat-twitch.png",
     "states/settings-garage-cover-preview.png",
     "states/settings-fuel-calculator-content.png",
     "states/settings-fuel-calculator-header.png",
+    "states/settings-fuel-calculator-footer.png",
     "states/settings-inputs-content.png",
     "states/settings-flags-content.png",
     "states/settings-session-weather-content.png",
     "states/settings-session-weather-header.png",
+    "states/settings-session-weather-footer.png",
     "states/settings-pit-service-content.png",
     "states/settings-pit-service-header.png",
+    "states/settings-pit-service-footer.png",
 ]
 
 WINDOWS_NATIVE_OVERLAY_SIZES = {
@@ -426,6 +432,7 @@ OVERLAY_VARIANT_SPECS = (
     ("standings", "no-content", "fixture=standings-no-content", True, None),
     ("standings", "content-off-chrome-on", "fixture=standings-content-off-chrome-on", True, None),
     ("standings", "no-results-chrome-on", "fixture=standings-no-results-chrome-on", True, None),
+    ("standings", "header-footer-empty", "fixture=standings-header-footer-empty", True, None),
     ("standings", "zero-default-timing", "fixture=standings-zero-default-timing", False, None),
     ("standings", "min-scale", "fixture=standings-min-scale", True, None),
     ("relative", "chrome-off", "fixture=chrome-off", True, None),
@@ -667,6 +674,7 @@ WEB_OVERLAY_VARIANT_EXPECTED_SIZES = {
     ("standings", "no-content"): (284, 28),
     ("standings", "content-off-chrome-on"): (284, 40),
     ("standings", "no-results-chrome-on"): (677, 40),
+    ("standings", "header-footer-empty"): (677, 68),
     ("standings", "zero-default-timing"): (677, 40),
     ("standings", "min-scale"): (406, 188),
     ("relative", "chrome-off"): (392, 274),
@@ -723,6 +731,7 @@ WINDOWS_NATIVE_OVERLAY_VARIANT_EXPECTED_SIZES = {
     ("standings", "no-content"): (284, 28),
     ("standings", "content-off-chrome-on"): (284, 40),
     ("standings", "no-results-chrome-on"): (677, 40),
+    ("standings", "header-footer-empty"): (677, 68),
     ("session-weather", "no-data"): (464, 496),
     ("relative", "chrome-off"): (392, 274),
     ("relative", "rightmost-evidence"): (440, 308),
@@ -899,12 +908,12 @@ SETTINGS_REGIONS_BY_OVERLAY = {
     "garage-cover": ("general", "preview"),
     "stream-chat": ("general", "content", "twitch"),
     "car-radar": ("general",),
-    "standings": ("general", "content", "header"),
-    "relative": ("general", "content", "header"),
-    "fuel-calculator": ("general", "content", "header"),
-    "gap-to-leader": ("general", "content", "header"),
-    "session-weather": ("general", "content", "header"),
-    "pit-service": ("general", "content", "header"),
+    "standings": ("general", "content", "header", "footer"),
+    "relative": ("general", "content", "header", "footer"),
+    "fuel-calculator": ("general", "content", "header", "footer"),
+    "gap-to-leader": ("general", "content", "header", "footer"),
+    "session-weather": ("general", "content", "header", "footer"),
+    "pit-service": ("general", "content", "header", "footer"),
 }
 
 
@@ -2096,6 +2105,7 @@ def allows_empty_table_evidence(path: str) -> bool:
         ("standings", "no-content"),
         ("standings", "content-off-chrome-on"),
         ("standings", "no-results-chrome-on"),
+        ("standings", "header-footer-empty"),
         ("standings", "zero-default-timing"),
     }
 
@@ -7490,8 +7500,13 @@ def validate_standings_contract(path: str, values: dict[str, object], failures: 
     if slug == "content-off-chrome-on":
         validate_standings_content_off_chrome_on_variant(path, values, failures)
         return
-    if slug in {"no-results-chrome-on", "zero-default-timing"}:
+    if slug in {"no-results-chrome-on", "zero-default-timing", "header-footer-empty"}:
         validate_standings_no_results_chrome_on_variant(path, values, failures)
+        if slug == "header-footer-empty":
+            role = "footer" if path.startswith("native-overlays/") else "source"
+            elements = layout_elements(values.get("layout"))
+            require_equal(path, "standings compact footer", next((element_text(e) for e in elements if element_role(e) == role), None),
+                          "Last 1:53.112", failures)
         if slug == "zero-default-timing" and "zero/default timing placeholders filtered" not in str(values.get("source") or ""):
             failures.append(f"{path}: standings zero-default-timing source did not prove placeholder filtering")
         return
@@ -7586,6 +7601,7 @@ def validate_standings_variant(path: str, values: dict[str, object], slug: str, 
         "no-content",
         "content-off-chrome-on",
         "no-results-chrome-on",
+        "header-footer-empty",
         "zero-default-timing",
         "min-scale",
     }:

@@ -81,6 +81,7 @@ describe('standings browser rendering', () => {
         status: 'waiting for standings',
         columns: [],
         rows: [],
+        footerItems: [{ key: 'focusLastLap', value: 'Last 1:53.112', source: 'CarIdxLastLapTime', carIdx: 42 }],
         shouldRender: true
       },
       waitForSelector: null
@@ -89,6 +90,8 @@ describe('standings browser rendering', () => {
     expect(currentOverlay.document.querySelector('.overlay').style.opacity).toBe('1');
     expect(currentOverlay.document.querySelector('.header-items').textContent).toBe('06:37:08');
     expect(currentOverlay.document.querySelector('table')).toBeNull();
+    expect(currentOverlay.document.getElementById('source').textContent).toBe('Last 1:53.112');
+    expect(currentOverlay.document.getElementById('source').hidden).toBe(false);
     expect(currentOverlay.document.getElementById('content').hidden).toBe(true);
     expect(contentText(currentOverlay.document)).not.toContain('Waiting for live rows.');
   });

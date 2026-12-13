@@ -23,6 +23,11 @@ internal sealed record RelativeOverlayViewModel(
         }
 
         var sessionKind = OverlayAvailabilityEvaluator.NormalizeSessionKind(availability.SessionKind);
+        if (!OverlaySessionPolicyEvaluator.IsAllowed(RelativeOverlayDefinition.Definition.Id, sessionKind, snapshot))
+        {
+            return Waiting("qualifying unsupported");
+        }
+
         var usesFullRelativeTiming = sessionKind is OverlaySessionKind.Practice or OverlaySessionKind.Race;
         var showLapRelationship = usesFullRelativeTiming;
         var reference = ReferenceRow(snapshot, showLapRelationship);
@@ -30,6 +35,15 @@ internal sealed record RelativeOverlayViewModel(
         if (reference is null)
         {
             return Waiting("waiting for focus-relative telemetry");
+        }
+
+        var focusCarIdx = snapshot.Models.Reference.FocusCarIdx ?? snapshot.Models.Relative.ReferenceCarIdx;
+        if (sessionKind == OverlaySessionKind.Qualifying
+            && !relativeRows.Any(row => row.CarIdx != focusCarIdx
+                && row.PlacementEvidence.IsUsable
+                && ((row.IsAhead && carsAhead > 0) || (row.IsBehind && carsBehind > 0))))
+        {
+            return Waiting("waiting for shared-track traffic");
         }
 
         var ahead = relativeRows

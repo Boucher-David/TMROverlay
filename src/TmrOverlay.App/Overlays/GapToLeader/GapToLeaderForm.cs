@@ -1589,12 +1589,9 @@ internal sealed class GapToLeaderForm : PersistentOverlayForm
         GapScale gapScale)
     {
         var showStatus = OverlayChromeSettings.ShowHeaderStatus(_settings, snapshot);
-        var timeRemaining = OverlayChromeSettings.ShowHeaderTimeRemaining(_settings, snapshot)
-            ? OverlayHeaderTimeFormatter.FormatTimeRemaining(snapshot)
-            : string.Empty;
-        var footerMode = OverlayChromeSettings.ShowFooterSource(_settings, snapshot)
-            ? OverlayChromeFooterMode.Always
-            : OverlayChromeFooterMode.Never;
+        var timeRemaining = OverlayTimingChrome.HeaderText(_settings, snapshot, "Metric");
+        var footer = OverlayTimingChrome.FooterItems(_settings, snapshot);
+        var footerMode = footer.Count > 0 ? OverlayChromeFooterMode.Always : OverlayChromeFooterMode.Never;
         var status = gap.HasData
             ? $"{FormatPosition(gap.ReferenceClassPosition)} {FormatGap(gap.ClassLeaderGap)}"
             : "waiting";
@@ -1606,7 +1603,7 @@ internal sealed class GapToLeaderForm : PersistentOverlayForm
             "Class Gap Trend",
             showStatus ? status : string.Empty,
             gap.HasData ? OverlayChromeTone.Info : OverlayChromeTone.Waiting,
-            source,
+            footer.Count > 0 ? OverlayTimingChrome.FooterText(footer) : source,
             footerMode,
             TimeRemaining: timeRemaining);
     }

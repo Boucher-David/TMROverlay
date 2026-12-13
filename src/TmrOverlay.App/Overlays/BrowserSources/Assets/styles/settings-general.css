@@ -1203,6 +1203,21 @@
       align-items: center;
     }
 
+    .chrome-table.compact {
+      row-gap: var(--tmr-settings-chrome-matrix-compact-row-gap, 2px);
+    }
+
+    .chrome-table.compact .chrome-row-label,
+    .chrome-table.compact .chrome-check {
+      min-height: var(--tmr-settings-chrome-matrix-compact-row-height, 16px);
+      padding-block: 0;
+    }
+
+    .chrome-table.compact .check {
+      width: var(--tmr-settings-chrome-matrix-compact-check-size, 14px);
+      height: var(--tmr-settings-chrome-matrix-compact-check-size, 14px);
+    }
+
     .matrix-table.with-visible {
       grid-template-columns: minmax(0, 1fr) var(--tmr-settings-session-column-width, 104px);
     }

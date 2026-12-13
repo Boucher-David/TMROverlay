@@ -37,7 +37,7 @@ const headerChromeOverlayIds = new Set([
   'session-weather',
   'pit-service'
 ]);
-const footerChromeOverlayIds = new Set();
+const footerChromeOverlayIds = headerChromeOverlayIds;
 const v102EvidenceByOverlay = new Map([
   ['standings', ['V102-004', 'V102-008', 'V102-016', 'V102-020', 'V102-023', 'V102-027', 'V102-031', 'V102-049']],
   ['relative', ['V102-005', 'V102-008', 'V102-013', 'V102-014', 'V102-016', 'V102-019', 'V102-020', 'V102-027', 'V102-031']],
@@ -122,6 +122,7 @@ const nonHappyPathOverlayVariants = [
   { overlayId: 'standings', slug: 'no-content', query: 'fixture=standings-no-content' },
   { overlayId: 'standings', slug: 'content-off-chrome-on', query: 'fixture=standings-content-off-chrome-on' },
   { overlayId: 'standings', slug: 'no-results-chrome-on', query: 'fixture=standings-no-results-chrome-on' },
+  { overlayId: 'standings', slug: 'header-footer-empty', query: 'fixture=standings-header-footer-empty' },
   { overlayId: 'standings', slug: 'zero-default-timing', query: 'fixture=standings-zero-default-timing' },
   { overlayId: 'standings', slug: 'min-scale', query: 'fixture=standings-min-scale', minScale: 0.6, scaleTransform: 0.6 },
   { overlayId: 'relative', slug: 'chrome-off', query: 'fixture=chrome-off' },

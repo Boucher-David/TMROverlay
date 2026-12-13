@@ -131,16 +131,6 @@ internal static class Program
     private const int SettingsBlockGridCompactCellWidth = SettingsGeometry.CompactSessionColumnWidth;
     private const int SettingsBlockGridSessionColumnStride = SettingsGeometry.BlockGridSessionColumnStride;
     private const int SettingsBlockGridCheckSize = SettingsGeometry.BlockGridCheckSize;
-    private static readonly HashSet<string> SettingsSharedHeaderOverlayIds =
-    [
-        "standings",
-        "relative",
-        "fuel-calculator",
-        "gap-to-leader",
-        "session-weather",
-        "pit-service"
-    ];
-
     [STAThread]
     private static int Main(string[] args)
     {
@@ -1083,7 +1073,7 @@ internal static class Program
 
     private static bool HasFooterControls(string overlayId)
     {
-        return false;
+        return SettingsOverlayTabSections.FooterChromeRowsFor(overlayId).Count > 0;
     }
 
     private static string SettingsFileStem(string overlayId)
@@ -1135,6 +1125,7 @@ internal static class Program
             new NativeOverlayVariantSpec(StandingsOverlayDefinition.Definition.Id, "no-content", "No Content"),
             new NativeOverlayVariantSpec(StandingsOverlayDefinition.Definition.Id, "content-off-chrome-on", "Content Off Chrome On"),
             new NativeOverlayVariantSpec(StandingsOverlayDefinition.Definition.Id, "no-results-chrome-on", "No Results Chrome On"),
+            new NativeOverlayVariantSpec(StandingsOverlayDefinition.Definition.Id, "header-footer-empty", "Header And Footer Without Results"),
             new NativeOverlayVariantSpec(StandingsOverlayDefinition.Definition.Id, "min-scale", "Minimum Scale"),
             new NativeOverlayVariantSpec(RelativeOverlayDefinition.Definition.Id, "chrome-off", "Chrome Off"),
             new NativeOverlayVariantSpec(RelativeOverlayDefinition.Definition.Id, "rightmost-evidence", "Rightmost Evidence"),
@@ -1417,6 +1408,11 @@ internal static class Program
             {
                 return ReviewStandingsNoResultsChromeOnlyModel();
             }
+
+            if (string.Equals(slug, "header-footer-empty", StringComparison.OrdinalIgnoreCase))
+            {
+                return ReviewStandingsNoResultsChromeOnlyModel() with { Footer = "Last 1:53.112", ShowFooter = true };
+            }
         }
 
         if (string.Equals(overlayId, RelativeOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase)
@@ -1653,7 +1649,8 @@ internal static class Program
             {
                 "no-content" => new Size(284, 28),
                 "content-off-chrome-on" => new Size(284, 40),
-                "no-results-chrome-on" => new Size(677, 40),
+                "no-results-chrome-on" => new Size(OverlayGeometryContracts.OverlaySizes.StandingsBrowserReviewWidth, StandingsOverlaySizing.ChromeOnlyClientHeight),
+                "header-footer-empty" => new Size(OverlayGeometryContracts.OverlaySizes.StandingsBrowserReviewWidth, StandingsOverlaySizing.ChromeOnlyHeight(showHeader: true, showFooter: true)),
                 "three-class" => new Size(form.ClientSize.Width, 386),
                 _ => form.ClientSize
             };
@@ -6386,7 +6383,10 @@ internal static class Program
                         columnIndex: sessionIndex + 1,
                         rowKey: row.Key,
                         columnKey: column.Key,
-                        isChecked: SettingsMatrixCheckState(matrix, row, column));
+                        isChecked: SettingsMatrixCheckState(matrix, row, column),
+                        checkSize: matrix.ChromeGeometry
+                            ? DesignV2SettingsSurface.ChromeMatrixRowMetrics(matrix.Rows.Count).CheckSize
+                            : SettingsGeometry.MatrixCheckSize);
                 }
             }
             else
@@ -6658,20 +6658,26 @@ internal static class Program
 
     private static IReadOnlyList<SettingsMatrixSpec> SettingsChromeMatrixSpecs(string overlayId, string region)
     {
-        if (!string.Equals(region, "header", StringComparison.OrdinalIgnoreCase)
-            || !SettingsSharedHeaderOverlayIds.Contains(overlayId))
+        var chrome = region == "header" ? SettingsOverlayTabSections.HeaderChromeRowsFor(overlayId)
+            : SettingsOverlayTabSections.FooterChromeRowsFor(overlayId);
+        if (chrome.Count == 0)
         {
             return [];
         }
 
+        var (height, gap, _) = DesignV2SettingsSurface.ChromeMatrixRowMetrics(chrome.Count);
+        var rows = chrome.Select(row => new SettingsMatrixRowSpec(
+            row.Label.ToLowerInvariant().Replace(' ', '-'), row.Label, row.RaceKey, row.DefaultEnabled)).ToArray();
         return
         [
             SettingsTableMatrixSpec(
-                $"{overlayId}.header",
-                SettingsTablePanelBounds(1),
-                [new SettingsMatrixRowSpec("time-remaining", "Time remaining", NativeChromeHeaderTimeRemainingKey(OverlaySessionKind.Race), true)],
+                $"{overlayId}.{region}",
+                SettingsTablePanelBounds(rows.Length, height, gap),
+                rows,
                 DefinitionForOverlayId(overlayId) is { } definition ? OverlaySettingsFor(definition) : new OverlaySettings { Id = overlayId },
                 useSessionColumns: true,
+                height,
+                gap,
                 matrixColumns: OverlaySettingsSessionColumns.ChromeColumnsFor(overlayId).Select(column => new SettingsMatrixColumnSpec(SessionColumnKey(column.Kind), column.Label, column.Kind)).ToArray(),
                 chromeGeometry: true)
         ];
@@ -6816,8 +6822,11 @@ internal static class Program
     {
         if (matrix.ChromeGeometry)
         {
-            var sessionKind = column.SessionKind ?? OverlaySessionKind.Race;
-            return matrix.Settings.GetBooleanOption(NativeChromeHeaderTimeRemainingKey(sessionKind), defaultValue: true);
+            var chrome = matrix.Kind.EndsWith(".header", StringComparison.Ordinal)
+                ? SettingsOverlayTabSections.HeaderChromeRowsFor(matrix.Settings.Id)
+                : SettingsOverlayTabSections.FooterChromeRowsFor(matrix.Settings.Id);
+            var option = chrome.First(item => item.RaceKey == row.EnabledOptionKey);
+            return OverlaySettingsSessionColumns.ChromeEnabledFor(matrix.Settings, option, column.SessionKind ?? OverlaySessionKind.Race);
         }
 
         if (column.SessionKind is { } contentSessionKind)
@@ -7427,7 +7436,10 @@ internal static class Program
         if (string.Equals(region, "header", StringComparison.OrdinalIgnoreCase)
             || string.Equals(region, "footer", StringComparison.OrdinalIgnoreCase))
         {
-            return [(CultureInfo.InvariantCulture.TextInfo.ToTitleCase(region.ToLowerInvariant()), SettingsTablePanelBounds(1))];
+            var rows = region == "header" ? SettingsOverlayTabSections.HeaderChromeRowsFor(overlayId)
+                : SettingsOverlayTabSections.FooterChromeRowsFor(overlayId);
+            var (height, gap, _) = DesignV2SettingsSurface.ChromeMatrixRowMetrics(rows.Count);
+            return [(CultureInfo.InvariantCulture.TextInfo.ToTitleCase(region), SettingsTablePanelBounds(rows.Count, height, gap))];
         }
 
         if (string.Equals(region, "preview", StringComparison.OrdinalIgnoreCase))
@@ -8965,7 +8977,7 @@ internal static class Program
     private static string? NativeUnavailableContentPolicy(ScreenshotMetadata metadata)
     {
         if (string.Equals(metadata.OverlayId, StandingsOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(metadata.FixtureVariant, "no-results-chrome-on", StringComparison.OrdinalIgnoreCase))
+            && metadata.FixtureVariant is "no-results-chrome-on" or "header-footer-empty")
         {
             return "chrome-only-placeholder";
         }
@@ -10121,6 +10133,10 @@ internal static class Program
             {
                 size = new Size(size.Width, 40);
             }
+            else if (slug == "header-footer-empty")
+            {
+                size = new Size(size.Width, StandingsOverlaySizing.ChromeOnlyHeight(showHeader: true, showFooter: true));
+            }
             else if (string.Equals(slug, "three-class", StringComparison.OrdinalIgnoreCase))
             {
                 size = new Size(size.Width, 386);
@@ -10235,7 +10251,8 @@ internal static class Program
             or "starting-grid"
             or "no-content"
             or "content-off-chrome-on"
-            or "no-results-chrome-on";
+            or "no-results-chrome-on"
+            or "header-footer-empty";
     }
 
     private static void ApplyStandingsVariantSettings(OverlaySettings settings, string slug)
@@ -10266,9 +10283,13 @@ internal static class Program
             SetOnlyStandingsColumnsEnabled(settings, []);
             SetSharedChromeOptions(settings, enabled: true);
         }
-        else if (string.Equals(slug, "no-results-chrome-on", StringComparison.OrdinalIgnoreCase))
+        else if (slug is "no-results-chrome-on" or "header-footer-empty")
         {
             SetSharedChromeOptions(settings, enabled: true);
+            if (slug == "header-footer-empty")
+            {
+                settings.SetBooleanOption(OverlayOptionKeys.ChromeFooterFocusLapTimesRace, true);
+            }
         }
     }
 

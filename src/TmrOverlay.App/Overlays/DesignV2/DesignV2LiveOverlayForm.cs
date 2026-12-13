@@ -504,7 +504,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
     private Size VisibleClientSize() => _kind == DesignV2LiveOverlayKind.Standings
         && IsStandingsChromeOnly(_model)
             ? new Size(ClientSize.Width, Math.Min(ClientSize.Height,
-                ScaleRenderLayoutDimension(StandingsOverlaySizing.ChromeOnlyClientHeight)))
+                ScaleRenderLayoutDimension(StandingsOverlaySizing.ChromeOnlyHeight(_model.ShowHeader, _model.ShowFooter))))
             : ClientSize;
 
     private static bool IsStandingsChromeOnly(DesignV2OverlayModel? model) =>
@@ -676,15 +676,13 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             };
         }
 
-        var headerText = BuildHeaderText(_settings, snapshot, HeaderStatusFor(_kind, model.Status));
+        var headerText = BuildHeaderText(_settings, snapshot, HeaderStatusFor(_kind, model.Status), _unitSystem);
         var showHeader = !string.IsNullOrWhiteSpace(headerText);
-        var footer = _kind == DesignV2LiveOverlayKind.Relative && model.ShouldRender
-            ? OverlayTimingChrome.FocusLapTimes(_settings, snapshot)
-            : [];
+        var footer = OverlayTimingChrome.FooterItems(_settings, snapshot);
         return model with
         {
             HeaderText = headerText,
-            Footer = footer.Count > 0 ? string.Join("  |  ", footer.Select(item => item.Value)) : model.Footer,
+            Footer = footer.Count > 0 ? OverlayTimingChrome.FooterText(footer) : model.Footer,
             ShowFooter = footer.Count > 0,
             ShowHeader = showHeader
         };
@@ -697,29 +695,12 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             : status;
     }
 
-    internal static string BuildHeaderText(OverlaySettings settings, LiveTelemetrySnapshot snapshot, string status)
-    {
-        var parts = new List<string>(2);
-        if (OverlayChromeSettings.ShowHeaderTimeRemaining(settings, snapshot))
-        {
-            var timeRemaining = OverlayHeaderTimeFormatter.FormatTimeRemaining(snapshot);
-            if (!string.IsNullOrWhiteSpace(timeRemaining))
-            {
-                parts.Add(timeRemaining);
-            }
-        }
-
-        if (OverlayTimingChrome.LapProgress(settings, snapshot) is { } lapProgress)
-        {
-            parts.Add(lapProgress.Value);
-        }
-
-        return string.Join(" | ", parts);
-    }
+    internal static string BuildHeaderText(OverlaySettings settings, LiveTelemetrySnapshot snapshot, string status, string unitSystem = "Metric") =>
+        OverlayTimingChrome.HeaderText(settings, snapshot, unitSystem);
 
     internal static bool ShowFooterForSettings(DesignV2LiveOverlayKind kind, OverlaySettings settings, LiveTelemetrySnapshot snapshot)
     {
-        return false;
+        return OverlayTimingChrome.FooterItems(settings, snapshot).Count > 0;
     }
 
     private void ApplyModelVisibility(DesignV2OverlayModel model)
@@ -737,6 +718,13 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
 
     private DesignV2OverlayModel BuildStandingsModel(LiveTelemetrySnapshot snapshot, DateTimeOffset now)
     {
+        var availability = OverlayAvailabilityEvaluator.FromSnapshot(snapshot, now);
+        if (!availability.IsAvailable)
+        {
+            return new DesignV2OverlayModel("Standings", availability.StatusText, "source: waiting",
+                DesignV2Evidence.Unavailable, new DesignV2TableBody([], []), ShouldRender: false);
+        }
+
         var sessionKind = OverlayAvailabilityEvaluator.CurrentSessionKind(snapshot);
         var showClassSeparators = OverlayContentColumnSettings.Standings.Blocks is { Count: > 0 } blocks
             && OverlayContentColumnSettings.BlockEnabled(_settings, blocks[0], sessionKind);
@@ -748,7 +736,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             defaultValue: StandingsOverlayViewModel.DefaultMaximumRows,
             minimum: StandingsBrowserSettings.MinimumCarsInClass,
             maximum: StandingsBrowserSettings.MaximumCarsInClass);
-        var showHeader = !string.IsNullOrWhiteSpace(BuildHeaderText(_settings, snapshot, HeaderStatusFor(_kind, string.Empty)));
+        var showHeader = !string.IsNullOrWhiteSpace(BuildHeaderText(_settings, snapshot, HeaderStatusFor(_kind, string.Empty), _unitSystem));
         var showFooter = ShowFooterForSettings(_kind, _settings, snapshot);
         var visibleRows = StandingsVisibleRowsForHeight(RenderLayoutRectangle().Height, showHeader, showFooter);
         if (snapshot.Models.Scoring.HasData && ShouldAutoExpandStandingsRows(snapshot))
@@ -785,6 +773,11 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         StandingsOverlayViewModel viewModel,
         IReadOnlyList<OverlayContentColumnState> visibleColumns)
     {
+        if (visibleColumns.Count == 0)
+        {
+            return new DesignV2TableBody([], []);
+        }
+
         var rows = viewModel.Rows.Select(row => new DesignV2TableRow(
             ValuesForStandingsRow(row, visibleColumns),
             row.IsReference,
@@ -943,7 +936,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
     private DesignV2OverlayModel BuildRelativeModel(LiveTelemetrySnapshot snapshot, DateTimeOffset now)
     {
         var sessionKind = OverlayAvailabilityEvaluator.CurrentSessionKind(snapshot);
-        if (OverlayAvailabilityEvaluator.NormalizeSessionKind(sessionKind) is OverlaySessionKind.Qualifying)
+        if (!OverlaySessionPolicyEvaluator.IsAllowed(RelativeOverlayDefinition.Definition.Id, sessionKind, snapshot))
         {
             return new DesignV2OverlayModel(
                 "Relative",

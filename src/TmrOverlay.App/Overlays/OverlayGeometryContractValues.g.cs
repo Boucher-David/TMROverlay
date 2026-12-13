@@ -513,6 +513,10 @@ internal static class OverlayGeometryContractValues
             CompactMatrixHeadingMarginBottom: SettingsGeometry.CompactMatrixHeadingMarginBottom,
             CompactMatrixLegendGap: SettingsGeometry.CompactMatrixLegendGap,
             CompactMatrixRowHeight: SettingsGeometry.CompactMatrixRowHeight,
+            ChromeMatrixCompactAfterRows: SettingsGeometry.ChromeMatrixCompactAfterRows,
+            ChromeMatrixCompactRowHeight: SettingsGeometry.ChromeMatrixCompactRowHeight,
+            ChromeMatrixCompactRowGap: SettingsGeometry.ChromeMatrixCompactRowGap,
+            ChromeMatrixCompactCheckSize: SettingsGeometry.ChromeMatrixCompactCheckSize,
             ActionButtonMinimumWidth: SettingsGeometry.ActionButtonMinimumWidth,
             ActionButtonHeight: SettingsGeometry.ActionButtonHeight,
             ActionButtonGap: SettingsGeometry.ActionButtonGap,
@@ -535,6 +539,8 @@ internal static class OverlayGeometryContractValues
             StandingsWidth: OverlaySizes.StandingsWidth,
             StandingsBrowserReviewWidth: OverlaySizes.StandingsBrowserReviewWidth,
             StandingsHeight: OverlaySizes.StandingsHeight,
+            StandingsChromeOnlyHeaderHeight: OverlaySizes.StandingsChromeOnlyHeaderHeight,
+            StandingsChromeOnlyFooterHeight: OverlaySizes.StandingsChromeOnlyFooterHeight,
             RelativeWidth: OverlaySizes.RelativeWidth,
             RelativeHeight: OverlaySizes.RelativeHeight,
             GapToLeaderWidth: OverlaySizes.GapToLeaderWidth,
@@ -1118,6 +1124,10 @@ internal static class OverlayGeometryContractValues
         internal const int CompactMatrixHeadingMarginBottom = 8;
         internal const int CompactMatrixLegendGap = 10;
         internal const int CompactMatrixRowHeight = 17;
+        internal const int ChromeMatrixCompactAfterRows = 10;
+        internal const int ChromeMatrixCompactRowHeight = 16;
+        internal const int ChromeMatrixCompactRowGap = 2;
+        internal const int ChromeMatrixCompactCheckSize = 14;
         internal const int ActionButtonMinimumWidth = 70;
         internal const int ActionButtonHeight = 30;
         internal const int ActionButtonGap = 10;
@@ -1143,6 +1153,8 @@ internal static class OverlayGeometryContractValues
         internal const int StandingsWidth = 665;
         internal const int StandingsBrowserReviewWidth = 677;
         internal const int StandingsHeight = 313;
+        internal const int StandingsChromeOnlyHeaderHeight = 40;
+        internal const int StandingsChromeOnlyFooterHeight = 28;
         internal const int RelativeWidth = 360;
         internal const int RelativeHeight = 308;
         internal const int GapToLeaderWidth = 654;

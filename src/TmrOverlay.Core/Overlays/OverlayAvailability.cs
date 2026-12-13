@@ -184,7 +184,14 @@ internal static class OverlayAvailabilityEvaluator
 
 internal static class OverlaySessionPolicyEvaluator
 {
-    public static bool IsAllowed(string overlayId, OverlaySessionKind? sessionKind)
+    public static bool IsOpenQualifying(LiveTelemetrySnapshot snapshot)
+    {
+        var sessionType = snapshot.Models.Session.SessionType ?? snapshot.Context.Session.SessionType;
+        return snapshot.HasFrameForCurrentContext && snapshot.HasSessionInfoForCurrentCollection
+            && string.Equals(sessionType?.Trim(), "Open Qualify", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static bool IsAllowed(string overlayId, OverlaySessionKind? sessionKind, LiveTelemetrySnapshot? snapshot = null)
     {
         if (!OverlayBehaviorDescriptorCatalog.TryGet(overlayId, out var descriptor))
         {
@@ -196,15 +203,16 @@ internal static class OverlaySessionPolicyEvaluator
             OverlaySessionPolicy.RaceOnly =>
                 OverlayAvailabilityEvaluator.NormalizeSessionKind(sessionKind) == OverlaySessionKind.Race,
             OverlaySessionPolicy.KnownSessionRequired => sessionKind is not null,
-            OverlaySessionPolicy.QualifyingUnsupported =>
-                OverlayAvailabilityEvaluator.NormalizeSessionKind(sessionKind) != OverlaySessionKind.Qualifying,
+            OverlaySessionPolicy.OpenQualifyingOnly =>
+                OverlayAvailabilityEvaluator.NormalizeSessionKind(sessionKind) != OverlaySessionKind.Qualifying
+                || (snapshot is not null && IsOpenQualifying(snapshot)),
             _ => true
         };
     }
 
-    public static string? HiddenStatus(string overlayId, OverlaySessionKind? sessionKind)
+    public static string? HiddenStatus(string overlayId, OverlaySessionKind? sessionKind, LiveTelemetrySnapshot? snapshot = null)
     {
-        if (IsAllowed(overlayId, sessionKind)
+        if (IsAllowed(overlayId, sessionKind, snapshot)
             || !OverlayBehaviorDescriptorCatalog.TryGet(overlayId, out var descriptor))
         {
             return null;
@@ -214,7 +222,7 @@ internal static class OverlaySessionPolicyEvaluator
         {
             OverlaySessionPolicy.RaceOnly => "race only",
             OverlaySessionPolicy.KnownSessionRequired => "waiting for session",
-            OverlaySessionPolicy.QualifyingUnsupported => "qualifying unsupported",
+            OverlaySessionPolicy.OpenQualifyingOnly => "qualifying unsupported",
             _ => "session unavailable"
         };
     }

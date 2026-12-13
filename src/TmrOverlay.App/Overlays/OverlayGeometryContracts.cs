@@ -45,6 +45,7 @@ internal static class OverlayGeometryContracts
         var settings = SettingsGeometry;
         var variables = new Dictionary<string, string>
         {
+            ["--tmr-standings-footer-height"] = Px(overlaySizes.StandingsChromeOnlyFooterHeight),
             ["--tmr-gap-panel-padding-x"] = Px(gap.BrowserPanelPaddingX),
             ["--tmr-gap-panel-padding-y"] = Px(gap.BrowserPanelPaddingY),
             ["--tmr-metric-min-simple-height"] = Px(metrics.MinimumSimpleTelemetryHeight),
@@ -253,6 +254,9 @@ internal static class OverlayGeometryContracts
             ["--tmr-settings-matrix-header-height"] = Px(settings.MatrixHeaderHeight),
             ["--tmr-settings-matrix-row-height"] = Px(settings.MatrixRowHeight),
             ["--tmr-settings-matrix-row-gap"] = Px(settings.MatrixRowGap),
+            ["--tmr-settings-chrome-matrix-compact-row-height"] = Px(settings.ChromeMatrixCompactRowHeight),
+            ["--tmr-settings-chrome-matrix-compact-row-gap"] = Px(settings.ChromeMatrixCompactRowGap),
+            ["--tmr-settings-chrome-matrix-compact-check-size"] = Px(settings.ChromeMatrixCompactCheckSize),
             ["--tmr-settings-matrix-panel-bottom-padding"] = Px(settings.MatrixPanelBottomPadding),
             ["--tmr-settings-matrix-column-gap"] = Px(settings.MatrixColumnGap),
             ["--tmr-settings-matrix-check-size"] = Px(settings.MatrixCheckSize),
@@ -931,6 +935,10 @@ internal sealed record SettingsGeometryContract(
     int CompactMatrixHeadingMarginBottom,
     int CompactMatrixLegendGap,
     int CompactMatrixRowHeight,
+    int ChromeMatrixCompactAfterRows,
+    int ChromeMatrixCompactRowHeight,
+    int ChromeMatrixCompactRowGap,
+    int ChromeMatrixCompactCheckSize,
     int ActionButtonMinimumWidth,
     int ActionButtonHeight,
     int ActionButtonGap,
@@ -954,6 +962,8 @@ internal sealed record OverlaySizesGeometryContract(
     int StandingsWidth,
     int StandingsBrowserReviewWidth,
     int StandingsHeight,
+    int StandingsChromeOnlyHeaderHeight,
+    int StandingsChromeOnlyFooterHeight,
     int RelativeWidth,
     int RelativeHeight,
     int GapToLeaderWidth,

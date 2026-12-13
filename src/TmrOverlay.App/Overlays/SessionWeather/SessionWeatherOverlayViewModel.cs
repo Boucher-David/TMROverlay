@@ -770,7 +770,7 @@ internal static class SessionWeatherOverlayViewModel
         return $"{(value / 100d).ToString("0", CultureInfo.InvariantCulture)} hPa";
     }
 
-    private static string? FormatCardinalDirection(double? radians)
+    internal static string? FormatCardinalDirection(double? radians)
     {
         if (radians is not { } value || !SimpleTelemetryOverlayViewModel.IsFinite(value))
         {

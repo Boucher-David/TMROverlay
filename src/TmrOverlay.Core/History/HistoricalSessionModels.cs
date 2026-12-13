@@ -42,6 +42,8 @@ internal sealed class HistoricalSessionContext
 
     public IReadOnlyList<HistoricalSessionResultPosition> ResultPositions { get; init; } = [];
 
+    public HistoricalSessionResultPosition? SessionFastestLap { get; init; }
+
     public IReadOnlyList<HistoricalSessionResultPosition> StartingGridPositions { get; init; } = [];
 }
 
@@ -303,6 +305,8 @@ internal sealed class HistoricalSessionResultPosition
     public double? FastestTimeSeconds { get; init; }
 
     public double? LastTimeSeconds { get; init; }
+
+    public int? Incidents { get; init; }
 
     public int? LapsLed { get; init; }
 
@@ -798,7 +802,8 @@ internal sealed record HistoricalTelemetrySample(
     IReadOnlyList<HistoricalCarProximity>? AllCars = null,
     HistoricalTireConditionSnapshot? TireCondition = null,
     HistoricalPitServiceTireRequest? PitServiceTireRequest = null,
-    bool? PitsOpen = null);
+    bool? PitsOpen = null,
+    double? SessionTimeOfDaySeconds = null);
 
 internal sealed record HistoricalCarProximity(
     int CarIdx,

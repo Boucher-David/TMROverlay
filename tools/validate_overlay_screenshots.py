@@ -3746,6 +3746,9 @@ def validate_overlay_chrome_contract(path: str, values: dict[str, object], failu
     source = str(values.get("source") or "").strip()
     header_roles = {"header", "status", "header-items", "header-item", "time-remaining"}
     footer_roles = {"footer", "source"}
+    configured_footer = evidence_list(values, "footerItems")
+    expected_footer = " | ".join(
+        value for item in configured_footer if (value := text_value(item, "value")))
     header_text = " ".join(
         element_text(element)
         for element in elements
@@ -3762,8 +3765,11 @@ def validate_overlay_chrome_contract(path: str, values: dict[str, object], failu
         text = element_text(element)
         if role == "status" and text:
             failures.append(f"{path}: removed header status chrome rendered text {text!r}")
-        if role == "source" and text:
+        if role in footer_roles and text and not expected_footer:
             failures.append(f"{path}: removed footer source chrome rendered text {text!r}")
+
+    if expected_footer:
+        require_equal(path, "rendered footer items", " ".join(footer_text.split()), " ".join(expected_footer.split()), failures)
 
     if status and status in header_text:
         failures.append(f"{path}: semantic status {status!r} is still present in rendered header chrome")
@@ -10888,6 +10894,18 @@ def validate_validator_mutations(failures: list[str], include_source_contracts: 
         mutate=lambda screenshot: set_nested_value(screenshot, ("layout", "elements", 4, "text"), "source: model evidence"),
         validate=validate_overlay_chrome_contract,
         expected_tokens=("removed footer source chrome rendered text",),
+        failures=failures,
+    )
+    configured_footer = mutation_overlay_chrome_screenshot()
+    configured_footer["footerItems"] = [{"key": "focusLastLap", "value": "Last 1:53.112", "source": "focus-live-timing"}]
+    set_nested_value(configured_footer, ("layout", "elements", 4, "text"), "Last 1:53.112")
+    expect_mutation_failure(
+        name="a configured footer item turns into diagnostics text",
+        path="browser-overlays/fuel-calculator-race.png",
+        base=configured_footer,
+        mutate=lambda screenshot: set_nested_value(screenshot, ("layout", "elements", 4, "text"), "source: model evidence"),
+        validate=validate_overlay_chrome_contract,
+        expected_tokens=("rendered footer items", "is still present in rendered footer chrome"),
         failures=failures,
     )
     expect_mutation_failure(

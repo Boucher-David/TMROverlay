@@ -682,7 +682,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         return model with
         {
             HeaderText = headerText,
-            Footer = footer.Count > 0 ? OverlayTimingChrome.FooterText(footer) : model.Footer,
+            FooterItems = footer,
             ShowFooter = footer.Count > 0,
             ShowHeader = showHeader
         };
@@ -3666,7 +3666,8 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             ShowHeader = model.ShowHeader,
             ShowFooter = model.ShowFooter,
             HeaderText = model.ShowHeader ? model.HeaderText ?? string.Empty : null,
-            FooterText = model.ShowFooter ? model.Footer : null,
+            FooterText = model.ShowFooter ? model.RenderedFooterText : null,
+            FooterItems = model.ShowFooter ? model.FooterItems : null,
             BodyLayout = BuildBodyLayout(body, model.Body)
         };
     }
@@ -5070,7 +5071,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         if (model.ShowFooter)
         {
             using var footerFont = FontOf(9f);
-            DrawText(graphics, model.Footer, footerFont, TextMuted, FooterBounds(outer));
+            DrawText(graphics, model.RenderedFooterText, footerFont, TextMuted, FooterBounds(outer));
         }
     }
 
@@ -8487,7 +8488,14 @@ internal sealed record DesignV2OverlayModel(
     bool ShowFooter = true,
     bool ShouldRender = true,
     bool ShowHeader = true,
-    FuelV2TireHistoryCellViewModel? FuelV2TireHistory = null);
+    FuelV2TireHistoryCellViewModel? FuelV2TireHistory = null)
+{
+    public IReadOnlyList<OverlayTimingChromeItem>? FooterItems { get; init; }
+
+    public string RenderedFooterText => FooterItems is { Count: > 0 }
+        ? OverlayTimingChrome.FooterText(FooterItems)
+        : Footer;
+}
 
 internal abstract record DesignV2Body;
 
@@ -8516,6 +8524,8 @@ internal sealed record DesignV2LayoutDiagnostics(
     public string? HeaderText { get; init; }
 
     public string? FooterText { get; init; }
+
+    public IReadOnlyList<OverlayTimingChromeItem>? FooterItems { get; init; }
 
     public DesignV2LayoutBody? BodyLayout { get; init; }
 }

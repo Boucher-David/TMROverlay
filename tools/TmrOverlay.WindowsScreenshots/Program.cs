@@ -1411,7 +1411,11 @@ internal static class Program
 
             if (string.Equals(slug, "header-footer-empty", StringComparison.OrdinalIgnoreCase))
             {
-                return ReviewStandingsNoResultsChromeOnlyModel() with { Footer = "Last 1:53.112", ShowFooter = true };
+                return ReviewStandingsNoResultsChromeOnlyModel() with
+                {
+                    FooterItems = [new("focusLastLap", "Last 1:53.112", "focus-live-timing", 42)],
+                    ShowFooter = true
+                };
             }
         }
 
@@ -1730,7 +1734,7 @@ internal static class Program
         form.PerformLayout();
     }
 
-    private static string? ReadDesignV2ModelFooter(DesignV2LiveOverlayForm form)
+    private static string? ReadDesignV2ModelSource(DesignV2LiveOverlayForm form)
     {
         var field = typeof(DesignV2LiveOverlayForm).GetField("_model", BindingFlags.Instance | BindingFlags.NonPublic);
         return field?.GetValue(form) is DesignV2OverlayModel model
@@ -4200,7 +4204,7 @@ internal static class Program
             completed = completed with
             {
                 Status = designV2.DiagnosticStatus,
-                ModelSource = ReadDesignV2ModelFooter(designV2),
+                ModelSource = ReadDesignV2ModelSource(designV2),
                 Evidence = designV2.DiagnosticEvidence,
                 Body = designV2.DiagnosticBodyKind,
                 ShouldRender = designV2.DiagnosticShouldRender,
@@ -4335,6 +4339,7 @@ internal static class Program
                 bodyKind = NormalizedBodyKind(screenshot.Metadata.Body),
                 shouldRender = screenshot.Metadata.ShouldRender ?? NativeShouldRender(screenshot.Metadata),
                 headerItems = NativeHeaderItems(screenshot.Metadata),
+                footerItems = screenshot.Metadata.Layout?.FooterItems,
                 rowCount = NativeRowCount(screenshot.Metadata),
                 metricCount = NativeMetricCount(screenshot.Metadata),
                 flagCount = NativeFlagCount(screenshot.Metadata),

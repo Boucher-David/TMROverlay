@@ -817,6 +817,7 @@ async function captureRoute(page, route, manifest) {
     bodyKind: stringOrNull(model?.bodyKind),
     shouldRender: booleanOrNull(model?.shouldRender),
     headerItems: modelHeaderItems(model),
+    footerItems: Array.isArray(model?.footerItems) ? model.footerItems : [],
     effectiveSettings: model?.effectiveSettings || null,
     rowCount: modelRowCount(model, dom.layout),
     metricCount: arrayLength(model?.metrics) + arrayLength(model?.metricSections) + arrayLength(model?.gridSections),

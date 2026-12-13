@@ -860,19 +860,31 @@ test.describe('browser overlay Playwright integration', () => {
     await expect(page.locator('.mini-check')).toHaveCount(0);
     await expect(page.getByText('Sessions')).toHaveCount(0);
 
-    await expect(page.locator('.region-segment')).toHaveText(['General', 'Content', 'Header']);
+    await expect(page.locator('.region-segment')).toHaveText(['General', 'Content', 'Header', 'Footer']);
     await page.getByRole('tab', { name: 'Header' }).click();
     await expect(page.locator('.region-segment.active')).toHaveText('Header');
     await expect(page.locator('.chrome-head')).toHaveText(['Item', 'Practice', 'Qualifying', 'Race']);
-    await expect(page.getByRole('tab', { name: 'Footer' })).toHaveCount(0);
+    await expect(page.locator('.chrome-row-label')).toHaveText([
+      'Time remaining', 'Session type', 'Race length', 'Laps remaining', 'Track name', 'Weather',
+      'Track temperature', 'Air temperature', 'Rain', 'Wind', 'Track usage', 'Sim clock', 'Local clock'
+    ]);
+    const localClock = page.locator('.chrome-row-label').filter({ hasText: /^Local clock$/ });
+    await expect(localClock).toBeInViewport();
 
-    await page.goto('http://localhost:8765/review/app?preview=qualifying&tab=pit-service&region=footer');
-    await expect(page.locator('.region-segment')).toHaveText(['General', 'Content', 'Header']);
-    await expect(page.locator('.region-segment.active')).toHaveText('General');
-    await expect(page.getByRole('tab', { name: 'Footer' })).toHaveCount(0);
+    await page.getByRole('tab', { name: 'Footer' }).click();
+    await expect(page.locator('.region-segment.active')).toHaveText('Footer');
+    await expect(page.locator('.chrome-row-label')).toHaveText([
+      'Last lap', 'Best lap', 'Last 3 laps', 'Session fastest', 'Live delta to session best', 'Incidents'
+    ]);
+    const raceIncidents = page.locator('button[data-matrix-kind="pit-service.footer"][data-row-key="incidents"][data-column-key="race"]');
+    await expect(raceIncidents).toHaveAttribute('aria-pressed', 'false');
+    await raceIncidents.click();
+    await expect(raceIncidents).toHaveAttribute('aria-pressed', 'true');
 
     await page.getByRole('link', { name: 'Stream Chat' }).click();
     await expect(page.locator('.region-segment')).toHaveText(['General', 'Content', 'Twitch']);
+    await expect(page.getByRole('tab', { name: 'Header' })).toHaveCount(0);
+    await expect(page.getByRole('tab', { name: 'Footer' })).toHaveCount(0);
     await page.getByRole('tab', { name: 'Content' }).click();
     await expect(page.locator('h2')).toContainText('Chat Source');
     await expect(page.locator('.content-body').getByText('Visible')).toHaveCount(0);

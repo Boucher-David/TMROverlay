@@ -556,12 +556,13 @@ internal static class DesignV2SettingsLayout
 
         var rowCount = 1
             + (definition.ShowScaleControl ? 1 : 0)
-            + (definition.ShowOpacityControl ? 1 : 0)
+            + (ShowOpacityControl(definition, settings) ? 1 : 0)
             + (definition.Id switch
             {
                 "relative" => 1,
                 "standings" => 3,
                 "gap-to-leader" => 1,
+                "track-map" => 1,
                 "car-radar" => carRadarSpecificRows,
                 _ => 0
             });
@@ -572,6 +573,12 @@ internal static class DesignV2SettingsLayout
                 + Math.Max(0, rowCount - 1) * SettingsGeometry.FieldRowStride
                 + FieldRowHeight
                 + SettingsGeometry.OverlayControlsPanelBottomPadding);
+    }
+
+    public static bool ShowOpacityControl(OverlayDefinition definition, OverlaySettings settings)
+    {
+        return definition.ShowOpacityControl
+            && (definition.Id != TrackMapOverlayDefinition.Definition.Id || TrackMapModes.FromSettings(settings) == TrackMapModes.Track);
     }
 
     public static string OpacityEvidenceKey(string overlayId)

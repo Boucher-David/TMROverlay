@@ -1180,6 +1180,9 @@ internal static class Program
             new NativeOverlayVariantSpec(GapToLeaderOverlayDefinition.Definition.Id, "trend-off", "Trend Off"),
             new NativeOverlayVariantSpec(GapToLeaderOverlayDefinition.Definition.Id, "graph-off", "Graph Off"),
             new NativeOverlayVariantSpec(TrackMapOverlayDefinition.Definition.Id, "circle-fallback", "Circle Fallback"),
+            new NativeOverlayVariantSpec(TrackMapOverlayDefinition.Definition.Id, "rings", "Rings"),
+            new NativeOverlayVariantSpec(TrackMapOverlayDefinition.Definition.Id, "rows", "Rows"),
+            new NativeOverlayVariantSpec(TrackMapOverlayDefinition.Definition.Id, "rings-waiting", "Rings Waiting for Class Leader"),
             new NativeOverlayVariantSpec(TrackMapOverlayDefinition.Definition.Id, "no-markers", "No Markers"),
             new NativeOverlayVariantSpec(TrackMapOverlayDefinition.Definition.Id, "player-focus-class-color", "Player Focus Class Color"),
             new NativeOverlayVariantSpec(TrackMapOverlayDefinition.Definition.Id, "min-scale", "Minimum Scale"),
@@ -1557,6 +1560,9 @@ internal static class Program
         {
             return slug switch
             {
+                "rings" => ReviewTrackMapLapGroupsModel(TrackMapModes.Rings, "populated"),
+                "rows" => ReviewTrackMapLapGroupsModel(TrackMapModes.Rows, "populated"),
+                "rings-waiting" => ReviewTrackMapLapGroupsModel(TrackMapModes.Rings, "waiting"),
                 var value when string.Equals(value, "circle-fallback", StringComparison.OrdinalIgnoreCase) => ReviewTrackMapModel(
                     includeMarkers: true,
                     includeGeneratedMap: false),
@@ -2312,6 +2318,41 @@ internal static class Program
             ShowFooter: false,
             ShowHeader: false,
             ShouldRender: true);
+    }
+
+    private static DesignV2OverlayModel ReviewTrackMapLapGroupsModel(string mode, string scenario)
+    {
+        var fixturePath = Path.Combine(FindRepositoryRoot(), "fixtures", "screenshot-scenarios", "track-map-lap-groups.json");
+        using var fixture = JsonDocument.Parse(File.ReadAllText(fixturePath));
+        var scenarioFixture = fixture.RootElement.GetProperty("cases").GetProperty(scenario);
+        var groups = scenarioFixture.GetProperty("lapGroups").Deserialize<LiveTrackMapLapGroups>(new JsonSerializerOptions(JsonSerializerDefaults.Web))
+            ?? throw new InvalidDataException($"Missing {scenario} lap groups in the Track Map fixture.");
+        var view = TrackMapOverlayViewModel.Empty with
+        {
+            Mode = mode,
+            IsAvailable = true,
+            LapGroups = groups,
+            Status = groups.State == LiveTrackMapLapGroups.Ready ? "live" : "waiting for lap groups",
+            Source = "source: synthetic lap-group fixture"
+        };
+        var model = TrackMapRenderModel.FromViewModel(view);
+        var browserModel = scenarioFixture.GetProperty("renderModels").GetProperty(mode.ToLowerInvariant());
+        var expectedLabels = browserModel.GetProperty("labels").EnumerateArray().Select(label => label.GetProperty("text").GetString());
+        var expectedMarkers = browserModel.GetProperty("markers").EnumerateArray().ToArray();
+        if (!expectedLabels.SequenceEqual((model.Labels ?? []).Select(label => label.Text))
+            || expectedMarkers.Length != model.Markers.Count
+            || !expectedMarkers.Zip(model.Markers).All(pair =>
+                pair.First.GetProperty("carIdx").GetInt32() == pair.Second.CarIdx
+                && Math.Abs(pair.First.GetProperty("x").GetDouble() - pair.Second.X) < 0.01d
+                && Math.Abs(pair.First.GetProperty("y").GetDouble() - pair.Second.Y) < 0.01d)
+            || browserModel.GetProperty("primitives").GetArrayLength() != model.Primitives.Count)
+        {
+            throw new InvalidOperationException($"The browser drawing fixture for Track Map {mode} ({scenario}) has drifted from the production renderer.");
+        }
+
+        return new DesignV2OverlayModel(
+            view.Title, view.Status, view.Source, DesignV2Evidence.Live, new DesignV2TrackMapBody(model),
+            ShowFooter: false, ShowHeader: false, ShouldRender: model.HasContent);
     }
 
     private static TrackMapDocument ReviewTrackMapDocument()
@@ -5896,6 +5937,10 @@ internal static class Program
 
         switch (overlayId)
         {
+            case "track-map":
+                var mapTypeRow = DesignV2SettingsLayout.FieldRowBounds(panelBounds, rowIndex, SettingsGeometry.ProviderChoiceRowWidth);
+                AddSettingsFieldEvidence(elements, ref index, "track-map.general.map-type", "Map type", null, mapTypeRow, DesignV2SettingsLayout.FieldLabelBounds(mapTypeRow, 90), null, capture, offset);
+                break;
             case "relative":
                 var relativeRow = DesignV2SettingsLayout.FieldRowBounds(panelBounds, rowIndex++, SettingsGeometry.StepperRowWidth);
                 AddSettingsFieldEvidence(elements, ref index, "relative.general.rows-around-focus", "Rows around focus", "7 rows", relativeRow, DesignV2SettingsLayout.FieldLabelBounds(relativeRow, 140), DesignV2SettingsLayout.FieldValueBounds(relativeRow, 36), capture, offset, valueColor: OverlayTheme.DesignV2.TextMuted, valueBold: true);
@@ -7776,6 +7821,16 @@ internal static class Program
             };
         }
 
+        if (overlayId == "track-map" && role == "settings-segmented")
+        {
+            var row = DesignV2SettingsLayout.FieldRowBounds(panelBounds, rowIndex, SettingsGeometry.ProviderChoiceRowWidth);
+            var choiceBounds = DesignV2SettingsLayout.InlineControlBounds(row, SettingsGeometry.ProviderChoiceWidth, SettingsGeometry.SegmentedHeight);
+            if (SameBounds(bounds, choiceBounds))
+            {
+                return "track-map.general.map-type.value";
+            }
+        }
+
         if (role == "settings-button" && SameBounds(bounds, SettingsBrowserSourceCopyButtonBounds(SettingsBrowserSourcePanelBounds())))
         {
             return $"{overlayId}.browser-source.copy";
@@ -8251,6 +8306,11 @@ internal static class Program
         if (string.Equals(overlayId, StreamChatOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase))
         {
             AddEffectiveSetting(values, OverlayOptionKeys.StreamChatProvider, NativeEffectiveStreamChatProvider(metadata, settings));
+        }
+
+        if (overlayId == TrackMapOverlayDefinition.Definition.Id)
+        {
+            AddEffectiveSetting(values, OverlayOptionKeys.TrackMapMode, TrackMapModes.FromSettings(settings).ToLowerInvariant());
         }
 
         if (string.Equals(overlayId, CarRadarOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase))
@@ -9965,6 +10025,13 @@ internal static class Program
 
     private static OverlaySettings? NativeVariantSettings(OverlayDefinition definition, string slug)
     {
+        if (definition.Id == TrackMapOverlayDefinition.Definition.Id && slug is "rings" or "rows" or "rings-waiting")
+        {
+            var mapSettings = OverlaySettingsFor(definition);
+            TrackMapModes.Save(mapSettings, slug == "rows" ? TrackMapModes.Rows : TrackMapModes.Rings);
+            return mapSettings;
+        }
+
         if (string.Equals(slug, "chrome-off", StringComparison.OrdinalIgnoreCase))
         {
             var chromeOffSettings = OverlaySettingsFor(definition);

@@ -13,6 +13,28 @@ internal static class OverlayChromeSettings
         OverlayOptionKeys.ChromeHeaderTimeRemainingRace
     ];
 
+    private static readonly string[] OptInChromeOptionKeys =
+    [
+        OverlayOptionKeys.ChromeHeaderLapProgressTest,
+        OverlayOptionKeys.ChromeHeaderLapProgressPractice,
+        OverlayOptionKeys.ChromeHeaderLapProgressQualifying,
+        OverlayOptionKeys.ChromeHeaderLapProgressRace,
+        OverlayOptionKeys.ChromeFooterFocusLapTimesTest,
+        OverlayOptionKeys.ChromeFooterFocusLapTimesPractice,
+        OverlayOptionKeys.ChromeFooterFocusLapTimesQualifying,
+        OverlayOptionKeys.ChromeFooterFocusLapTimesRace
+    ];
+
+    public static bool ShowHeaderLapProgress(OverlaySettings settings, OverlaySessionKind? sessionKind) =>
+        settings.Id == "standings" && IsEnabledForSession(settings, sessionKind,
+            OverlayOptionKeys.ChromeHeaderLapProgressTest, OverlayOptionKeys.ChromeHeaderLapProgressPractice,
+            OverlayOptionKeys.ChromeHeaderLapProgressQualifying, OverlayOptionKeys.ChromeHeaderLapProgressRace, defaultValue: false);
+
+    public static bool ShowFooterFocusLapTimes(OverlaySettings settings, OverlaySessionKind? sessionKind) =>
+        settings.Id == "relative" && IsEnabledForSession(settings, sessionKind,
+            OverlayOptionKeys.ChromeFooterFocusLapTimesTest, OverlayOptionKeys.ChromeFooterFocusLapTimesPractice,
+            OverlayOptionKeys.ChromeFooterFocusLapTimesQualifying, OverlayOptionKeys.ChromeFooterFocusLapTimesRace, defaultValue: false);
+
     public static bool ShowHeaderStatus(OverlaySettings settings, LiveTelemetrySnapshot snapshot)
     {
         return false;
@@ -68,7 +90,8 @@ internal static class OverlayChromeSettings
     {
         return string.Join(
             "|",
-            ChromeOptionKeys.Select(key => $"{key}:{settings.GetBooleanOption(key, defaultValue: true)}"));
+            ChromeOptionKeys.Select(key => $"{key}:{settings.GetBooleanOption(key, defaultValue: true)}")
+                .Concat(OptInChromeOptionKeys.Select(key => $"{key}:{settings.GetBooleanOption(key, defaultValue: false)}")));
     }
 
     private static bool IsEnabledForSession(
@@ -77,17 +100,18 @@ internal static class OverlayChromeSettings
         string testKey,
         string practiceKey,
         string qualifyingKey,
-        string raceKey)
+        string raceKey,
+        bool defaultValue = true)
     {
         return OverlayAvailabilityEvaluator.NormalizeSessionKind(sessionKind) switch
         {
-            OverlaySessionKind.Practice => settings.GetBooleanOption(practiceKey, defaultValue: true),
-            OverlaySessionKind.Qualifying => settings.GetBooleanOption(qualifyingKey, defaultValue: true),
-            OverlaySessionKind.Race => settings.GetBooleanOption(raceKey, defaultValue: true),
-            _ => settings.GetBooleanOption(testKey, defaultValue: true)
-                || settings.GetBooleanOption(practiceKey, defaultValue: true)
-                || settings.GetBooleanOption(qualifyingKey, defaultValue: true)
-                || settings.GetBooleanOption(raceKey, defaultValue: true)
+            OverlaySessionKind.Practice => settings.GetBooleanOption(practiceKey, defaultValue),
+            OverlaySessionKind.Qualifying => settings.GetBooleanOption(qualifyingKey, defaultValue),
+            OverlaySessionKind.Race => settings.GetBooleanOption(raceKey, defaultValue),
+            _ => settings.GetBooleanOption(testKey, defaultValue)
+                || settings.GetBooleanOption(practiceKey, defaultValue)
+                || settings.GetBooleanOption(qualifyingKey, defaultValue)
+                || settings.GetBooleanOption(raceKey, defaultValue)
         };
     }
 }

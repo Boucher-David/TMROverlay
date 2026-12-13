@@ -728,6 +728,10 @@ internal sealed class StandingsForm : PersistentOverlayForm
         var timeRemaining = OverlayChromeSettings.ShowHeaderTimeRemaining(settings, snapshot)
             ? OverlayHeaderTimeFormatter.FormatTimeRemaining(snapshot)
             : string.Empty;
+        if (OverlayTimingChrome.LapProgress(settings, snapshot) is { } lapProgress)
+        {
+            timeRemaining = string.IsNullOrEmpty(timeRemaining) ? lapProgress.Value : $"{timeRemaining} | {lapProgress.Value}";
+        }
         var footerMode = OverlayChromeSettings.ShowFooterSource(settings, snapshot)
             ? OverlayChromeFooterMode.Always
             : OverlayChromeFooterMode.Never;

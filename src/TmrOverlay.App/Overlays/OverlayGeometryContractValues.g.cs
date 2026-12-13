@@ -253,6 +253,35 @@ internal static class OverlayGeometryContractValues
             GarageCoverBrowserOnly: CanvasOverlays.GarageCoverBrowserOnly,
             UseConfiguredCanvasBacking: CanvasOverlays.UseConfiguredCanvasBacking,
             CoverImageObjectFitCover: CanvasOverlays.CoverImageObjectFitCover),
+        TrackMapLapGroups: new TrackMapLapGroupsGeometryContract(
+            RowLeft: TrackMapLapGroups.RowLeft,
+            RowRight: TrackMapLapGroups.RowRight,
+            LeadRowY: TrackMapLapGroups.LeadRowY,
+            LappedRowY: TrackMapLapGroups.LappedRowY,
+            RowReferenceY: TrackMapLapGroups.RowReferenceY,
+            RowPitStripY: TrackMapLapGroups.RowPitStripY,
+            RowSummaryY: TrackMapLapGroups.RowSummaryY,
+            RingCenterX: TrackMapLapGroups.RingCenterX,
+            RingCenterY: TrackMapLapGroups.RingCenterY,
+            OuterRadius: TrackMapLapGroups.OuterRadius,
+            InnerRadius: TrackMapLapGroups.InnerRadius,
+            RingStartDegrees: TrackMapLapGroups.RingStartDegrees,
+            RingSweepDegrees: TrackMapLapGroups.RingSweepDegrees,
+            RingReferenceY: TrackMapLapGroups.RingReferenceY,
+            RingLegendY: TrackMapLapGroups.RingLegendY,
+            RingSummaryY: TrackMapLapGroups.RingSummaryY,
+            FocusRadius: TrackMapLapGroups.FocusRadius,
+            LeaderRadius: TrackMapLapGroups.LeaderRadius,
+            CarRadius: TrackMapLapGroups.CarRadius,
+            LabelFontSize: TrackMapLapGroups.LabelFontSize,
+            DetailFontSize: TrackMapLapGroups.DetailFontSize,
+            LabelHeight: TrackMapLapGroups.LabelHeight,
+            PitStripHeight: TrackMapLapGroups.PitStripHeight,
+            RingPitStripWidth: TrackMapLapGroups.RingPitStripWidth,
+            RowPitStripWidth: TrackMapLapGroups.RowPitStripWidth,
+            StartFinishTickRadius: TrackMapLapGroups.StartFinishTickRadius,
+            DistanceTickRadius: TrackMapLapGroups.DistanceTickRadius,
+            GroupOverlapDistance: TrackMapLapGroups.GroupOverlapDistance),
         SettingsGeometry: new SettingsGeometryContract(
             DesignWidth: SettingsGeometry.DesignWidth,
             DesignHeight: SettingsGeometry.DesignHeight,
@@ -823,6 +852,38 @@ internal static class OverlayGeometryContractValues
         internal const bool GarageCoverBrowserOnly = true;
         internal const bool UseConfiguredCanvasBacking = true;
         internal const bool CoverImageObjectFitCover = true;
+    }
+
+    internal static class TrackMapLapGroups
+    {
+        internal const int RowLeft = 109;
+        internal const int RowRight = 325;
+        internal const int LeadRowY = 128;
+        internal const int LappedRowY = 198;
+        internal const int RowReferenceY = 43;
+        internal const int RowPitStripY = 254;
+        internal const int RowSummaryY = 301;
+        internal const int RingCenterX = 180;
+        internal const int RingCenterY = 179;
+        internal const int OuterRadius = 117;
+        internal const int InnerRadius = 87;
+        internal const int RingStartDegrees = 130;
+        internal const int RingSweepDegrees = 280;
+        internal const int RingReferenceY = 24;
+        internal const int RingLegendY = 45;
+        internal const int RingSummaryY = 315;
+        internal const int FocusRadius = 7;
+        internal const int LeaderRadius = 6;
+        internal const int CarRadius = 4;
+        internal const int LabelFontSize = 14;
+        internal const int DetailFontSize = 12;
+        internal const int LabelHeight = 20;
+        internal const int PitStripHeight = 26;
+        internal const int RingPitStripWidth = 152;
+        internal const int RowPitStripWidth = 310;
+        internal const int StartFinishTickRadius = 7;
+        internal const int DistanceTickRadius = 3;
+        internal const int GroupOverlapDistance = 11;
     }
 
     internal static class SettingsGeometry

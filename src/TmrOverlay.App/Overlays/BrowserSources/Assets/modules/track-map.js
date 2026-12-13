@@ -53,11 +53,31 @@ function trackMapSvg(renderModel) {
   const height = finiteOr(renderModel.height, 360);
   const primitives = (renderModel.primitives || []).map(primitiveMarkup).join('');
   const markers = (renderModel.markers || []).map(markerMarkup).join('');
+  const labels = (renderModel.labels || []).map(labelMarkup).join('');
   return `
     <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Track map">
       ${primitives}
       ${markers}
+      ${labels}
     </svg>`;
+}
+
+function labelMarkup(label, index) {
+  const bounds = label?.bounds;
+  const fill = colorCss(label?.color);
+  if (!bounds || !fill) return '';
+
+  const left = finiteOr(bounds.x, 0);
+  const top = finiteOr(bounds.y, 0);
+  const width = finiteOr(bounds.width, 0);
+  const height = finiteOr(bounds.height, 0);
+  const centered = label.alignment !== 'left';
+  const x = left + (centered ? width / 2 : 0);
+  const y = top + height / 2;
+  const clipId = `track-map-label-${index}`;
+  return `<clipPath id="${clipId}"><rect x="${number(left)}" y="${number(top)}" width="${number(width)}" height="${number(height)}" /></clipPath>
+    <text clip-path="url(#${clipId})" x="${number(x)}" y="${number(y)}" text-anchor="${centered ? 'middle' : 'start'}" dominant-baseline="central"
+      font-size="${number(label.fontSize)}" font-weight="${label.bold ? '700' : '400'}" fill="${fill}">${escapeHtml(label.text)}</text>`;
 }
 
 function primitiveMarkup(primitive) {

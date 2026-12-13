@@ -439,7 +439,7 @@
           persistSettings({ kind: 'number', overlayId: overlay.id, key: 'scalePercent', value: percent });
           render();
         }), `${overlay.id}.general.scale`));
-        if (overlay.showOpacity) {
+        if (overlay.showOpacity && (overlay.id !== 'track-map' || trackMapMode(overlay) === 'Track')) {
           const opacityLabel = overlay.id === 'track-map' ? 'Map fill' : 'Opacity';
           const minimumOpacity = overlay.id === 'track-map' ? 0 : 20;
           controls.push(row(opacityLabel, percentSlider(opacityLabel, overlay.opacityPercent, minimumOpacity, 100, 'magenta', (percent) => {
@@ -542,7 +542,9 @@
         if (overlay.id === 'stream-chat') return renderStreamChatContent(overlay);
         if (overlay.id === 'track-map') {
           return node('div', 'content-stack', {}, [
-            contentMatrix('Content Display', overlay.contentRows || [])
+            trackMapMode(overlay) === 'Track'
+              ? contentMatrix('Content Display', overlay.contentRows || [])
+              : panel('Content Display', '', [node('p', '', {}, ['Sector boundaries are available in Track mode.'])])
           ]);
         }
         if (overlay.id === 'standings') {
@@ -693,6 +695,14 @@
       }
 
       function overlaySpecificControlRows(overlay) {
+        if (overlay.id === 'track-map') {
+          return [row('Map type', choice(['Track', 'Rings', 'Rows'], trackMapMode(overlay), (mode) => {
+            overlay.trackMapMode = mode;
+            persistSettings({ kind: 'trackMapMode', overlayId: overlay.id, trackMapMode: mode });
+            render();
+          }, 'provider-choice'), 'track-map.general.map-type')];
+        }
+
         if (overlay.id === 'standings') {
           return [
             row('Cars in class', stepper(formatCarCount(overlay.carsInClass), 1, 24, overlay.carsInClass, (value) => {
@@ -909,6 +919,10 @@
         for (const suffix of sessionKeys(session)) {
           overlay.content[`${contentKey(item)}.${suffix}`] = enabled;
         }
+      }
+
+      function trackMapMode(overlay) {
+        return ['Rings', 'Rows'].includes(overlay.trackMapMode) ? overlay.trackMapMode : 'Track';
       }
 
       function choice(options, selected, onChange, extraClass = '') {

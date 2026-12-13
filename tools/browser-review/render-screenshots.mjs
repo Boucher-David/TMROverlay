@@ -173,6 +173,9 @@ const nonHappyPathOverlayVariants = [
   { overlayId: 'gap-to-leader', slug: 'trend-off', query: 'fixture=gap-trend-off' },
   { overlayId: 'gap-to-leader', slug: 'graph-off', query: 'fixture=gap-graph-off' },
   { overlayId: 'track-map', slug: 'no-markers', query: 'fixture=track-map-no-markers' },
+  { overlayId: 'track-map', slug: 'rings', query: 'fixture=track-map-rings' },
+  { overlayId: 'track-map', slug: 'rows', query: 'fixture=track-map-rows' },
+  { overlayId: 'track-map', slug: 'rings-waiting', query: 'fixture=track-map-rings-waiting' },
   { overlayId: 'track-map', slug: 'focus-practice-real-data', query: 'fixture=track-map-focus-practice-real-data' },
   { overlayId: 'track-map', slug: 'player-focus-class-color', query: 'fixture=track-map-player-focus-class-color' },
   { overlayId: 'track-map', slug: 'min-scale', query: 'fixture=track-map-min-scale', minScale: 0.6, scaleTransform: 0.6 },
@@ -818,7 +821,7 @@ async function captureRoute(page, route, manifest) {
     metricCount: arrayLength(model?.metrics) + arrayLength(model?.metricSections) + arrayLength(model?.gridSections),
     flagCount: arrayLength(model?.flags?.flags),
     radarShouldRender: booleanOrNull(model?.carRadar?.renderModel?.shouldRender),
-    trackMapMarkerCount: arrayLength(model?.trackMap?.markers),
+    trackMapMarkerCount: arrayLength(model?.trackMap?.renderModel?.markers || model?.trackMap?.markers),
     textSample: dom.textSample,
     contentBounds: dom.contentBounds,
     layout: dom.layout,
@@ -2753,7 +2756,15 @@ function trackMapVectorEvidence(renderModel, layout) {
     .map((marker, index) => trackMapMarkerEvidence(marker, index, scale));
   const labels = (Array.isArray(renderModel.markers) ? renderModel.markers : [])
     .filter((marker) => stringOrNull(marker?.label))
-    .map((marker) => trackMapMarkerLabelEvidence(marker, scale));
+    .map((marker) => trackMapMarkerLabelEvidence(marker, scale))
+    .concat((renderModel.labels || []).map((label) => ({
+      text: stringOrNull(label.text),
+      bounds: scaleRect(scale, label.bounds),
+      fontSize: scaleScalarEvidence(label.fontSize, strokeScale),
+      bold: Boolean(label.bold),
+      alignment: stringOrNull(label.alignment),
+      color: colorToCss(label.color)
+    })));
 
   return {
     markerCount: arrayLength(renderModel.markers),

@@ -10,6 +10,7 @@ using TmrOverlay.App.Overlays.PitService;
 using TmrOverlay.App.Overlays.PitWall;
 using TmrOverlay.App.Overlays.SessionWeather;
 using TmrOverlay.App.Overlays.Standings;
+using TmrOverlay.App.Telemetry;
 using TmrOverlay.Core.History;
 using TmrOverlay.Core.Overlays;
 using TmrOverlay.Core.Settings;
@@ -545,6 +546,170 @@ public sealed class BrowserOverlayModelFactoryTests
         Assert.NotNull(response.Model.TrackMap);
         Assert.Equal(0.42d, response.Model.TrackMap!.InternalOpacity, precision: 3);
         Assert.Equal(1d, response.Model.EffectiveSettings!.Rendered.BrowserSource.Opacity, precision: 3);
+    }
+
+    [Theory]
+    [InlineData("rings")]
+    [InlineData("rows")]
+    public void TrackMapLocalhostModel_PublishesSelectedLapGroupsAndClearsThemOnContextChange(string mode)
+    {
+        var factory = new BrowserOverlayModelFactory(new SessionHistoryQueryService(new SessionHistoryOptions
+        {
+            Enabled = false,
+            ResolvedUserHistoryRoot = Path.Combine(Path.GetTempPath(), "tmr-overlay-test-history"),
+            ResolvedBaselineHistoryRoot = Path.Combine(Path.GetTempPath(), "tmr-overlay-test-baseline-history")
+        }));
+        var settings = new ApplicationSettings();
+        var overlay = EnableOverlay(settings, "track-map");
+        overlay.SetStringOption(OverlayOptionKeys.TrackMapMode, mode);
+        var now = DateTimeOffset.Parse("2026-12-13T20:19:22Z", System.Globalization.CultureInfo.InvariantCulture);
+        var preview = SessionPreviewTelemetryFixtures.Build(OverlaySessionKind.Race, now, generation: 1);
+        var snapshot = preview with
+        {
+            SourceId = "test-live",
+            Models = preview.Models with
+            {
+                Reference = preview.Models.Reference with { FocusCarIdx = 10, ReferenceCarClass = 1 },
+                Scoring = LiveScoringModel.Empty,
+                Timing = preview.Models.Timing with
+                {
+                    ClassLeaderCarIdx = 11,
+                    OverallRows =
+                    [
+                        TimingRow(11, isClassLeader: true, classPosition: 1, lapCompleted: 6, trackSurface: 3, hasTakenGrid: true)
+                            with { LapDistPct = 0.02d },
+                        TimingRow(10, isFocus: true, classPosition: 2, lapCompleted: 5, trackSurface: 3, hasTakenGrid: true)
+                            with { LapDistPct = 0.98d },
+                        TimingRow(12, classPosition: 3, lapCompleted: 4, trackSurface: 3, hasTakenGrid: true)
+                            with { LapDistPct = 0.74d },
+                        TimingRow(13, classPosition: 4, onPitRoad: true, trackSurface: 2)
+                    ]
+                }
+            }
+        };
+
+        Assert.True(factory.TryBuild("track-map", snapshot, settings, now, out var response));
+
+        Assert.True(response.Model.ShouldRender);
+        var map = Assert.IsType<BrowserTrackMapModel>(response.Model.TrackMap);
+        Assert.Equal(mode, map.RenderModel.MapKind);
+        Assert.Equal(1, map.LapGroups!.PitRoadCount);
+        Assert.Contains(map.RenderModel.Labels!, label => label.Text == "1 lap down");
+        Assert.Contains(map.RenderModel.Markers, marker => marker.CarIdx == 10 && marker.IsFocus);
+
+        var priorContext = snapshot with { HasFrameForCurrentContext = false };
+        Assert.True(factory.TryBuild("track-map", priorContext, settings, now, out var waiting));
+
+        Assert.False(waiting.Model.ShouldRender);
+        Assert.Null(waiting.Model.TrackMap?.LapGroups);
+        Assert.Empty(waiting.Model.TrackMap?.RenderModel.Markers ?? []);
+    }
+
+    [Fact]
+    public void StandingsHeader_UsesOverallLeaderLapAndOnlyShowsAConfirmedTotal()
+    {
+        var factory = new BrowserOverlayModelFactory(new SessionHistoryQueryService(new SessionHistoryOptions
+        {
+            Enabled = false,
+            ResolvedUserHistoryRoot = Path.Combine(Path.GetTempPath(), "tmr-overlay-test-history"),
+            ResolvedBaselineHistoryRoot = Path.Combine(Path.GetTempPath(), "tmr-overlay-test-baseline-history")
+        }));
+        var settings = new ApplicationSettings();
+        var overlay = EnableOverlay(settings, "standings");
+        var now = DateTimeOffset.Parse("2026-12-13T20:19:22Z", System.Globalization.CultureInfo.InvariantCulture);
+        var preview = SessionPreviewTelemetryFixtures.Build(OverlaySessionKind.Race, now, generation: 1);
+        const string sessionInfo = """
+SessionInfo:
+ CurrentSessionNum: 0
+ Sessions:
+ - SessionNum: 0
+   SessionType: Race
+   SessionLaps: 12
+""";
+        var snapshot = preview with
+        {
+            SourceId = "test-live",
+            Context = SessionInfoSummaryParser.Parse(sessionInfo),
+            Models = preview.Models with
+            {
+                Session = preview.Models.Session with { SessionState = 4, SessionLapsTotal = 12 },
+                Timing = preview.Models.Timing with
+                {
+                    OverallLeaderCarIdx = 11,
+                    OverallRows = [TimingRow(11, isClassLeader: true, classPosition: 1, lapCompleted: 3, hasTakenGrid: true)]
+                }
+            }
+        };
+
+        Assert.True(factory.TryBuild("standings", snapshot, settings, now, out var defaults));
+        Assert.DoesNotContain(defaults.Model.HeaderItems, item => item.Key == "lapProgress");
+
+        overlay.SetBooleanOption(OverlayOptionKeys.ChromeHeaderLapProgressRace, true);
+        Assert.True(factory.TryBuild("standings", snapshot, settings, now, out var scheduled));
+        var lap = Assert.Single(scheduled.Model.HeaderItems, item => item.Key == "lapProgress");
+        Assert.Equal("Lap 4/12", lap.Value);
+        Assert.Equal("overall-leader-completed-laps", lap.Source);
+        Assert.Equal(11, lap.CarIdx);
+
+        var timed = snapshot with { Context = SessionInfoSummaryParser.Parse(sessionInfo.Replace("12", "unlimited", StringComparison.Ordinal)) };
+        Assert.True(factory.TryBuild("standings", timed, settings, now, out var unlimited));
+        Assert.Equal("Lap 4", Assert.Single(unlimited.Model.HeaderItems, item => item.Key == "lapProgress").Value);
+    }
+
+    [Fact]
+    public void RelativeFooter_UsesFocusTimesAndClearsThemWhenTheContextChanges()
+    {
+        var factory = new BrowserOverlayModelFactory(new SessionHistoryQueryService(new SessionHistoryOptions
+        {
+            Enabled = false,
+            ResolvedUserHistoryRoot = Path.Combine(Path.GetTempPath(), "tmr-overlay-test-history"),
+            ResolvedBaselineHistoryRoot = Path.Combine(Path.GetTempPath(), "tmr-overlay-test-baseline-history")
+        }));
+        var settings = new ApplicationSettings();
+        var overlay = EnableOverlay(settings, "relative");
+        overlay.SetBooleanOption(OverlayOptionKeys.ChromeFooterFocusLapTimesRace, true);
+        var now = DateTimeOffset.Parse("2026-12-13T20:19:22Z", System.Globalization.CultureInfo.InvariantCulture);
+        var preview = SessionPreviewTelemetryFixtures.Build(OverlaySessionKind.Race, now, generation: 1);
+        var focus = preview.Models.Reference.FocusCarIdx!.Value;
+        var snapshot = preview with
+        {
+            SourceId = "test-live",
+            Models = preview.Models with
+            {
+                Reference = preview.Models.Reference with { PlayerCarIdx = 63, FocusIsPlayer = false, HasExplicitNonPlayerFocus = true },
+                Timing = preview.Models.Timing with
+                {
+                    OverallRows =
+                    [
+                        TimingRow(63, isPlayer: true, lastLapTimeSeconds: 200d, bestLapTimeSeconds: 190d),
+                        TimingRow(focus, isFocus: true, isPlayer: false, lastLapTimeSeconds: 90.123d, bestLapTimeSeconds: 89.5d)
+                    ]
+                }
+            }
+        };
+
+        Assert.True(factory.TryBuild("relative", snapshot, settings, now, out var response));
+        Assert.True(response.Model.ShouldRender);
+        Assert.Collection(response.Model.FooterItems!,
+            item => Assert.Equal(("focusLastLap", "Last 1:30.123", focus), (item.Key, item.Value, item.CarIdx)),
+            item => Assert.Equal(("focusBestLap", "Best 1:29.500", focus), (item.Key, item.Value, item.CarIdx)));
+
+        var beforeFirstRaceLap = snapshot with
+        {
+            Models = snapshot.Models with
+            {
+                Timing = snapshot.Models.Timing with { OverallRows = [], ClassRows = [], FocusRow = null },
+                Scoring = snapshot.Models.Scoring with
+                {
+                    Rows = snapshot.Models.Scoring.Rows.Select(row => row with { BestLapTimeSeconds = 80d }).ToArray()
+                }
+            }
+        };
+        Assert.True(factory.TryBuild("relative", beforeFirstRaceLap, settings, now, out var early));
+        Assert.Null(early.Model.FooterItems);
+
+        Assert.True(factory.TryBuild("relative", snapshot with { HasFrameForCurrentContext = false }, settings, now, out var waiting));
+        Assert.Null(waiting.Model.FooterItems);
     }
 
     [Fact]

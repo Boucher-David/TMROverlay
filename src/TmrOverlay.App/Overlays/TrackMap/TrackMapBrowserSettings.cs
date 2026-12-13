@@ -3,7 +3,11 @@ using TmrOverlay.Core.Settings;
 
 namespace TmrOverlay.App.Overlays.TrackMap;
 
-internal sealed record TrackMapBrowserSettings(bool IncludeUserMaps, double InternalOpacity, bool ShowSectorBoundaries)
+internal sealed record TrackMapBrowserSettings(
+    bool IncludeUserMaps,
+    double InternalOpacity,
+    bool ShowSectorBoundaries,
+    string Mode = TrackMapModes.Track)
 {
     public static TrackMapBrowserSettings Default { get; } = new(
         IncludeUserMaps: true,

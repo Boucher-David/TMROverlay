@@ -5,6 +5,9 @@ import { fileURLToPath } from 'node:url';
 export const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const browserAssetRoot = resolve(repoRoot, 'src/TmrOverlay.App/Overlays/BrowserSources/Assets');
 
+const trackMapLapGroupFixture = JSON.parse(readFileSync(
+  resolve(repoRoot, 'fixtures/screenshot-scenarios/track-map-lap-groups.json'), 'utf8'));
+
 export const pages = {
   standings: pageDefinition('standings', 'Standings', '/overlays/standings', {
     bodyClass: 'standings-page',
@@ -669,6 +672,7 @@ function settingsOverlayDefinition(id, reviewState = null, previewMode = 'off') 
     opacityPercent: overlayState.opacityPercent ?? (id === 'track-map' ? 0 : 100),
     showScale: true,
     showOpacity: !noOpacity,
+    trackMapMode: overlayState.trackMapMode || 'Track',
     showSessionFilters: !noSessionFilters && id !== 'garage-cover',
     supportsChrome,
     content: overlayState.content || {},
@@ -2911,6 +2915,11 @@ function rgba(red, green, blue, alpha) {
 }
 
 function trackMapDisplayModel(page, live, settings) {
+  const mode = String(settings?.trackMapSettings?.mode || '').toLowerCase();
+  if (mode === 'rings' || mode === 'rows') {
+    return alternateTrackMapDisplayModel(page, live, settings, mode);
+  }
+
   const includeUserMaps = settings?.trackMapSettings?.includeUserMaps ?? settings?.includeUserMaps ?? true;
   const hasGeneratedTrackMap = hasGeneratedTrackMapAsset(settings?.trackMap);
   const renderModel = trackMapRenderModel(live, settings);
@@ -2941,6 +2950,25 @@ function trackMapDisplayModel(page, live, settings) {
       includeUserMaps,
       renderModel
     }
+  };
+}
+
+function alternateTrackMapDisplayModel(page, live, settings, mode) {
+  // Browser review displays synthetic model data. The drawing payload in this fixture
+  // comes from the same C# TrackMapRenderModel used by Windows and localhost/OBS.
+  const fixture = trackMapLapGroupFixture.cases[settings.trackMapSettings.lapGroupsFixture || 'populated'];
+  const available = telemetryIsAvailable(live);
+  const renderModel = fixture.renderModels[mode];
+  const map = available
+    ? { lapGroups: fixture.lapGroups, renderModel }
+    : { renderModel: { ...renderModel, isAvailable: false, primitives: [], markers: [], labels: [] } };
+  return {
+    ...emptyDisplayModel(page.page.id, page.title),
+    status: !available ? 'waiting for telemetry' : fixture.lapGroups.state === 'ready' ? 'live' : 'waiting for lap groups',
+    source: available ? 'source: synthetic lap-group fixture' : 'source: waiting',
+    bodyKind: 'track-map',
+    shouldRender: available,
+    trackMap: map
   };
 }
 

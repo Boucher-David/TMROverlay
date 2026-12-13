@@ -1075,7 +1075,7 @@ internal sealed record StandingsOverlayViewModel(
             isRecentCarBestLap && !matchesClassFastestLastLap);
     }
 
-    private static string FormatLapTime(double? seconds)
+    internal static string FormatLapTime(double? seconds)
     {
         if (ValidLapTimeSeconds(seconds) is not { } value)
         {

@@ -17,6 +17,11 @@ test.describe('browser overlay visible-hidden-visible renderer protocol', () => 
 
     test(`${overlayId} clears stale DOM and restores a new model`, async ({ page }) => {
       const models = transitionModels(pageDefinition);
+      const hasFocusLapFooter = overlayId === 'relative';
+      if (hasFocusLapFooter) {
+        models[0].footerItems = [{key: 'focusLastLap', value: 'Last 1:30.123', carIdx: 17}];
+        models[2].footerItems = [{key: 'focusBestLap', value: 'Best 1:29.500', carIdx: 19}];
+      }
       let modelRequestCount = 0;
       let phase = 'visible';
 
@@ -76,6 +81,10 @@ test.describe('browser overlay visible-hidden-visible renderer protocol', () => 
 
       await expect(page.locator('.header-items')).toContainText('transition-one');
       await expectRenderedBody(page, overlayId, 'transition-one');
+      if (hasFocusLapFooter) {
+        await expect(page.locator('#source')).toHaveText('Last 1:30.123');
+        await expect(page.locator('#source')).toBeVisible();
+      }
       await expect.poll(async () => page.locator('.overlay').evaluate((element) =>
         window.getComputedStyle(element).opacity
       ), { timeout: 3500 }).toBe('1');
@@ -86,6 +95,10 @@ test.describe('browser overlay visible-hidden-visible renderer protocol', () => 
       phase = 'hidden';
       await expect(page.locator('.header-items')).toBeEmpty({ timeout: 3500 });
       await expect(page.locator('#content')).toBeEmpty();
+      if (hasFocusLapFooter) {
+        await expect(page.locator('#source')).toBeEmpty();
+        await expect(page.locator('#source')).toBeHidden();
+      }
       await expect.poll(async () => page.locator('.overlay').evaluate((element) =>
         window.getComputedStyle(element).opacity
       ), { timeout: 3500 }).toBe('0');
@@ -93,6 +106,9 @@ test.describe('browser overlay visible-hidden-visible renderer protocol', () => 
       phase = 'restored';
       await expect(page.locator('.header-items')).toContainText('transition-restored', { timeout: 3500 });
       await expectRenderedBody(page, overlayId, 'transition-restored');
+      if (hasFocusLapFooter) {
+        await expect(page.locator('#source')).toHaveText('Best 1:29.500');
+      }
       await expect.poll(async () => page.locator('.overlay').evaluate((element) =>
         window.getComputedStyle(element).opacity
       ), { timeout: 3500 }).toBe('1');

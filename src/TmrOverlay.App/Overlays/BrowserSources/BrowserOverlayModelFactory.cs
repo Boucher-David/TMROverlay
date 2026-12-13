@@ -425,6 +425,7 @@ internal sealed class BrowserOverlayModelFactory
                         RelativeLapDelta: row.LapDeltaToReference))
                 .ToArray();
         var headerItems = HeaderItems(overlay, snapshot, viewModel.Status, viewModel.Rows.Count == 0 ? "waiting" : "info");
+        var footerItems = overlay is null ? [] : OverlayTimingChrome.FocusLapTimes(overlay, snapshot);
 
         return BrowserOverlayDisplayModel.Table(
             RelativeOverlayDefinition.Definition.Id,
@@ -434,7 +435,10 @@ internal sealed class BrowserOverlayModelFactory
             columns,
             rows,
             headerItems,
-            ShouldRenderTable(columns, rows));
+            ShouldRenderTable(columns, rows)) with
+        {
+            FooterItems = footerItems.Count > 0 ? footerItems : null
+        };
     }
 
     private static BrowserOverlayDisplayRow BrowserPlaceholderRow(int cellCount)
@@ -848,12 +852,14 @@ internal sealed class BrowserOverlayModelFactory
             OverlayOptionKeys.TrackMapBuildFromTelemetry,
             defaultEnabled: true,
             sessionKind);
-        var trackMap = ReadTrackMap(snapshot.Context.Track, includeUserMaps, now);
+        var trackMap = TrackMapModes.FromSettings(overlay) == TrackMapModes.Track
+            ? ReadTrackMap(snapshot.Context.Track, includeUserMaps, now)
+            : null;
         var viewModel = TrackMapOverlayViewModel.From(snapshot, now, overlay, trackMap);
         var renderModel = _trackMapRenderBuilder.Build(viewModel, now);
         var status = viewModel.Status;
         var headerItems = HeaderItems(overlay, snapshot, status, viewModel.IsAvailable ? "info" : "waiting");
-        var shouldRender = viewModel.IsAvailable && renderModel.Primitives.Count > 0;
+        var shouldRender = viewModel.IsAvailable && renderModel.HasContent;
         return new BrowserOverlayDisplayModel(
             TrackMapOverlayDefinition.Definition.Id,
             viewModel.Title,
@@ -871,7 +877,10 @@ internal sealed class BrowserOverlayModelFactory
                 viewModel.ShowSectorBoundaries,
                 viewModel.InternalOpacity,
                 viewModel.IncludeUserMaps,
-                renderModel),
+                renderModel)
+            {
+                LapGroups = viewModel.LapGroups,
+            },
             ShouldRender: shouldRender);
     }
 
@@ -3628,6 +3637,7 @@ internal sealed class BrowserOverlayModelFactory
             Metrics = [],
             Points = [],
             HeaderItems = [],
+            FooterItems = null,
             Graph = EmptyGraphModel(model.Graph),
             CarRadar = EmptyCarRadarModel(model.CarRadar),
             TrackMap = EmptyTrackMapModel(model.TrackMap),
@@ -3914,6 +3924,15 @@ internal sealed class BrowserOverlayModelFactory
                 ChromeTimeRemainingEnabled(overlay, sessionKind),
                 session));
         }
+
+        if (overlayId == "standings")
+        {
+            settings.Add(new($"chrome.header.lap-progress.{session}", OverlayChromeSettings.ShowHeaderLapProgress(overlay, sessionKind), session));
+        }
+        else if (overlayId == "relative")
+        {
+            settings.Add(new($"chrome.footer.focus-lap-times.{session}", OverlayChromeSettings.ShowFooterFocusLapTimes(overlay, sessionKind), session));
+        }
     }
 
     private static void AddContentEffectiveSettings(
@@ -4061,6 +4080,11 @@ internal sealed class BrowserOverlayModelFactory
             {
                 items.Add(new BrowserOverlayHeaderItem("timeRemaining", timeRemaining, HeaderToneFor("timeRemaining")));
             }
+        }
+
+        if (overlay is not null && OverlayTimingChrome.LapProgress(overlay, snapshot) is { } lap)
+        {
+            items.Add(new BrowserOverlayHeaderItem(lap.Key, lap.Value) { Source = lap.Source, CarIdx = lap.CarIdx });
         }
 
         return items;
@@ -4237,6 +4261,9 @@ internal sealed record BrowserOverlayDisplayModel(
     BrowserOverlayFuelStrategyEvidence? FuelStrategyEvidence = null,
     PitWallModel? PitWall = null)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<OverlayTimingChromeItem>? FooterItems { get; init; }
+
     public static BrowserOverlayDisplayModel Table(
         string overlayId,
         string title,
@@ -4453,7 +4480,11 @@ internal sealed record BrowserTrackMapModel(
     bool ShowSectorBoundaries,
     double InternalOpacity,
     bool IncludeUserMaps,
-    TrackMapRenderModel RenderModel);
+    TrackMapRenderModel RenderModel)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public LiveTrackMapLapGroups? LapGroups { get; init; }
+}
 
 internal sealed record BrowserGarageCoverModel(
     bool ShouldCover,
@@ -4774,7 +4805,14 @@ internal sealed record BrowserOverlayDisplayRow(
 internal sealed record BrowserOverlayHeaderItem(
     string Key,
     string Value,
-    string Tone = "normal");
+    string Tone = "normal")
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Source { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? CarIdx { get; init; }
+}
 
 internal sealed record BrowserOverlayMetricRow(
     string Label,

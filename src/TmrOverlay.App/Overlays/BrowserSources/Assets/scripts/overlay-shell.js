@@ -925,8 +925,10 @@
 
     function renderFooterSource(model) {
       if (!sourceEl) return;
-      sourceEl.textContent = '';
-      sourceEl.hidden = true;
+      const items = Array.isArray(model?.footerItems) ? model.footerItems : [];
+      const text = items.map((item) => String(item?.value || '').trim()).filter(Boolean).join('  |  ');
+      sourceEl.textContent = text;
+      sourceEl.hidden = !text;
     }
 
     function clearFooterSource() {

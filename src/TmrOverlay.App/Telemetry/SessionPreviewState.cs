@@ -173,6 +173,7 @@ internal static class SessionPreviewTelemetryFixtures
             LeaderGap: leaderGap)
         {
             CompletedStintCount = mode == OverlaySessionKind.Race ? 1 : 0,
+            HasFrameForCurrentContext = true,
             Models = models
         };
     }

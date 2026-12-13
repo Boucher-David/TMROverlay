@@ -1377,6 +1377,19 @@
           "artifacts": ["browser-overlays/track-map/min-scale.png", "localhost-overlays/track-map/min-scale.png", "native-overlays/track-map-min-scale.png"],
           "testFiles": ["tools/browser-review/render-screenshots.mjs", "tools/TmrOverlay.WindowsScreenshots/Program.cs", "tools/validate_overlay_screenshots.py"],
           "assertions": ["scalePercent=60 keeps map, markers, and labels visible and proportionally scaled"]
+        },
+        {
+          "id": "track-map-rings-and-rows",
+          "family": "alternate-layout",
+          "tier": "tier1-ci-contract-fixtures",
+          "status": "partial",
+          "surfaces": ["browserReview", "localhostObs", "windowsNative"],
+          "fixtures": ["fixtures/screenshot-scenarios/track-map-lap-groups.json"],
+          "artifacts": ["browser-overlays/track-map/rings.png", "browser-overlays/track-map/rows.png", "browser-overlays/track-map/rings-waiting.png", "localhost-overlays/track-map/rings.png", "localhost-overlays/track-map/rows.png", "native-overlays/track-map-rings.png", "native-overlays/track-map-rows.png", "native-overlays/track-map-rings-waiting.png"],
+          "testFiles": ["tests/browser-overlays/trackMapLapGroups.pw.spec.js", "tools/TmrOverlay.WindowsScreenshots/Program.cs"],
+          "validatorRules": ["tools/validate_overlay_screenshots.py:validate_track_map_lap_groups_variant"],
+          "assertions": ["Rings and Rows use different axes for the same class lap groups and marker identities, including high carIdx 91", "marker clustering shows a count while the focused car remains visible", "confirmed pit count remains available while class leader placement waits", "a stale response clears the browser drawing", "Map type persists and Track still supports generated and fallback geometry"],
+          "gaps": ["Windows pixels and production localhost/OBS capture still require a Windows run. Review-host screenshots use declared synthetic drawing fixtures."]
         }
       ]
     },

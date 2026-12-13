@@ -11,6 +11,7 @@ using TmrOverlay.Core.Overlays;
 using TmrOverlay.Core.Settings;
 using TmrOverlay.Core.Telemetry.Live;
 using TmrOverlay.Core.TrackMaps;
+using static TmrOverlay.App.Overlays.DesignV2.DesignV2RenderPrimitives;
 
 namespace TmrOverlay.App.Overlays.TrackMap;
 
@@ -45,10 +46,12 @@ internal sealed class TrackMapForm : PersistentOverlayForm
     private readonly ILogger<TrackMapForm> _logger;
     private readonly AppPerformanceState _performanceState;
     private readonly OverlaySettings _settings;
+    private readonly string _fontFamily;
     private readonly Action _saveSettings;
     private readonly System.Windows.Forms.Timer _refreshTimer;
     private LiveTelemetrySnapshot _latestSnapshot = LiveTelemetrySnapshot.Empty;
     private TrackMapOverlayViewModel _viewModel = TrackMapOverlayViewModel.Empty;
+    private TrackMapRenderModel? _alternateRenderModel;
     private TrackMapDocument? _trackMap;
     private string? _trackMapIdentityKey;
     private bool? _trackMapIncludeUserMaps;
@@ -72,7 +75,7 @@ internal sealed class TrackMapForm : PersistentOverlayForm
             TrackMapOverlayDefinition.Definition.DefaultWidth,
             TrackMapOverlayDefinition.Definition.DefaultHeight)
     {
-        _ = fontFamily;
+        _fontFamily = fontFamily;
         _liveTelemetrySource = liveTelemetrySource;
         _trackMapStore = trackMapStore;
         _logger = logger;
@@ -179,8 +182,15 @@ internal sealed class TrackMapForm : PersistentOverlayForm
             }
 
             var now = DateTimeOffset.UtcNow;
-            RefreshTrackMap(_latestSnapshot, now);
+            if (TrackMapModes.FromSettings(_settings) == TrackMapModes.Track)
+            {
+                RefreshTrackMap(_latestSnapshot, now);
+            }
+
             _viewModel = TrackMapOverlayViewModel.From(_latestSnapshot, now, _settings, _trackMap);
+            _alternateRenderModel = _viewModel.Mode == TrackMapModes.Track
+                ? null
+                : TrackMapRenderModel.FromViewModel(_viewModel);
             Invalidate();
             succeeded = true;
         }
@@ -227,6 +237,17 @@ internal sealed class TrackMapForm : PersistentOverlayForm
 
     private void DrawMap(Graphics graphics)
     {
+        if (_alternateRenderModel is { IsAvailable: true } model)
+        {
+            TrackMapNativeRenderer.Draw(graphics, ClientRectangle, model, (size, style) => CreateFont(_fontFamily, size, style));
+            return;
+        }
+
+        if (_alternateRenderModel is not null)
+        {
+            return;
+        }
+
         var drawBounds = DrawingBounds();
         if (drawBounds.Width <= 20f || drawBounds.Height <= 20f)
         {

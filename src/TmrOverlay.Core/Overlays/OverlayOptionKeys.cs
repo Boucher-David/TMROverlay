@@ -14,6 +14,14 @@ internal static class OverlayOptionKeys
     public const string ChromeHeaderTimeRemainingPractice = "chrome.header.time-remaining.practice";
     public const string ChromeHeaderTimeRemainingQualifying = "chrome.header.time-remaining.qualifying";
     public const string ChromeHeaderTimeRemainingRace = "chrome.header.time-remaining.race";
+    public const string ChromeHeaderLapProgressTest = "chrome.header.lap-progress.test";
+    public const string ChromeHeaderLapProgressPractice = "chrome.header.lap-progress.practice";
+    public const string ChromeHeaderLapProgressQualifying = "chrome.header.lap-progress.qualifying";
+    public const string ChromeHeaderLapProgressRace = "chrome.header.lap-progress.race";
+    public const string ChromeFooterFocusLapTimesTest = "chrome.footer.focus-lap-times.test";
+    public const string ChromeFooterFocusLapTimesPractice = "chrome.footer.focus-lap-times.practice";
+    public const string ChromeFooterFocusLapTimesQualifying = "chrome.footer.focus-lap-times.qualifying";
+    public const string ChromeFooterFocusLapTimesRace = "chrome.footer.focus-lap-times.race";
     public const string ChromeFooterSourceTest = "chrome.footer.source.test";
     public const string ChromeFooterSourcePractice = "chrome.footer.source.practice";
     public const string ChromeFooterSourceQualifying = "chrome.footer.source.qualifying";
@@ -65,6 +73,7 @@ internal static class OverlayOptionKeys
     public const string GapTrendTireEnabled = "gap.trend.tire.enabled";
     public const string GapTrendStatusEnabled = "gap.trend.status.enabled";
     public const string GapRaceOnlyDefaultApplied = "gap.race-only-default-applied";
+    public const string TrackMapMode = "track-map.mode";
     public const string TrackMapBuildFromTelemetry = "track-map.build-from-telemetry";
     public const string TrackMapSectorBoundariesEnabled = "track-map.sector-boundaries.enabled";
     public const string StreamChatProvider = "stream-chat.provider";

@@ -16,7 +16,9 @@ internal sealed record TrackMapOverlayViewModel(
     bool ShowSectorBoundaries,
     double InternalOpacity,
     bool IncludeUserMaps,
-    TrackMapDocument? TrackMap)
+    TrackMapDocument? TrackMap,
+    string Mode = TrackMapModes.Track,
+    LiveTrackMapLapGroups? LapGroups = null)
 {
     public static TrackMapOverlayViewModel Empty { get; } = new(
         Title: "Track Map",
@@ -38,6 +40,32 @@ internal sealed record TrackMapOverlayViewModel(
     {
         var availability = OverlayAvailabilityEvaluator.FromSnapshot(snapshot, now);
         var sessionKind = OverlayAvailabilityEvaluator.CurrentSessionKind(snapshot);
+        var mode = TrackMapModes.FromSettings(settings);
+        if (mode != TrackMapModes.Track)
+        {
+            var hasFreshFrame = availability.IsAvailable && snapshot.HasFrameForCurrentContext
+                && snapshot.LatestSample is { } sample
+                && (now - sample.CapturedAtUtc).Duration() <= OverlayAvailabilityEvaluator.DefaultFreshTelemetryWindow;
+            var groups = hasFreshFrame ? LiveTrackMapLapGroups.From(snapshot.CompleteModels(), sessionKind) : null;
+            var status = groups?.State switch
+            {
+                LiveTrackMapLapGroups.Ready => "live",
+                LiveTrackMapLapGroups.WaitingForFocus => "waiting for focus",
+                LiveTrackMapLapGroups.WaitingForClassLeader => "waiting for lap groups",
+                LiveTrackMapLapGroups.WaitingForSession => "waiting for session",
+                _ => availability.IsAvailable ? "waiting for fresh telemetry" : availability.StatusText
+            };
+
+            return Empty with
+            {
+                Mode = mode,
+                Status = status,
+                Source = groups is null ? "source: waiting" : "source: live lap progress",
+                IsAvailable = hasFreshFrame,
+                LapGroups = groups
+            };
+        }
+
         var models = snapshot.CompleteModels();
         var hasGeneratedTrackMap = HasGeneratedTrackMap(trackMap);
         var markers = BuildMarkers(snapshot with { Models = models });
@@ -118,7 +146,8 @@ internal sealed record TrackMapOverlayViewModel(
                     trackMap,
                     OverlayOptionKeys.TrackMapSectorBoundariesEnabled,
                     defaultEnabled: true,
-                    sessionKind));
+                    sessionKind),
+            Mode: TrackMapModes.FromSettings(trackMap));
     }
 
     internal static double ClampInternalOpacity(double value)

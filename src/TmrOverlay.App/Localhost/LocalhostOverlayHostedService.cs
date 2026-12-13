@@ -391,6 +391,7 @@ internal sealed class LocalhostOverlayHostedService : IHostedService
                             includeUserMaps: trackMapSettings.IncludeUserMaps),
                         trackMapSettings = new
                         {
+                            mode = trackMapSettings.Mode,
                             internalOpacity = trackMapSettings.InternalOpacity,
                             showSectorBoundaries = trackMapSettings.ShowSectorBoundaries
                         }

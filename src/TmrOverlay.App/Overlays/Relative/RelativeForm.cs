@@ -535,14 +535,15 @@ internal sealed class RelativeForm : PersistentOverlayForm
         var timeRemaining = OverlayChromeSettings.ShowHeaderTimeRemaining(settings, snapshot)
             ? OverlayHeaderTimeFormatter.FormatTimeRemaining(snapshot)
             : string.Empty;
-        var footerMode = OverlayChromeSettings.ShowFooterSource(settings, snapshot)
+        var footer = viewModel.Rows.Count > 0 ? OverlayTimingChrome.FocusLapTimes(settings, snapshot) : [];
+        var footerMode = footer.Count > 0
             ? OverlayChromeFooterMode.Always
             : OverlayChromeFooterMode.Never;
         return new OverlayChromeState(
             "Relative",
             showStatus ? viewModel.Status : string.Empty,
             tone,
-            viewModel.Source,
+            footer.Count > 0 ? string.Join("  |  ", footer.Select(item => item.Value)) : viewModel.Source,
             footerMode,
             TimeRemaining: timeRemaining);
     }

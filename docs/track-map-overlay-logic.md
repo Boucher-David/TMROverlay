@@ -4,11 +4,25 @@ Implementation files:
 
 - `src/TmrOverlay.App/Overlays/TrackMap/TrackMapOverlayDefinition.cs`
 - `src/TmrOverlay.App/Overlays/TrackMap/TrackMapForm.cs`
+- `src/TmrOverlay.App/Overlays/TrackMap/TrackMapOverlayViewModel.cs` selects the active map type and handles freshness.
+- `src/TmrOverlay.App/Overlays/TrackMap/TrackMapLapGroupsRenderModel.cs` builds the Rings and Rows drawing payloads.
+- `src/TmrOverlay.App/Overlays/TrackMap/TrackMapNativeRenderer.cs` draws the model in the Windows overlay.
+- `src/TmrOverlay.Core/Telemetry/Live/LiveTrackMapLapGroups.cs` determines leader-relative lap groups and pit-road membership.
 - `src/TmrOverlay.App/TrackMaps/TrackMapStore.cs`
 - `src/TmrOverlay.App/TrackMaps/IbtTrackMapBuilder.cs`
 - `src/TmrOverlay.Core/TrackMaps/TrackMapModels.cs`
 
-The Track Map overlay is a transparent map-only surface. It draws the stored/generated track geometry when a map is available, otherwise it falls back to a simple circle. It does not draw title text, status text, panels, footers, borders, or other chrome. Circle fallback is still useful live position telemetry, but its model and screenshot evidence must label the map geometry as fallback instead of calling the whole surface a live generated map.
+The Track Map overlay is a transparent map-only surface. **Track** mode draws the stored/generated track geometry when a map is available and uses a simple circle otherwise. The circle fallback still shows live car position telemetry. Its model and screenshot evidence label the geometry as fallback.
+
+## Rings and Rows
+
+The **Map type** selector offers **Track**, **Rings**, and **Rows**. The stored `track-map.mode` option is optional and defaults to Track. Map fill and sector boundaries apply to Track. All three modes keep the same window size policy and localhost/OBS route.
+
+Rings and Rows use the same normalized timing model. The focus car sets the class and its scored class leader anchors the lap groups. The lead lap includes cars less than one complete lap behind, even when the leader has just crossed start/finish and a following car has yet to cross. Cars one lap down go on the second row or arc. Cars two or more laps down are counted, and the summary identifies the watched car if it belongs to that group. Track distance places markers within each group. Practice and Qualifying use a single on-track group. A missing focus or missing leader progress produces a waiting label on a fresh feed, and stale or disconnected frames hide the layout.
+
+The live store detects transient mismatches between completed laps and lap distance. Cars with discontinuous or unresolved progress leave the groups while the feed settles. Pit-road membership comes from live per-car evidence and is counted independently of lap placement, so pit count can remain available while the lap groups wait. The strip displays a count or a waiting state. No within-pit positions are used.
+
+Native Windows and localhost/OBS consume the same Track Map drawing payload. Alternate modes publish `renderModel.mapKind` as `rings` or `rows`, geometry and text in the shared render model, and the resolved group and coverage details in `trackMap.lapGroups`. The old `circle` map kind remains a Track fallback. This change reads existing live fields. The December schema added array capacity and pace-start signals, and the new modes can use normalized car identities across the complete field without depending on a fixed SDK slot count or the new pace-start fields. [Design](radial-track-map-proposal.md) · [iRacing 2027 Season 1 release notes](https://support.iracing.com/support/solutions/articles/31000180089-2027-season-1-initial-release-notes-2026-12-08-01-)
 
 Live car dots are placed by valid live `LapDistPct` only when the timing row is explicitly marked as having spatial progress, so the map only plots cars with usable position telemetry. Practice, qualifying, and other open-session timing markers do not depend on race `HasTakenGrid` state; race non-focus markers still require the row to have taken the grid so pre-grid timing arrays do not draw starting-grid dots. The Track Map does not invent positions for missing live rows and does not use proximity/relative rows as a completeness signal. When session scoring data is available, marker labels and class colors prefer `LiveTelemetrySnapshot.Models.Scoring` for the matching `CarIdx`; live timing still supplies the lap-distance position. This keeps rendered dots in their real plotted location without compressing standings order when iRacing is only transmitting a partial car set.
 

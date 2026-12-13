@@ -156,6 +156,43 @@ DriverInfo:
     }
 
     [Fact]
+    public void Parse_KeepsSessionAndScoringWhenQuotedDriverNamesContainCapturedControlCharacters()
+    {
+        var sessionText = """
+SessionInfo:
+ CurrentSessionNum: 0
+ Sessions:
+ - SessionNum: 0
+   SessionType: Practice
+   SessionTrackRubberState: "moderately low usage"
+   ResultsPositions:
+   - Position: 1
+     ClassPosition: 0
+     CarIdx: 13
+     LapsComplete: 4
+DriverInfo:
+ DriverCarIdx: 13
+ Drivers:
+ - CarIdx: 13
+   UserName: "Synthetic USER-CONTROL Driver"
+   AbbrevName: "ABBREV-CONTROL Driver"
+   TeamName: "Example TEAM-CONTROL Team"
+   CarClassID: 4098
+""".Replace("USER-CONTROL", "\u009A", StringComparison.Ordinal)
+            .Replace("ABBREV-CONTROL", "\u0082", StringComparison.Ordinal)
+            .Replace("TEAM-CONTROL", "\u0087", StringComparison.Ordinal);
+
+        var context = SessionInfoSummaryParser.Parse(sessionText);
+
+        Assert.Equal("Practice", context.Session.SessionType);
+        Assert.Equal("moderately low usage", context.Conditions.SessionTrackRubberState);
+        var result = Assert.Single(context.ResultPositions);
+        Assert.Equal(13, result.CarIdx);
+        Assert.Equal(4, result.LapsComplete);
+        Assert.Equal(4098, Assert.Single(context.Drivers).CarClassId);
+    }
+
+    [Fact]
     public void Parse_ReadsDriverTireCompoundDefinitions()
     {
         var context = SessionInfoSummaryParser.Parse("""

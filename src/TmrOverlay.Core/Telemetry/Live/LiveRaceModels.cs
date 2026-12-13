@@ -732,6 +732,10 @@ internal sealed record LiveTrackMapModel(
     LiveModelQuality Quality,
     IReadOnlyList<LiveTrackSectorSegment> Sectors)
 {
+    // Stored with the shared snapshot so independently refreshed overlay surfaces use the same evidence.
+    [JsonIgnore]
+    public IReadOnlySet<int>? UnsettledRaceProgressCars { get; init; }
+
     public static LiveTrackMapModel Empty { get; } = new(
         HasSectors: false,
         HasLiveTiming: false,

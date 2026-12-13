@@ -22,6 +22,7 @@ SECTION_RECORDS = {
     "inputState": "InputStateGeometryContract",
     "flags": "FlagsGeometryContract",
     "canvasOverlays": "CanvasOverlaysGeometryContract",
+    "trackMapLapGroups": "TrackMapLapGroupsGeometryContract",
     "settingsGeometry": "SettingsGeometryContract",
     "overlaySizes": "OverlaySizesGeometryContract",
     "tableGeometry": "TableGeometryContract",

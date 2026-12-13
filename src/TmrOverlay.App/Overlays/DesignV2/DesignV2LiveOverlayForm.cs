@@ -642,11 +642,14 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
 
         var headerText = BuildHeaderText(_settings, snapshot, HeaderStatusFor(_kind, model.Status));
         var showHeader = !string.IsNullOrWhiteSpace(headerText);
-        var showFooter = ShowFooterForSettings(_kind, _settings, snapshot);
+        var footer = _kind == DesignV2LiveOverlayKind.Relative && model.ShouldRender
+            ? OverlayTimingChrome.FocusLapTimes(_settings, snapshot)
+            : [];
         return model with
         {
             HeaderText = headerText,
-            ShowFooter = showFooter,
+            Footer = footer.Count > 0 ? string.Join("  |  ", footer.Select(item => item.Value)) : model.Footer,
+            ShowFooter = footer.Count > 0,
             ShowHeader = showHeader
         };
     }
@@ -668,6 +671,11 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             {
                 parts.Add(timeRemaining);
             }
+        }
+
+        if (OverlayTimingChrome.LapProgress(settings, snapshot) is { } lapProgress)
+        {
+            parts.Add(lapProgress.Value);
         }
 
         return string.Join(" | ", parts);
@@ -2951,7 +2959,11 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
 
     private DesignV2OverlayModel BuildTrackMapModel(LiveTelemetrySnapshot snapshot, DateTimeOffset now)
     {
-        RefreshTrackMap(snapshot, now);
+        if (TrackMapModes.FromSettings(_settings) == TrackMapModes.Track)
+        {
+            RefreshTrackMap(snapshot, now);
+        }
+
         var viewModel = TrackMapOverlayViewModel.From(snapshot, now, _settings, _trackMap);
         var renderModel = _trackMapRenderBuilder.Build(viewModel, now);
         return new DesignV2OverlayModel(
@@ -2960,7 +2972,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             viewModel.Source,
             viewModel.IsAvailable ? DesignV2Evidence.Live : DesignV2Evidence.Unavailable,
             new DesignV2TrackMapBody(renderModel),
-            ShouldRender: viewModel.IsAvailable && renderModel.Primitives.Count > 0);
+            ShouldRender: viewModel.IsAvailable && renderModel.HasContent);
     }
 
     private void RefreshTrackMap(LiveTelemetrySnapshot snapshot, DateTimeOffset now)
@@ -4683,6 +4695,13 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         var labels = model.Markers
             .Where(marker => !string.IsNullOrWhiteSpace(marker.Label))
             .Select(marker => TrackMapMarkerLabelLayout(target, marker, scaleX, scaleY))
+            .Concat((model.Labels ?? []).Select(label => new DesignV2LayoutVectorLabel(
+                label.Text,
+                LayoutRect(ScaleRect(target, label.Bounds.X, label.Bounds.Y, label.Bounds.Width, label.Bounds.Height, scaleX, scaleY)),
+                label.FontSize * Math.Min(scaleX, scaleY),
+                label.Bold,
+                label.Alignment,
+                ColorHex(RenderTrackMapColor(label.Color)))))
             .ToArray();
         return new DesignV2LayoutBody("track-map", LayoutRect(rect))
         {
@@ -4700,7 +4719,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
                 Primitives = model.Primitives.Select(primitive => TrackMapPrimitiveLayout(target, primitive, scaleX, scaleY)).ToArray(),
                 Labels = labels,
                 MapKind = model.MapKind,
-                ShouldRender = model.IsAvailable && model.Primitives.Count > 0
+                ShouldRender = model.IsAvailable && model.HasContent
             }
         };
     }
@@ -7145,210 +7164,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
 
     private void DrawTrackMapOverlay(Graphics graphics, RectangleF rect, DesignV2TrackMapBody body)
     {
-        var model = body.RenderModel;
-        var size = Math.Max(20, Math.Min(rect.Width, rect.Height));
-        var target = new RectangleF(
-            rect.Left + (rect.Width - size) / 2f,
-            rect.Top + (rect.Height - size) / 2f,
-            size,
-            size);
-        var scaleX = target.Width / (float)Math.Max(1d, model.Width);
-        var scaleY = target.Height / (float)Math.Max(1d, model.Height);
-
-        foreach (var primitive in model.Primitives)
-        {
-            DrawTrackMapPrimitive(graphics, target, primitive, scaleX, scaleY);
-        }
-
-        foreach (var marker in model.Markers)
-        {
-            DrawTrackMapMarker(graphics, target, marker, scaleX, scaleY);
-        }
-    }
-
-    private static void DrawTrackMapPrimitive(
-        Graphics graphics,
-        RectangleF target,
-        TrackMapRenderPrimitive primitive,
-        float scaleX,
-        float scaleY)
-    {
-        switch (primitive.Kind)
-        {
-            case "ellipse":
-                DrawTrackMapEllipsePrimitive(graphics, target, primitive, scaleX, scaleY);
-                return;
-            case "arc":
-                DrawTrackMapArcPrimitive(graphics, target, primitive, scaleX, scaleY);
-                return;
-            case "line":
-                DrawTrackMapLinePrimitive(graphics, target, primitive, scaleX, scaleY);
-                return;
-            default:
-                DrawTrackMapPathPrimitive(graphics, target, primitive, scaleX, scaleY);
-                return;
-        }
-    }
-
-    private static void DrawTrackMapPathPrimitive(
-        Graphics graphics,
-        RectangleF target,
-        TrackMapRenderPrimitive primitive,
-        float scaleX,
-        float scaleY)
-    {
-        if (primitive.Points.Count < 2)
-        {
-            return;
-        }
-
-        using var path = new GraphicsPath();
-        var previous = ScalePoint(target, primitive.Points[0], scaleX, scaleY);
-        for (var index = 1; index < primitive.Points.Count; index++)
-        {
-            var current = ScalePoint(target, primitive.Points[index], scaleX, scaleY);
-            path.AddLine(previous, current);
-            previous = current;
-        }
-
-        if (primitive.Closed)
-        {
-            path.CloseFigure();
-        }
-
-        if (primitive.Fill is { } fill)
-        {
-            using var brush = new SolidBrush(RenderTrackMapColor(fill));
-            graphics.FillPath(brush, path);
-        }
-
-        if (primitive.Stroke is { } stroke && primitive.StrokeWidth > 0d)
-        {
-            using var pen = new Pen(RenderTrackMapColor(stroke), Math.Max(1f, (float)primitive.StrokeWidth * Math.Min(scaleX, scaleY)))
-            {
-                StartCap = LineCap.Round,
-                EndCap = LineCap.Round,
-                LineJoin = LineJoin.Round
-            };
-            graphics.DrawPath(pen, path);
-        }
-    }
-
-    private static void DrawTrackMapEllipsePrimitive(
-        Graphics graphics,
-        RectangleF target,
-        TrackMapRenderPrimitive primitive,
-        float scaleX,
-        float scaleY)
-    {
-        if (primitive.Rect is not { } rect)
-        {
-            return;
-        }
-
-        var scaled = ScaleRect(target, rect.X, rect.Y, rect.Width, rect.Height, scaleX, scaleY);
-        if (primitive.Fill is { } fill)
-        {
-            using var brush = new SolidBrush(RenderTrackMapColor(fill));
-            graphics.FillEllipse(brush, scaled);
-        }
-
-        if (primitive.Stroke is { } stroke && primitive.StrokeWidth > 0d)
-        {
-            using var pen = new Pen(RenderTrackMapColor(stroke), Math.Max(1f, (float)primitive.StrokeWidth * Math.Min(scaleX, scaleY)))
-            {
-                StartCap = LineCap.Round,
-                EndCap = LineCap.Round
-            };
-            graphics.DrawEllipse(pen, scaled);
-        }
-    }
-
-    private static void DrawTrackMapArcPrimitive(
-        Graphics graphics,
-        RectangleF target,
-        TrackMapRenderPrimitive primitive,
-        float scaleX,
-        float scaleY)
-    {
-        if (primitive.Rect is not { } rect || primitive.Stroke is not { } stroke)
-        {
-            return;
-        }
-
-        using var pen = new Pen(RenderTrackMapColor(stroke), Math.Max(1f, (float)primitive.StrokeWidth * Math.Min(scaleX, scaleY)))
-        {
-            StartCap = LineCap.Round,
-            EndCap = LineCap.Round
-        };
-        graphics.DrawArc(
-            pen,
-            ScaleRect(target, rect.X, rect.Y, rect.Width, rect.Height, scaleX, scaleY),
-            (float)primitive.StartDegrees,
-            (float)primitive.SweepDegrees);
-    }
-
-    private static void DrawTrackMapLinePrimitive(
-        Graphics graphics,
-        RectangleF target,
-        TrackMapRenderPrimitive primitive,
-        float scaleX,
-        float scaleY)
-    {
-        if (primitive.Points.Count < 2 || primitive.Stroke is not { } stroke)
-        {
-            return;
-        }
-
-        using var pen = new Pen(RenderTrackMapColor(stroke), Math.Max(1f, (float)primitive.StrokeWidth * Math.Min(scaleX, scaleY)))
-        {
-            StartCap = LineCap.Round,
-            EndCap = LineCap.Round
-        };
-        graphics.DrawLine(
-            pen,
-            ScalePoint(target, primitive.Points[0], scaleX, scaleY),
-            ScalePoint(target, primitive.Points[1], scaleX, scaleY));
-    }
-
-    private void DrawTrackMapMarker(
-        Graphics graphics,
-        RectangleF target,
-        TrackMapRenderMarker marker,
-        float scaleX,
-        float scaleY)
-    {
-        var center = ScalePoint(target, new TrackMapRenderPoint(marker.X, marker.Y), scaleX, scaleY);
-        var radius = (float)marker.Radius * Math.Min(scaleX, scaleY);
-        if (marker.AlertRingStroke is { } ringStroke && marker.AlertRingRadius > 0d)
-        {
-            var ringRadius = (float)marker.AlertRingRadius * Math.Min(scaleX, scaleY);
-            var ringRect = new RectangleF(center.X - ringRadius, center.Y - ringRadius, ringRadius * 2f, ringRadius * 2f);
-            using var ringPen = new Pen(
-                RenderTrackMapColor(ringStroke),
-                Math.Max(1f, (float)marker.AlertRingStrokeWidth * Math.Min(scaleX, scaleY)))
-            {
-                StartCap = LineCap.Round,
-                EndCap = LineCap.Round
-            };
-            graphics.DrawEllipse(ringPen, ringRect);
-        }
-
-        var markerRect = new RectangleF(center.X - radius, center.Y - radius, radius * 2f, radius * 2f);
-        using (var brush = new SolidBrush(RenderTrackMapColor(marker.Fill)))
-        {
-            graphics.FillEllipse(brush, markerRect);
-        }
-        using (var pen = new Pen(RenderTrackMapColor(marker.Stroke), Math.Max(1f, (float)marker.StrokeWidth * Math.Min(scaleX, scaleY))))
-        {
-            graphics.DrawEllipse(pen, markerRect);
-        }
-
-        if (marker.Label is { Length: > 0 })
-        {
-            using var markerFont = FontOf((float)marker.LabelFontSize * Math.Min(scaleX, scaleY), FontStyle.Bold);
-            DrawText(graphics, marker.Label, markerFont, RenderTrackMapColor(marker.LabelColor), markerRect, ContentAlignment.MiddleCenter);
-        }
+        TrackMapNativeRenderer.Draw(graphics, rect, body.RenderModel, FontOf);
     }
 
     private static PointF ScalePoint(

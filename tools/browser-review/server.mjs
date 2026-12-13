@@ -772,6 +772,11 @@ function applyReviewSettingsPatch(patch) {
     case 'streamChatProvider':
       overlay.provider = providerFromLabel(patch.providerLabel);
       break;
+    case 'trackMapMode':
+      if (overlayId === 'track-map') {
+        overlay.trackMapMode = ['Rings', 'Rows'].includes(patch.trackMapMode) ? patch.trackMapMode : 'Track';
+      }
+      break;
     case 'streamChatText':
       overlay.streamlabsWidgetUrl = typeof patch.streamlabsWidgetUrl === 'string' ? patch.streamlabsWidgetUrl : '';
       overlay.twitchChannel = typeof patch.twitchChannel === 'string' ? patch.twitchChannel.trim() : '';
@@ -1526,9 +1531,15 @@ function reviewSettings(overlayId, previewMode = 'off', searchParams = new URLSe
 
   if (overlayId === 'track-map') {
     const fallbackMap = String(searchParams.get('trackMap') || '').toLowerCase() === 'fallback';
+    const trackMapFixture = fixtureVariant(searchParams);
+    const mode = trackMapFixture.startsWith('track-map-rings') ? 'Rings'
+      : trackMapFixture.startsWith('track-map-rows') ? 'Rows'
+        : fallbackMap ? 'Track' : overlayState.trackMapMode || 'Track';
     return {
       trackMap: fallbackMap ? null : reviewTrackMap(),
       trackMapSettings: {
+        mode,
+        lapGroupsFixture: trackMapFixture.endsWith('-waiting') ? 'waiting' : 'populated',
         internalOpacity: Math.max(0, Math.min(1, Number(overlayState.opacityPercent ?? 0) / 100)),
         showSectorBoundaries: contentEnabled(overlayState, 'Sector boundaries', true, [], session),
         includeUserMaps: contentEnabled(
@@ -2616,6 +2627,10 @@ function syntheticStateKind(fixture) {
 }
 
 function isUnavailableModel(model) {
+  if (model?.overlayId === 'track-map' && model?.shouldRender === true && model?.trackMap?.lapGroups) {
+    // Lap groups can wait on a classified leader while the live pit-road strip is valid.
+    return false;
+  }
   return model?.shouldRender === false || /waiting|unavailable|hidden/i.test(String(model?.status || ''));
 }
 
@@ -2987,6 +3002,10 @@ function reviewEffectiveSettingList(
 
   if (overlayId === 'stream-chat') {
     settings.push(effectiveSetting('stream-chat.provider', reviewSettings(overlayId, 'race', searchParams).provider));
+  }
+
+  if (overlayId === 'track-map') {
+    settings.push(effectiveSetting('track-map.mode', reviewSettings(overlayId, 'race', searchParams).trackMapSettings.mode.toLowerCase()));
   }
 
   if (overlayId === 'car-radar') {

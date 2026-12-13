@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Text.Json.Serialization;
 using TmrOverlay.App.Overlays.Styling;
 using TmrOverlay.Core.Telemetry.Live;
 using TmrOverlay.Core.TrackMaps;
@@ -28,6 +29,12 @@ internal sealed class TrackMapRenderModelBuilder
 
     public TrackMapRenderModel Build(TrackMapOverlayViewModel viewModel, DateTimeOffset now)
     {
+        if (viewModel.Mode != TrackMapModes.Track)
+        {
+            ResetSmoothing();
+            return TrackMapLapGroupsRenderModel.Build(viewModel);
+        }
+
         var trackMapKey = viewModel.TrackMap?.Identity.Key;
         if (!string.Equals(trackMapKey, _lastTrackMapKey, StringComparison.Ordinal))
         {
@@ -162,6 +169,12 @@ internal sealed record TrackMapRenderModel(
     IReadOnlyList<TrackMapRenderPrimitive> Primitives,
     IReadOnlyList<TrackMapRenderMarker> Markers)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<TrackMapRenderLabel>? Labels { get; init; }
+
+    [JsonIgnore]
+    public bool HasContent => Primitives.Count > 0 || Labels?.Count > 0;
+
     public const int RefreshIntervalMilliseconds = 100;
     public const double MarkerSmoothingSeconds = 0.14d;
     public const double DesignWidth = 360d;
@@ -206,6 +219,11 @@ internal sealed record TrackMapRenderModel(
         TrackMapOverlayViewModel viewModel,
         IReadOnlyList<TrackMapOverlayMarker>? markers = null)
     {
+        if (viewModel.Mode != TrackMapModes.Track)
+        {
+            return TrackMapLapGroupsRenderModel.Build(viewModel);
+        }
+
         markers ??= viewModel.Markers;
         var transform = viewModel.TrackMap?.RacingLine.Points is { Count: >= 3 } && viewModel.TrackMap is { } document
             ? TrackMapTransform.From(document, TrackRect)
@@ -637,7 +655,7 @@ internal sealed record TrackMapRenderModel(
             : null;
     }
 
-    private static TrackMapRenderColor MarkerColor(
+    internal static TrackMapRenderColor MarkerColor(
         string? classColorHex,
         bool isFocus,
         bool isPlayerFocus,
@@ -813,6 +831,14 @@ internal sealed record TrackMapRenderPrimitive(
 internal readonly record struct TrackMapRenderPoint(double X, double Y);
 
 internal readonly record struct TrackMapRenderRect(double X, double Y, double Width, double Height);
+
+internal sealed record TrackMapRenderLabel(
+    string Text,
+    TrackMapRenderRect Bounds,
+    double FontSize,
+    bool Bold,
+    string Alignment,
+    TrackMapRenderColor Color);
 
 internal sealed record TrackMapRenderMarker(
     int CarIdx,

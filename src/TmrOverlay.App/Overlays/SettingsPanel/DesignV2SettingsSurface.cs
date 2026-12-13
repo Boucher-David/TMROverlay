@@ -657,7 +657,7 @@ internal sealed partial class DesignV2SettingsSurface : Control
             AddActionButton(DesignV2SettingsLayout.GarageClearButtonBounds(importBounds), "Clear", () => _callbacks.ClearGarageCoverImage(settings));
         }
 
-        if (definition.ShowOpacityControl)
+        if (DesignV2SettingsLayout.ShowOpacityControl(definition, settings))
         {
             var row = DesignV2SettingsLayout.FieldRowBounds(panelBounds, rowIndex++, SettingsGeometry.SliderRowWidth);
             var minimumOpacityPercent = string.Equals(definition.Id, TrackMapOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase)
@@ -680,6 +680,20 @@ internal sealed partial class DesignV2SettingsSurface : Control
 
         switch (definition.Id)
         {
+            case "track-map":
+                var mapTypeRow = DesignV2SettingsLayout.FieldRowBounds(panelBounds, rowIndex++, SettingsGeometry.ProviderChoiceRowWidth);
+                AddDynamic(new V2ChoiceControl(
+                    DesignV2SettingsLayout.InlineControlBounds(mapTypeRow, ProviderChoiceWidth, SettingsGeometry.SegmentedHeight),
+                    TrackMapModes.Choices,
+                    TrackMapModes.FromSettings(settings),
+                    selected =>
+                    {
+                        TrackMapModes.Save(settings, selected);
+                        _callbacks.SaveAndApply();
+                        RebuildDynamicControls();
+                        Invalidate();
+                    }));
+                break;
             case "relative":
                 var relativeRow = DesignV2SettingsLayout.FieldRowBounds(panelBounds, rowIndex++, SettingsGeometry.StepperRowWidth);
                 AddDynamic(new V2StepperControl(
@@ -858,7 +872,7 @@ internal sealed partial class DesignV2SettingsSurface : Control
                 var fuelRows = BlockContentRows(settings, OverlayContentColumnSettings.FuelCalculator);
                 AddContentMatrixControls(settings, fuelRows, ContentTablePanelBounds(fuelRows.Count), UseContentSessionColumns(definition));
                 break;
-            case "track-map":
+            case "track-map" when TrackMapModes.FromSettings(settings) == TrackMapModes.Track:
                 var trackRows = new ContentMatrixRow[]
                 {
                     new("Sector boundaries", OverlayOptionKeys.TrackMapSectorBoundariesEnabled, true)
@@ -1416,7 +1430,7 @@ internal sealed partial class DesignV2SettingsSurface : Control
             DrawText(graphics, $"{(int)Math.Round(settings.Scale * 100d)}%", DesignV2SettingsLayout.FieldValueBounds(scaleRow, 40), 12f, FontStyle.Bold, TextPrimary, alignment: StringAlignment.Far);
         }
 
-        if (definition.ShowOpacityControl)
+        if (DesignV2SettingsLayout.ShowOpacityControl(definition, settings))
         {
             var opacityRow = DesignV2SettingsLayout.FieldRowBounds(panelBounds, rowIndex++, SettingsGeometry.SliderRowWidth);
             DrawText(graphics, string.Equals(definition.Id, TrackMapOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase) ? "Map fill" : "Opacity", DesignV2SettingsLayout.FieldLabelBounds(opacityRow), 13f, FontStyle.Regular, TextSecondary);
@@ -1448,6 +1462,10 @@ internal sealed partial class DesignV2SettingsSurface : Control
     {
         switch (definition.Id)
         {
+            case "track-map":
+                var mapTypeRow = DesignV2SettingsLayout.FieldRowBounds(panelBounds, rowIndex++, SettingsGeometry.ProviderChoiceRowWidth);
+                DrawText(graphics, "Map type", DesignV2SettingsLayout.FieldLabelBounds(mapTypeRow, 90), 13f, FontStyle.Regular, TextSecondary);
+                break;
             case "relative":
                 var eachSide = settings.GetIntegerOption(OverlayOptionKeys.RelativeCarsEachSide, defaultValue: 3, minimum: 0, maximum: 8);
                 var relativeRow = DesignV2SettingsLayout.FieldRowBounds(panelBounds, rowIndex++, SettingsGeometry.StepperRowWidth);
@@ -1506,6 +1524,15 @@ internal sealed partial class DesignV2SettingsSurface : Control
                 DrawContentMatrix(graphics, settings, "Content Display", fuelRows, ContentTablePanelBounds(fuelRows.Count), UseContentSessionColumns(definition));
                 break;
             case "track-map":
+                if (TrackMapModes.FromSettings(settings) != TrackMapModes.Track)
+                {
+                    var panelBounds = ContentTablePanelBounds(1);
+                    DrawPanel(graphics, panelBounds, "Content Display");
+                    var row = DesignV2SettingsLayout.FieldRowBounds(panelBounds, 0, panelBounds.Width - 32);
+                    DrawText(graphics, "Sector boundaries are available in Track mode.", row, 13f, FontStyle.Regular, TextSecondary);
+                    break;
+                }
+
                 var trackRows = new ContentMatrixRow[]
                 {
                     new("Sector boundaries", OverlayOptionKeys.TrackMapSectorBoundariesEnabled, true)
@@ -2649,15 +2676,7 @@ internal sealed partial class DesignV2SettingsSurface : Control
 
     private static IReadOnlyList<SettingsOverlayTabSections.OverlayChromeSettingsRow> HeaderChromeRowsFor(string overlayId)
     {
-        return overlayId is
-            "standings"
-            or "relative"
-            or "fuel-calculator"
-            or "gap-to-leader"
-            or "session-weather"
-            or "pit-service"
-                ? HeaderChromeRows
-                : [];
+        return SettingsOverlayTabSections.HeaderChromeRowsFor(overlayId);
     }
 
     private static int ScaleDimension(int defaultDimension, double scale)
@@ -2734,23 +2753,9 @@ internal sealed partial class DesignV2SettingsSurface : Control
     private const int MatrixControlHeight = SettingsGeometry.MatrixControlHeight;
     private const int MatrixControlStepperHeight = SettingsGeometry.MatrixControlStepperHeight;
 
-    private static readonly SettingsOverlayTabSections.OverlayChromeSettingsRow[] HeaderChromeRows =
-    [
-        new(
-            "Time remaining",
-            OverlayOptionKeys.ChromeHeaderTimeRemainingTest,
-            OverlayOptionKeys.ChromeHeaderTimeRemainingPractice,
-            OverlayOptionKeys.ChromeHeaderTimeRemainingQualifying,
-            OverlayOptionKeys.ChromeHeaderTimeRemainingRace)
-    ];
-
-    private static readonly SettingsOverlayTabSections.OverlayChromeSettingsRow[] FooterChromeRows = [];
-
     private static IReadOnlyList<SettingsOverlayTabSections.OverlayChromeSettingsRow> FooterChromeRowsFor(string overlayId)
     {
-        return string.Equals(overlayId, "session-weather", StringComparison.OrdinalIgnoreCase)
-            ? []
-            : FooterChromeRows;
+        return SettingsOverlayTabSections.FooterChromeRowsFor(overlayId);
     }
 
     private enum SettingsRegion

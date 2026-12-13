@@ -16,7 +16,30 @@ internal static class SettingsOverlayTabSections
         string TestKey,
         string PracticeKey,
         string QualifyingKey,
-        string RaceKey);
+        string RaceKey,
+        bool DefaultEnabled = true);
+
+    private static readonly OverlayChromeSettingsRow TimeRemaining = new(
+        "Time remaining", OverlayOptionKeys.ChromeHeaderTimeRemainingTest, OverlayOptionKeys.ChromeHeaderTimeRemainingPractice,
+        OverlayOptionKeys.ChromeHeaderTimeRemainingQualifying, OverlayOptionKeys.ChromeHeaderTimeRemainingRace);
+
+    private static readonly OverlayChromeSettingsRow LapProgress = new(
+        "Lap progress", OverlayOptionKeys.ChromeHeaderLapProgressTest, OverlayOptionKeys.ChromeHeaderLapProgressPractice,
+        OverlayOptionKeys.ChromeHeaderLapProgressQualifying, OverlayOptionKeys.ChromeHeaderLapProgressRace, DefaultEnabled: false);
+
+    private static readonly OverlayChromeSettingsRow FocusLapTimes = new(
+        "Focus lap times", OverlayOptionKeys.ChromeFooterFocusLapTimesTest, OverlayOptionKeys.ChromeFooterFocusLapTimesPractice,
+        OverlayOptionKeys.ChromeFooterFocusLapTimesQualifying, OverlayOptionKeys.ChromeFooterFocusLapTimesRace, DefaultEnabled: false);
+
+    public static IReadOnlyList<OverlayChromeSettingsRow> HeaderChromeRowsFor(string overlayId) => overlayId switch
+    {
+        "standings" => [TimeRemaining, LapProgress],
+        "relative" or "fuel-calculator" or "gap-to-leader" or "session-weather" or "pit-service" => [TimeRemaining],
+        _ => []
+    };
+
+    public static IReadOnlyList<OverlayChromeSettingsRow> FooterChromeRowsFor(string overlayId) =>
+        overlayId == "relative" ? [FocusLapTimes] : [];
 
     private sealed record BrowserSizeReadoutBinding(
         OverlayDefinition Definition,

@@ -478,6 +478,9 @@ OVERLAY_VARIANT_SPECS = (
     ("gap-to-leader", "graph-off", "fixture=gap-graph-off", True, None),
     ("track-map", "circle-fallback", "trackMap=fallback", True, "track-map-fallback"),
     ("track-map", "no-markers", "fixture=track-map-no-markers", True, None),
+    ("track-map", "rings", "fixture=track-map-rings", True, None),
+    ("track-map", "rows", "fixture=track-map-rows", True, None),
+    ("track-map", "rings-waiting", "fixture=track-map-rings-waiting", True, None),
     ("track-map", "focus-practice-real-data", "fixture=track-map-focus-practice-real-data", False, None),
     ("track-map", "player-focus-class-color", "fixture=track-map-player-focus-class-color", True, None),
     ("track-map", "min-scale", "fixture=track-map-min-scale", True, None),
@@ -7146,7 +7149,9 @@ def validate_gap_min_scale_variant(path: str, values: dict[str, object], failure
 
 def validate_track_map_variant(path: str, values: dict[str, object], slug: str, failures: list[str]) -> None:
     track_map = typed_dict(model_evidence(values).get("trackMap"))
-    if slug == "circle-fallback":
+    if slug in {"rings", "rows", "rings-waiting"}:
+        validate_track_map_lap_groups_variant(path, values, slug, track_map, failures)
+    elif slug == "circle-fallback":
         require_equal(path, "track-map circle fallback shouldRender", values.get("shouldRender"), True, failures)
         require_equal(path, "track-map circle fallback mapKind", track_map.get("mapKind"), "circle", failures)
         require_equal(path, "track-map circle fallback markerCount", track_map.get("markerCount"), 4, failures)
@@ -7219,6 +7224,27 @@ def validate_track_map_variant(path: str, values: dict[str, object], slug: str, 
     else:
         failures.append(f"{path}: unknown track-map fixture variant {slug!r}")
     require_size_fields(path, "track-map", track_map, 360, 360, failures)
+
+
+def validate_track_map_lap_groups_variant(
+    path: str, values: dict[str, object], slug: str, track_map: dict[str, object], failures: list[str]
+) -> None:
+    waiting = slug == "rings-waiting"
+    expected_mode = "rings" if waiting else slug
+    require_equal(path, "track-map lap grouping shouldRender", values.get("shouldRender"), True, failures)
+    require_equal(path, "track-map lap grouping mode", track_map.get("mapKind"), expected_mode, failures)
+    require_equal(path, "track-map lap grouping marker count", track_map.get("markerCount"), 0 if waiting else 4, failures)
+    primitive_kinds = [text_value(item, "kind") for item in evidence_list(track_map, "primitives")]
+    require_equal(path, "track-map lap grouping open arc count", primitive_kinds.count("arc"), 2 if slug == "rings" else 0, failures)
+    require_equal(path, "track-map lap grouping straight line count", primitive_kinds.count("line"), {"rings": 10, "rows": 12, "rings-waiting": 0}[slug], failures)
+    labels = [text_value(item, "text") for item in evidence_list(track_map, "labels")]
+    required = {"GT3 · Class leader #27", "Pit road · 2 cars"}
+    required.update({"Waiting for lap groups"} if waiting else {"Lead lap", "1 lap down", "2+ laps down · 3 cars", "+1", "#24", "#27"})
+    if missing := required.difference(labels):
+        failures.append(f"{path}: track-map lap grouping missing labels {sorted(missing)!r}")
+    require_equal(path, "track-map lap grouping start/finish labels", labels.count("S/F"), 0 if waiting else 2, failures)
+    markers = {typed_dict(item).get("id") for item in evidence_list(track_map, "items")}
+    require_equal(path, "track-map lap grouping visible car indexes", markers, set() if waiting else {24, 27, 42, 91}, failures)
 
 
 def validate_flags_all_kinds_variant(path: str, values: dict[str, object], failures: list[str]) -> None:

@@ -1312,34 +1312,12 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
 
     private static IReadOnlyList<SettingsOverlayTabSections.OverlayChromeSettingsRow> HeaderChromeRowsFor(string overlayId)
     {
-        return overlayId is
-            "standings"
-            or "relative"
-            or "fuel-calculator"
-            or "gap-to-leader"
-            or "session-weather"
-            or "pit-service"
-                ? HeaderChromeRows
-                : [];
+        return SettingsOverlayTabSections.HeaderChromeRowsFor(overlayId);
     }
-
-    private static readonly SettingsOverlayTabSections.OverlayChromeSettingsRow[] HeaderChromeRows =
-    [
-        new(
-            "Time remaining",
-            OverlayOptionKeys.ChromeHeaderTimeRemainingTest,
-            OverlayOptionKeys.ChromeHeaderTimeRemainingPractice,
-            OverlayOptionKeys.ChromeHeaderTimeRemainingQualifying,
-            OverlayOptionKeys.ChromeHeaderTimeRemainingRace)
-    ];
-
-    private static readonly SettingsOverlayTabSections.OverlayChromeSettingsRow[] FooterChromeRows = [];
 
     private static IReadOnlyList<SettingsOverlayTabSections.OverlayChromeSettingsRow> FooterChromeRowsFor(string overlayId)
     {
-        return string.Equals(overlayId, "session-weather", StringComparison.OrdinalIgnoreCase)
-            ? []
-            : FooterChromeRows;
+        return SettingsOverlayTabSections.FooterChromeRowsFor(overlayId);
     }
 
     private bool AddOverlaySpecificOptions(TabPage page, OverlayDefinition definition, OverlaySettings settings, int top)
@@ -1616,6 +1594,24 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
 
     private void AddTrackMapOptions(TabPage page, OverlaySettings settings, int top)
     {
+        page.Controls.Add(CreateLabel("Map type", 22, top + 6, 120));
+        var mapType = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            FlatStyle = FlatStyle.Flat,
+            Location = new Point(150, top + 2),
+            Width = 170
+        };
+        mapType.Items.AddRange(TrackMapModes.Choices.ToArray());
+        mapType.SelectedItem = TrackMapModes.FromSettings(settings);
+        mapType.SelectedIndexChanged += (_, _) =>
+        {
+            TrackMapModes.Save(settings, (string)mapType.SelectedItem!);
+            SaveAndApply();
+        };
+        page.Controls.Add(mapType);
+        top += 40;
+
         page.Controls.Add(CreateSectionLabel("Map sources", 18, top, 500));
         page.Controls.Add(CreateLabel("Source", 22, top + 42, 120));
         page.Controls.Add(CreateValueLabel("Best available bundled or local map; circle fallback when none match", 150, top + 36, 560, 30));

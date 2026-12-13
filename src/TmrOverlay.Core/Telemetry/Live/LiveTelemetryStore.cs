@@ -14,6 +14,7 @@ internal sealed class LiveTelemetryStore : ILiveTelemetrySource, ILiveTelemetryS
     private readonly Dictionary<int, ProximityHistory> _proximityHistory = [];
     private readonly HashSet<int> _griddedCarIdxs = [];
     private readonly TrackMapSectorTracker _trackMapSectorTracker = new();
+    private readonly TrackMapRaceProgressTracker _trackMapRaceProgressTracker = new();
     private readonly LiveRaceProjectionTracker _raceProjectionTracker = new();
     private readonly LiveIncidentPressureTracker _incidentPressureTracker = new();
     private readonly FuelBurnLapTracker _fuelBurnLapTracker = new();
@@ -62,6 +63,7 @@ internal sealed class LiveTelemetryStore : ILiveTelemetrySource, ILiveTelemetryS
             if (sourceChanged)
             {
                 _trackMapSectorTracker.Reset();
+                _trackMapRaceProgressTracker.Reset();
                 _raceProjectionTracker.Reset();
                 _incidentPressureTracker.Reset();
                 _fuelBurnLapTracker.Reset();
@@ -97,6 +99,7 @@ internal sealed class LiveTelemetryStore : ILiveTelemetrySource, ILiveTelemetryS
             _context = HistoricalSessionContext.Empty;
             _proximityHistory.Clear();
             _trackMapSectorTracker.Reset();
+            _trackMapRaceProgressTracker.Reset();
             _raceProjectionTracker.Reset();
             _incidentPressureTracker.Reset();
             _fuelBurnLapTracker.Reset();
@@ -130,6 +133,7 @@ internal sealed class LiveTelemetryStore : ILiveTelemetrySource, ILiveTelemetryS
             _incidentPressureTracker.Reset();
             if (!sameFuelBurnSession)
             {
+                _trackMapRaceProgressTracker.Reset();
                 _fuelBurnLapTracker.Reset();
                 _fuelPerLapWindowEstimator.Reset();
             }
@@ -200,6 +204,16 @@ internal sealed class LiveTelemetryStore : ILiveTelemetrySource, ILiveTelemetryS
             var trackMap = _trackMapSectorTracker.Update(_context, sample);
             UpdateGriddingTracker(sample);
             var models = LiveRaceModelBuilder.From(_context, sample, fuel, proximity, leaderGap, trackMap, _griddedCarIdxs);
+            if (IsRaceSession(_context))
+            {
+                models = models with
+                {
+                    TrackMap = trackMap with
+                    {
+                        UnsettledRaceProgressCars = _trackMapRaceProgressTracker.Update(sample, models.Timing.OverallRows)
+                    }
+                };
+            }
             var raceProjection = _raceProjectionTracker.Update(_context, sample, models);
             var incidentPressure = _incidentPressureTracker.Update(sample, models);
             models = models with

@@ -61,7 +61,7 @@ internal static class OverlaySettingsSessionColumns
         SettingsOverlayTabSections.OverlayChromeSettingsRow row,
         OverlaySessionKind sessionKind)
     {
-        return settings.GetBooleanOption(ChromeKeyFor(row, sessionKind), defaultValue: true);
+        return settings.GetBooleanOption(ChromeKeyFor(row, sessionKind), row.DefaultEnabled);
     }
 
     public static void SetChromeEnabledFor(

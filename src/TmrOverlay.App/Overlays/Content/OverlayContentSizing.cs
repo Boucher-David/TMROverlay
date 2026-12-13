@@ -862,7 +862,8 @@ internal static class OverlayContentSizing
             return false;
         }
 
-        return OverlayChromeSettings.ShowHeaderTimeRemainingForSession(settings, sessionKind);
+        return OverlayChromeSettings.ShowHeaderTimeRemainingForSession(settings, sessionKind)
+            || OverlayChromeSettings.ShowHeaderLapProgress(settings, sessionKind);
     }
 
     private static bool HasSelectedFooterChrome(
@@ -877,6 +878,7 @@ internal static class OverlayContentSizing
             return false;
         }
 
-        return OverlayChromeSettings.ShowFooterSourceForSession(settings, sessionKind);
+        return OverlayChromeSettings.ShowFooterSourceForSession(settings, sessionKind)
+            || OverlayChromeSettings.ShowFooterFocusLapTimes(settings, sessionKind);
     }
 }

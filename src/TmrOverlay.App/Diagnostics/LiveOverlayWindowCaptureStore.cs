@@ -177,6 +177,11 @@ internal sealed class LiveOverlayWindowCaptureStore
                 SurfaceHeight = surfaceBounds.Height,
                 ModelShouldRender = overlay?.DiagnosticShouldRender,
                 ModelStatus = overlay?.DiagnosticStatus,
+                ModelTelemetrySequence = overlay?.DiagnosticModelTelemetrySequence,
+                ModelSourceId = overlay?.DiagnosticModelSourceId,
+                ModelBuiltAtUtc = overlay?.DiagnosticModelBuiltAtUtc,
+                AppliedRegionHeight = overlay?.DiagnosticAppliedRegionHeight,
+                StandingsHeaderOnlyHeight = overlay?.DiagnosticStandingsHeaderOnlyHeight,
                 FadeTarget = (form as PersistentOverlayForm)?.LiveTelemetryFadeTarget
             };
         }
@@ -568,6 +573,16 @@ internal sealed record LiveOverlayWindowState(
     public bool? ModelShouldRender { get; init; }
 
     public string? ModelStatus { get; init; }
+
+    public long? ModelTelemetrySequence { get; init; }
+
+    public string? ModelSourceId { get; init; }
+
+    public DateTimeOffset? ModelBuiltAtUtc { get; init; }
+
+    public int? AppliedRegionHeight { get; init; }
+
+    public int? StandingsHeaderOnlyHeight { get; init; }
 
     public double? FadeTarget { get; init; }
 }

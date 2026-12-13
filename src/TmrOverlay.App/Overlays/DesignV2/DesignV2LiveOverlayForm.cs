@@ -331,6 +331,20 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
 
     internal int DiagnosticSurfaceHeight => VisibleClientSize().Height;
 
+    internal int? DiagnosticAppliedRegionHeight => _appliedRegionSize.Height > 0 ? _appliedRegionSize.Height : null;
+
+    internal int? DiagnosticStandingsHeaderOnlyHeight => _kind == DesignV2LiveOverlayKind.Standings
+        && IsStandingsChromeOnly(_model)
+        && _model is { ShowHeader: true, ShowFooter: false }
+            ? ScaleRenderLayoutDimension(StandingsOverlaySizing.ChromeOnlyClientHeight)
+            : null;
+
+    internal long? DiagnosticModelTelemetrySequence { get; private set; }
+
+    internal string? DiagnosticModelSourceId { get; private set; }
+
+    internal DateTimeOffset? DiagnosticModelBuiltAtUtc { get; private set; }
+
     public bool? DiagnosticRadarShouldRender => _model.Body is DesignV2RadarBody radar
         ? radar.RenderModel.ShouldRender
         : null;
@@ -579,7 +593,11 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             var snapshot = _kind == DesignV2LiveOverlayKind.InputState
                 ? _liveTelemetrySource.SnapshotWithInputTrace()
                 : _liveTelemetrySource.Snapshot();
-            _model = BuildModel(snapshot, DateTimeOffset.UtcNow);
+            var builtAtUtc = DateTimeOffset.UtcNow;
+            _model = BuildModel(snapshot, builtAtUtc);
+            DiagnosticModelTelemetrySequence = snapshot.Sequence;
+            DiagnosticModelSourceId = snapshot.SourceId;
+            DiagnosticModelBuiltAtUtc = builtAtUtc;
             ApplyWindowRegion();
             ApplyModelVisibility(_model);
             Invalidate();
@@ -588,6 +606,9 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         catch (Exception exception)
         {
             ReportOverlayError(exception, "refresh");
+            DiagnosticModelTelemetrySequence = null;
+            DiagnosticModelSourceId = null;
+            DiagnosticModelBuiltAtUtc = null;
             _model = new DesignV2OverlayModel(
                 TitleFor(_kind),
                 "overlay error",

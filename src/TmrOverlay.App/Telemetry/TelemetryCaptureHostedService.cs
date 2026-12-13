@@ -1907,8 +1907,8 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
         HistoricalSessionAccumulator? history,
         CaptureFinalizationContext finalization)
     {
-        var finalizeStarted = Stopwatch.GetTimestamp();
-        var finalizeSucceeded = false;
+        using var finalizationOperation = _performance.BeginTrackedOperation(
+            AppPerformanceMetricIds.TelemetryFinalizeCollection, capture?.CaptureId);
         var parityCompleted = false;
         var overlayDiagnosticsCompleted = false;
         var fuelV2CaptureCompleted = false;
@@ -2058,7 +2058,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
             CompleteLiveModelParity(capture?.DirectoryPath, capture?.FinishedAtUtc ?? DateTimeOffset.UtcNow);
             parityCompleted = true;
 
-            finalizeSucceeded = true;
+            finalizationOperation.MarkSucceeded();
         }
         catch (Exception exception)
         {
@@ -2086,13 +2086,10 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                     .ConfigureAwait(false);
             }
 
-            _performance.RecordOperation(
-                AppPerformanceMetricIds.TelemetryFinalizeCollection,
-                finalizeStarted,
-                finalizeSucceeded);
+            finalizationOperation.Dispose();
         }
 
-        var diagnosticsBundlePath = CreateEndOfSessionDiagnosticsBundle(finalization);
+        var diagnosticsBundlePath = CreateEndOfSessionDiagnosticsBundle(finalization, capture?.CaptureId);
         if (capture is not null)
         {
             CreateInitialForensicsPackage(
@@ -2448,7 +2445,10 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
             {
                 if (waitForIRacingExit)
                 {
+                    using var exitWaitOperation = _performance.BeginTrackedOperation(
+                        AppPerformanceMetricIds.TelemetryFinalizeSimulatorExitWait, captureId);
                     var ibtReady = await WaitForIRacingExitAsync(captureDirectory, captureId, cancellationToken).ConfigureAwait(false);
+                    exitWaitOperation.MarkSucceeded();
                     if (!ibtReady)
                     {
                         state = "deferred";
@@ -2510,9 +2510,12 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
     {
         try
         {
+            using var operation = _performance.BeginTrackedOperation(
+                AppPerformanceMetricIds.TelemetryFinalizeCaptureSynthesis, captureId);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromMilliseconds(_options.MaxSynthesisMilliseconds));
             var result = await CaptureSynthesisService.WriteAsync(captureDirectory, timeout.Token).ConfigureAwait(false);
+            operation.MarkSucceeded();
             _events.Record("capture_synthesis_saved", new Dictionary<string, string?>
             {
                 ["captureId"] = captureId,
@@ -2574,7 +2577,16 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
     {
         try
         {
-            var result = await _ibtAnalysis.WriteAsync(captureDirectory, cancellationToken).ConfigureAwait(false);
+            IbtAnalysisResult result;
+            using (var operation = _performance.BeginTrackedOperation(AppPerformanceMetricIds.TelemetryFinalizeIbtAnalysis, captureId))
+            {
+                result = await _ibtAnalysis.WriteAsync(captureDirectory, cancellationToken).ConfigureAwait(false);
+                if (!string.Equals(result.Status, IbtAnalysisStatus.Failed, StringComparison.OrdinalIgnoreCase))
+                {
+                    operation.MarkSucceeded();
+                }
+            }
+
             var properties = new Dictionary<string, string?>
             {
                 ["captureId"] = captureId,
@@ -2681,6 +2693,8 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                 return Task.CompletedTask;
             }
 
+            using var operation = _performance.BeginTrackedOperation(
+                AppPerformanceMetricIds.TelemetryFinalizeTrackMap, captureId);
             var track = _trackMapBuilder.ReadTrackIdentity(ibtPath, cancellationToken);
             if (_trackMapStore.HasCompleteMap(track))
             {
@@ -2691,6 +2705,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                     ["sourcePath"] = ibtPath,
                     ["reason"] = "complete_map_already_exists"
                 });
+                operation.MarkSucceeded();
                 return Task.CompletedTask;
             }
 
@@ -2704,6 +2719,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                     ["sourcePath"] = ibtPath,
                     ["reasons"] = string.Join(",", build.RejectionReasons)
                 });
+                operation.MarkSucceeded();
                 return Task.CompletedTask;
             }
 
@@ -2732,6 +2748,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                     ibtPath,
                     build.Document.Quality.Confidence);
             }
+            operation.MarkSucceeded();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -2868,10 +2885,10 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
             reason);
     }
 
-    private string? CreateEndOfSessionDiagnosticsBundle(CaptureFinalizationContext finalization)
+    private string? CreateEndOfSessionDiagnosticsBundle(CaptureFinalizationContext finalization, string? captureId)
     {
-        var diagnosticsStarted = Stopwatch.GetTimestamp();
-        var diagnosticsSucceeded = false;
+        using var operation = _performance.BeginTrackedOperation(
+            AppPerformanceMetricIds.TelemetryFinalizeDiagnosticsBundle, captureId);
         string? bundlePath = null;
         try
         {
@@ -2886,7 +2903,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                 "Created end-of-session diagnostics bundle {DiagnosticsBundlePath} for {SourceId}.",
                 bundlePath,
                 finalization.SourceId);
-            diagnosticsSucceeded = true;
+            operation.MarkSucceeded();
         }
         catch (Exception exception)
         {
@@ -2901,13 +2918,6 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                 "Failed to create end-of-session diagnostics bundle for {SourceId}.",
                 finalization.SourceId);
         }
-        finally
-        {
-            _performance.RecordOperation(
-                AppPerformanceMetricIds.TelemetryFinalizeDiagnosticsBundle,
-                diagnosticsStarted,
-                diagnosticsSucceeded);
-        }
 
         return bundlePath;
     }
@@ -2920,7 +2930,10 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
     {
         try
         {
+            using var operation = _performance.BeginTrackedOperation(
+                AppPerformanceMetricIds.TelemetryFinalizeForensicsPackage, captureId);
             _forensicsPackageService.CreateInitialPackage(captureDirectory, captureId, diagnosticsBundlePath, source);
+            operation.MarkSucceeded();
         }
         catch (Exception exception)
         {

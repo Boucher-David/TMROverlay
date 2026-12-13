@@ -14,6 +14,7 @@ internal sealed class AppPerformanceState
     private ProcessCpuSample? _lastProcessCpu;
     private readonly DateTimeOffset _startedAtUtc = DateTimeOffset.UtcNow;
     private readonly Dictionary<string, RollingPerformanceMetric> _metrics = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<TrackedOperation> _activeOperations = [];
     private readonly Dictionary<string, RollingValueMetric> _iracingSystemMetrics = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, RollingValueMetric> _overlayUpdateMetrics = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, DateTimeOffset> _lastOverlayRefreshAtUtc = new(StringComparer.OrdinalIgnoreCase);
@@ -67,6 +68,47 @@ internal sealed class AppPerformanceState
     public void RecordOperation(string metricId, long startedTimestamp, bool succeeded = true)
     {
         RecordOperation(metricId, Stopwatch.GetElapsedTime(startedTimestamp), succeeded);
+    }
+
+    public TrackedOperation BeginTrackedOperation(string metricId, string? captureId)
+    {
+        var operation = new TrackedOperation(this, metricId, captureId);
+        lock (_sync)
+        {
+            _activeOperations.Add(operation);
+        }
+
+        return operation;
+    }
+
+    private void EndTrackedOperation(TrackedOperation operation, long startedTimestamp, bool succeeded)
+    {
+        lock (_sync)
+        {
+            if (_activeOperations.Remove(operation))
+            {
+                RecordOperation(operation.Observation.Id, startedTimestamp, succeeded);
+            }
+        }
+    }
+
+    internal sealed class TrackedOperation : IDisposable
+    {
+        private readonly AppPerformanceState _owner;
+        private readonly long _startedTimestamp = Stopwatch.GetTimestamp();
+        private bool _succeeded;
+
+        internal TrackedOperation(AppPerformanceState owner, string metricId, string? captureId)
+        {
+            _owner = owner;
+            Observation = new ActivePerformanceOperationSnapshot(metricId, captureId, DateTimeOffset.UtcNow);
+        }
+
+        internal ActivePerformanceOperationSnapshot Observation { get; }
+
+        public void MarkSucceeded() => _succeeded = true;
+
+        public void Dispose() => _owner.EndTrackedOperation(this, _startedTimestamp, _succeeded);
     }
 
     public void RecordOverlayProcessCpu(string overlayId, string processName, ProcessCpuSample sample)
@@ -539,7 +581,13 @@ internal sealed class AppPerformanceState
                     LastTelemetryFileBytes: _lastTelemetryFileBytes,
                     LastWriteAtUtc: _lastCaptureWriteAtUtc,
                     LastWriteError: _lastCaptureWriteError),
-                Process: processSnapshot);
+                Process: processSnapshot)
+            {
+                ActiveOperations = _activeOperations.Count == 0
+                    ? []
+                    : _activeOperations.Select(operation => operation.Observation)
+                        .OrderBy(operation => operation.StartedAtUtc).ToArray()
+            };
         }
     }
 
@@ -853,6 +901,11 @@ internal static class AppPerformanceMetricIds
     public const string TelemetryFinalizeSaveAnalysis = "telemetry.finalize.save_analysis";
     public const string TelemetryFinalizeEdgeCases = "telemetry.finalize.edge_cases";
     public const string TelemetryFinalizeDiagnosticsBundle = "telemetry.finalize.diagnostics_bundle";
+    public const string TelemetryFinalizeCaptureSynthesis = "telemetry.finalize.capture_synthesis";
+    public const string TelemetryFinalizeSimulatorExitWait = "telemetry.finalize.simulator_exit_wait";
+    public const string TelemetryFinalizeIbtAnalysis = "telemetry.finalize.ibt_analysis";
+    public const string TelemetryFinalizeTrackMap = "telemetry.finalize.track_map";
+    public const string TelemetryFinalizeForensicsPackage = "telemetry.finalize.forensics_package";
     public const string CaptureWriterWrite = "capture.writer_write";
     public const string CaptureWriteStatusCallback = "capture.write_status_callback";
     public const string OverlayStatusRefresh = "overlay.status.refresh";
@@ -1106,7 +1159,15 @@ internal sealed record AppPerformanceSnapshot(
     IReadOnlyList<PerformanceValueSnapshot> OverlayUpdates,
     IReadOnlyList<OverlayWindowDiagnosticSnapshot> OverlayWindows,
     CapturePerformanceSnapshot Capture,
-    ProcessPerformanceSnapshot Process);
+    ProcessPerformanceSnapshot Process)
+{
+    public IReadOnlyList<ActivePerformanceOperationSnapshot> ActiveOperations { get; init; } = [];
+}
+
+internal sealed record ActivePerformanceOperationSnapshot(
+    string Id,
+    string? CaptureId,
+    DateTimeOffset StartedAtUtc);
 
 internal sealed record OverlayWindowDiagnosticSnapshot(
     string OverlayId,

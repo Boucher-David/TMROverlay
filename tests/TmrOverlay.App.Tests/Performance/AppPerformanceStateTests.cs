@@ -7,6 +7,38 @@ namespace TmrOverlay.App.Tests.Performance;
 public sealed class AppPerformanceStateTests
 {
     [Fact]
+    public void TrackedFinalizationOperationsReportOverlapsAndRecordEachCompletionOnce()
+    {
+        var state = new AppPerformanceState();
+        const string metricId = AppPerformanceMetricIds.TelemetryFinalizeCaptureSynthesis;
+        using var first = state.BeginTrackedOperation(metricId, "first-capture");
+        using var second = state.BeginTrackedOperation(metricId, "second-capture");
+
+        var active = state.Snapshot();
+        Assert.Empty(active.Metrics);
+        Assert.Equal(2, active.ActiveOperations.Count);
+        Assert.All(active.ActiveOperations, operation =>
+        {
+            Assert.Equal(metricId, operation.Id);
+            Assert.True(operation.StartedAtUtc <= active.TimestampUtc);
+        });
+
+        first.MarkSucceeded();
+        first.Dispose();
+        first.Dispose();
+        var oneCompleted = state.Snapshot();
+        Assert.Equal("second-capture", Assert.Single(oneCompleted.ActiveOperations).CaptureId);
+        Assert.Equal(1, Assert.Single(oneCompleted.Metrics).Count);
+
+        second.Dispose();
+        var bothCompleted = state.Snapshot();
+        Assert.Empty(bothCompleted.ActiveOperations);
+        var completed = Assert.Single(bothCompleted.Metrics);
+        Assert.Equal(2, completed.Count);
+        Assert.Equal(1, completed.ErrorCount);
+    }
+
+    [Fact]
     public void Snapshot_ReportsVrWorkerCpuSeparatelyFromLanSnapshotTime()
     {
         var state = new AppPerformanceState();

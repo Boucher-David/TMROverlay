@@ -44,6 +44,40 @@ class LiveDebugRegressionTests(unittest.TestCase):
         self.assertEqual("pass", report["checks"]["gap-focused-class-only"]["status"])
         self.assertEqual("blocked", report["checks"]["gap-conflict-is-not-zero"]["status"])
 
+    def test_clock_only_waits_for_paired_native_model_in_older_capture(self):
+        row = window_and_graph(100)
+        native = row["diagnostics"]["windows"]["overlays"][1]
+        native.update(actualVisible=True, opacity=0, surfaceHeight=313, modelShouldRender=False,
+                      inputTransparent=True, modelTelemetrySequence=99)
+        row["diagnostics"]["performance"]["overlayWindows"] = [
+            {"overlayId": "standings", "visible": True, "opacity": 1, "width": 600,
+             "height": 313, "inputTransparent": False},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            journal = Path(directory) / "live.jsonl"
+            write_journal(journal, [row])
+            code, report = validate(journal, "--require", "standings-clock-only-window")
+
+        self.assertEqual(2, code)
+        self.assertEqual(["standings-clock-only-window"], report["requiredButBlocked"])
+        self.assertEqual("blocked", report["checks"]["standings-clock-only-window"]["status"])
+        self.assertEqual(1, report["observations"]["standings-clock-only-unpaired-native-model"])
+
+    def test_native_clock_only_semantics_compare_the_applied_window_region(self):
+        row = window_and_graph(100)
+        row["overlayModels"].pop("standings")
+        native = row["diagnostics"]["windows"]["overlays"][1]
+        native.update(standingsHeaderOnlyHeight=40, surfaceHeight=40, appliedRegionHeight=313)
+        with tempfile.TemporaryDirectory() as directory:
+            journal = Path(directory) / "live.jsonl"
+            write_journal(journal, [row])
+            code, report = validate(journal)
+
+        self.assertEqual(2, code)
+        check = report["checks"]["standings-clock-only-window"]
+        self.assertEqual("fail", check["status"])
+        self.assertEqual(313, check["examples"][0]["nativeHeight"])
+
     def test_raw_join_requires_session_update_and_uses_reference_lap_distance(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -143,6 +177,7 @@ def window_and_graph(tick: int, bad: bool = False) -> dict:
     return {
         "generatedAtUtc": clock,
         "live": {
+            "sequence": tick, "sourceId": "capture-fixture",
             "latestSample": {"sessionTick": tick, "sessionInfoUpdate": 1},
             "lastUpdatedAtUtc": clock,
             "models": {
@@ -167,10 +202,13 @@ def window_and_graph(tick: int, bad: bool = False) -> dict:
                 "overlayId": "relative", "actualVisible": True, "opacity": 0 if bad else 1,
                 "enabled": True, "sessionAllowed": True, "contextAvailable": True, "desiredVisible": True,
                 "capturedAtUtc": clock,
+            }, {
+                "overlayId": "standings", "actualVisible": True, "opacity": 1,
+                "width": 600, "height": 313, "surfaceHeight": 313 if bad else 40,
+                "inputTransparent": False, "modelShouldRender": True, "capturedAtUtc": clock,
+                "modelTelemetrySequence": tick, "modelSourceId": "capture-fixture",
             }]},
             "performance": {
-                "overlayWindows": [{"overlayId": "standings", "visible": True, "opacity": 1,
-                                    "width": 600, "height": 313 if bad else 40, "inputTransparent": False}],
                 "overlayUpdates": [{"id": "overlay.relative.lifecycle.hidden_or_faded", "last": 0}],
             },
         },

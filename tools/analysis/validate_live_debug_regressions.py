@@ -86,9 +86,9 @@ def timestamp(value: Any) -> datetime | None:
 
 def window_checks(
     row: dict[str, Any], checkpoint: dict[str, Any], checks: dict[str, Check], previous_relative: tuple | None,
+    notes: Counter,
 ) -> tuple | None:
     performance = row.get("diagnostics", {}).get("performance") or {}
-    windows = {window["overlayId"]: window for window in performance.get("overlayWindows", [])}
     relative = model_of(row, "relative")
     capture = row.get("diagnostics", {}).get("windows") or {}
     native = next((window for window in capture.get("overlays", []) if window["overlayId"] == "relative"), {})
@@ -115,23 +115,56 @@ def window_checks(
                 checks["relative-visibility-diagnostic"].record(
                     checkpoint, {"nativeOpacity": opacity, "hiddenOrFaded": flag} if flag == 0 else None)
 
-    standings = model_of(row, "standings")
-    native = windows.get("standings", {})
-    standings_window = next((window for window in capture.get("overlays", []) if window["overlayId"] == "standings"), {})
-    browser = standings.get("effectiveSettings", {}).get("rendered", {}).get("browserSource") or {}
-    headers = standings.get("headerItems") or []
-    if (standings.get("shouldRender") and not standings.get("rows")
-            and len(headers) == 1 and headers[0].get("key") == "timeRemaining"
-            and native.get("visible") and native.get("opacity", 0) >= 0.99
-            and isinstance(native.get("inputTransparent"), bool)
-            and all(native.get(key, 0) > 0 and browser.get(key, 0) > 0 for key in ("width", "height"))):
-        expected_height = browser["height"] * native["width"] / browser["width"]
-        failure = None
-        surface_height = standings_window.get("surfaceHeight") or native["height"]
-        if surface_height > expected_height + 8 and native.get("inputTransparent") is False:
-            failure = {"nativeHeight": surface_height, "scaledClockHeight": round(expected_height, 2), "inputTransparent": False}
-        checks["standings-clock-only-window"].record(checkpoint, failure)
+    standings_clock_only_check(row, capture, checkpoint, checks["standings-clock-only-window"], notes)
     return relative_context
+
+
+def standings_clock_only_check(
+    row: dict[str, Any], capture: dict[str, Any], checkpoint: dict[str, Any], check: Check, notes: Counter,
+) -> None:
+    model = model_of(row, "standings")
+    live = row["live"]
+    headers = model.get("headerItems") or []
+    browser = model.get("effectiveSettings", {}).get("rendered", {}).get("browserSource") or {}
+    browser_clock_only = (model.get("shouldRender") and not model.get("rows") and not model.get("footerItems")
+                          and len(headers) == 1 and headers[0].get("key") == "timeRemaining")
+    native = next((item for item in capture.get("overlays", []) if item["overlayId"] == "standings"), {})
+    expected_height = native.get("standingsHeaderOnlyHeight")
+    if not positive_dimension(expected_height):
+        if not browser_clock_only:
+            return
+        same_model_input = (isinstance(live.get("sequence"), int)
+                            and native.get("modelTelemetrySequence") == live["sequence"]
+                            and native.get("modelSourceId") == live.get("sourceId"))
+        if not same_model_input:
+            notes["standings-clock-only-unpaired-native-model"] += 1
+            return
+        if not all(positive_dimension(value) for value in (browser.get("width"), browser.get("height"), native.get("width"))):
+            return
+        expected_height = browser["height"] * native["width"] / browser["width"]
+
+    if (native.get("settingsPreview") or native.get("modelShouldRender") is not True
+            or native.get("actualVisible") is not True or not positive_dimension(native.get("opacity"))
+            or native["opacity"] <= 0.001 or not isinstance(native.get("inputTransparent"), bool)):
+        return
+
+    surface_height = native.get("appliedRegionHeight") or native.get("surfaceHeight") or native.get("height")
+    if not positive_dimension(surface_height):
+        return
+    failure = None
+    if surface_height > expected_height + 8 and not native["inputTransparent"]:
+        failure = {
+            "nativeHeight": surface_height,
+            "scaledClockHeight": round(expected_height, 2),
+            "nativeModelTelemetrySequence": native.get("modelTelemetrySequence"),
+            "nativeCapturedAtUtc": native.get("capturedAtUtc"),
+            "inputTransparent": False,
+        }
+    check.record(checkpoint, failure)
+
+
+def positive_dimension(value: Any) -> bool:
+    return isinstance(value, (int, float)) and math.isfinite(value) and value > 0
 
 
 def gap_checks(row: dict[str, Any], checkpoint: dict[str, Any], checks: dict[str, Check], notes: Counter) -> None:
@@ -315,7 +348,7 @@ def run(journals: list[Path], captures: dict[str, Path], session_text: set[Path]
                 raw = row.get("raw") or {}
                 tick, update = sample.get("sessionTick"), sample.get("sessionInfoUpdate")
                 checkpoint = {"journal": str(journal), "sdkTick": tick, "sessionInfoUpdate": update}
-                previous_relative = window_checks(row, checkpoint, checks, previous_relative)
+                previous_relative = window_checks(row, checkpoint, checks, previous_relative, notes)
                 gap_checks(row, checkpoint, checks, notes)
                 pit_service_check(row, checkpoint, checks["active-pit-service"])
                 if raw.get("captureId") and isinstance(tick, int) and isinstance(update, int):

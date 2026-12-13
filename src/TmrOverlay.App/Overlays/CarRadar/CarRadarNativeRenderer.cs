@@ -6,12 +6,12 @@ namespace TmrOverlay.App.Overlays.CarRadar;
 
 internal static class CarRadarNativeRenderer
 {
-    public static void Draw(Graphics graphics, RectangleF rect, CarRadarRenderModel model, double alpha, string fontFamily)
+    public static bool Draw(Graphics graphics, RectangleF rect, CarRadarRenderModel model, double alpha, string fontFamily)
     {
         var surfaceAlpha = Math.Clamp(alpha, 0d, 1d);
         if (!model.ShouldRender || surfaceAlpha <= model.MinimumVisibleAlpha)
         {
-            return;
+            return false;
         }
 
         var diameter = Math.Max(20, Math.Min(rect.Width, rect.Height));
@@ -43,6 +43,7 @@ internal static class CarRadarNativeRenderer
         {
             DrawRenderText(graphics, radarRect, label, scaleX, scaleY, surfaceAlpha, fontFamily);
         }
+        return true;
     }
 
     private static void DrawRenderCircle(

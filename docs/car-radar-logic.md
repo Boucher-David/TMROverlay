@@ -45,6 +45,12 @@ The snapshot is usable only when:
 
 Stale snapshots are treated as unavailable so old traffic does not remain painted.
 
+## Live capture validation
+
+The LAN feed carries the interpreted Radar model and the most recent native Design V2 Radar draw. The draw records its exact SDK tick and session-info update, the source `CarLeftRight` value, the local car and camera focus, the interpreted sides, the car rectangles and warning arc, and the canvas size, opacity, and DPI. An older draw can be matched to the raw capture even when the latest browser model has advanced.
+
+Use `tools/analysis/validate_live_debug_regressions.py` with `--require native-radar-painted-sides --require native-radar-raw-signal` on a recording from a local driver's traffic pass. It verifies the sides actually drawn against the interpretation and matching SDK frame. With no captured production Radar draw, the check reports insufficient evidence. Settings preview activity is excluded. Optional desktop crops remain the evidence for final pixels.
+
 ## Live Proximity Input
 
 `LiveProximitySnapshot.From` derives local-only proximity from the current telemetry sample. `LiveRaceModelBuilder.BuildSpatial` then projects the same local radar contract into model v2 so the Windows radar reads `LiveSpatialModel` rather than the legacy `LiveProximitySnapshot` slice.

@@ -115,6 +115,51 @@ class LiveDebugRegressionTests(unittest.TestCase):
         self.assertEqual(2, bad_code)
         self.assertEqual(["PlayerCarIdx"], bad_report["checks"]["exact-raw-to-normalized"]["examples"][0]["fieldMismatches"])
 
+    def test_native_radar_warnings_join_the_frame_that_was_painted(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            capture = root / "captures" / "capture-fixture"
+            capture.mkdir(parents=True)
+            fields = [{"name": "CarLeftRight", "offset": 0, "typeName": "irInt", "byteSize": 4}]
+            (capture / "telemetry-schema.json").write_text(json.dumps(fields))
+            header = struct.pack("<8siiiiq", b"TMRCAP01", 1, 60, 4, len(fields), 0)
+            painted = struct.pack("<qiiidi", 1, 1, 100, 1, 10.0, 4) + struct.pack("<i", 2)
+            latest = struct.pack("<qiiidi", 2, 2, 101, 1, 10.1, 4) + struct.pack("<i", 3)
+            (capture / "telemetry.bin").write_bytes(header + painted + latest)
+            paint = {
+                "paintedAtUtc": "2026-12-13T22:38:01Z", "drawn": True, "preview": False,
+                "hasCarLeft": True, "hasCarRight": False,
+                "input": {"sourceId": "capture-fixture-g000001", "telemetrySequence": 99,
+                          "sessionTick": 100, "sessionInfoUpdate": 1, "sdkCarLeftRight": 2,
+                          "playerCarIdx": 3, "focusCarIdx": 3},
+                "cars": [{"kind": "side-left", "carIdx": 6}],
+            }
+            row = window_and_graph(101)
+            row["raw"] = {"captureId": "capture-fixture", "frame": {"sessionTick": 101}}
+            row["diagnostics"]["windows"]["overlays"].append({"overlayId": "car-radar", "radarPaint": paint})
+            journal = root / "live.jsonl"
+            write_journal(journal, [row, row])
+            code, report = validate(root, "--require", "native-radar-raw-signal")
+
+            paint["input"]["sdkCarLeftRight"] = 3
+            paint["input"]["focusCarIdx"] = 9
+            write_journal(journal, [row])
+            bad_code, bad = validate(root)
+            paint["preview"] = True
+            write_journal(journal, [row])
+            preview_code, preview_report = validate(root, "--require", "native-radar-painted-sides")
+
+        self.assertEqual(0, code)
+        self.assertEqual(1, report["checks"]["native-radar-raw-signal"]["checked"])
+        self.assertEqual("pass", report["checks"]["native-radar-painted-sides"]["status"])
+        self.assertEqual(2, bad_code)
+        self.assertEqual("fail", bad["checks"]["native-radar-raw-signal"]["status"])
+        problems = bad["checks"]["native-radar-painted-sides"]["examples"][0]["problems"]
+        self.assertIn("drawn for a different focused car", problems)
+        self.assertIn("painted side warning has no matching SDK signal", problems)
+        self.assertEqual(2, preview_code)
+        self.assertEqual("blocked", preview_report["checks"]["native-radar-painted-sides"]["status"])
+
     def test_settings_click_requires_trace_and_reports_a_confirmed_timeout(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

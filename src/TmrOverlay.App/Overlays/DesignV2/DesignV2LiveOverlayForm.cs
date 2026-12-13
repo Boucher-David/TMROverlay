@@ -194,6 +194,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
     private NativeGapPlotCache? _gapPlot;
     private CarRadarRenderModel _lastRadarRenderableModel = CarRadarRenderModel.Empty;
     private DateTimeOffset? _lastRadarFadeAtUtc;
+    private CarRadarPaintInput? _radarPaintInput;
     private Size _appliedRegionSize;
     private float _appliedRegionRadius;
     private double _radarSurfaceAlpha;
@@ -344,6 +345,8 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
     internal string? DiagnosticModelSourceId { get; private set; }
 
     internal DateTimeOffset? DiagnosticModelBuiltAtUtc { get; private set; }
+
+    internal CarRadarPaintEvidence? DiagnosticRadarPaint { get; private set; }
 
     public bool? DiagnosticRadarShouldRender => _model.Body is DesignV2RadarBody radar
         ? radar.RenderModel.ShouldRender
@@ -598,6 +601,14 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             DiagnosticModelTelemetrySequence = snapshot.Sequence;
             DiagnosticModelSourceId = snapshot.SourceId;
             DiagnosticModelBuiltAtUtc = builtAtUtc;
+            if (_kind == DesignV2LiveOverlayKind.CarRadar)
+            {
+                _radarPaintInput = snapshot.LatestSample is { } sample
+                    ? new CarRadarPaintInput(snapshot.SourceId, snapshot.Sequence, sample.SessionTick,
+                        sample.SessionInfoUpdate, sample.CarLeftRight, sample.PlayerCarIdx,
+                        snapshot.Models.Reference.FocusCarIdx)
+                    : null;
+            }
             ApplyWindowRegion();
             ApplyModelVisibility(_model);
             Invalidate();
@@ -609,6 +620,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             DiagnosticModelTelemetrySequence = null;
             DiagnosticModelSourceId = null;
             DiagnosticModelBuiltAtUtc = null;
+            _radarPaintInput = null;
             _model = new DesignV2OverlayModel(
                 TitleFor(_kind),
                 "overlay error",
@@ -5032,7 +5044,15 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         switch (model.Body)
         {
             case DesignV2RadarBody radar:
-                CarRadarNativeRenderer.Draw(graphics, rect, radar.RenderModel, radar.SurfaceAlpha, _fontFamily);
+                var drawn = CarRadarNativeRenderer.Draw(graphics, rect, radar.RenderModel, radar.SurfaceAlpha, _fontFamily);
+                if (_radarPaintInput is { } input)
+                {
+                    DiagnosticRadarPaint = new CarRadarPaintEvidence(
+                        input, DateTimeOffset.UtcNow, drawn, radar.PreviewVisible, radar.HasLeft, radar.HasRight,
+                        radar.SurfaceAlpha, DeviceDpi, ClientSize.Width, ClientSize.Height, RenderScale(),
+                        drawn ? radar.RenderModel.Cars : [], drawn ? radar.RenderModel.Labels : [],
+                        drawn ? radar.RenderModel.MulticlassArc : null, radar.StrongestMulticlassApproach);
+                }
                 return true;
             case DesignV2InputsBody inputs:
                 InputStateRenderer.Draw(graphics, rect, inputs);

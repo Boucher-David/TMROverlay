@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using System.Windows.Forms;
 using TmrOverlay.App.Overlays.Abstractions;
 using TmrOverlay.App.Overlays.BrowserSources;
+using TmrOverlay.App.Overlays.CarRadar;
 using TmrOverlay.App.Overlays.DesignV2;
 using TmrOverlay.App.Storage;
 using TmrOverlay.Core.Overlays;
@@ -182,6 +183,7 @@ internal sealed class LiveOverlayWindowCaptureStore
                 ModelBuiltAtUtc = overlay?.DiagnosticModelBuiltAtUtc,
                 AppliedRegionHeight = overlay?.DiagnosticAppliedRegionHeight,
                 StandingsHeaderOnlyHeight = overlay?.DiagnosticStandingsHeaderOnlyHeight,
+                RadarPaint = overlay?.DiagnosticRadarPaint,
                 FadeTarget = (form as PersistentOverlayForm)?.LiveTelemetryFadeTarget
             };
         }
@@ -583,6 +585,9 @@ internal sealed record LiveOverlayWindowState(
     public int? AppliedRegionHeight { get; init; }
 
     public int? StandingsHeaderOnlyHeight { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CarRadarPaintEvidence? RadarPaint { get; init; }
 
     public double? FadeTarget { get; init; }
 }

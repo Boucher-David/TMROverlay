@@ -1274,6 +1274,18 @@
           "gaps": ["temporal model fixture and synthetic side-no-placement renderer evidence prove the policy, but compact capture-derived side-signal/placement replay and real rendered warning geometry are still missing"]
         },
         {
+          "id": "radar-native-paint-live-signal",
+          "family": "real-data-window",
+          "tier": "tier2-capture-derived-replay",
+          "status": "partial",
+          "surfaces": ["compactReplay", "windowsNative"],
+          "testFiles": ["tests/tools/test_live_debug_regressions.py"],
+          "validatorRules": ["tools/analysis/validate_live_debug_regressions.py:native-radar-painted-sides", "tools/analysis/validate_live_debug_regressions.py:native-radar-raw-signal"],
+          "captureTargets": ["local driver with cars alongside on each side, followed by camera focus change"],
+          "assertions": ["native draw evidence joins its source frame even while the LAN feed shows a newer tick", "painted warning sides agree with the interpreted sides and available raw SDK signal", "Settings preview is excluded"],
+          "gaps": ["A Windows capture with the new native paint evidence and real traffic is still needed"]
+        },
+        {
           "id": "radar-multiclass-timing-real-data",
           "family": "real-data-window",
           "tier": "tier2-capture-derived-replay",

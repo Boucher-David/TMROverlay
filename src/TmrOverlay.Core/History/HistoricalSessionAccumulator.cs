@@ -1,4 +1,5 @@
 using TmrOverlay.Core.AppInfo;
+using TmrOverlay.Core.PitService;
 
 namespace TmrOverlay.Core.History;
 
@@ -31,6 +32,7 @@ internal sealed class HistoricalSessionAccumulator
     private double _validDistanceLaps;
     private double _fuelUsedLiters;
     private double _fuelAddedLiters;
+    private PitServiceFuelIncreaseTracker? _pitFuelIncrease;
     private double? _startingFuelLiters;
     private double? _endingFuelLiters;
     private double? _minimumFuelLiters;
@@ -204,6 +206,7 @@ internal sealed class HistoricalSessionAccumulator
         var deltaSeconds = current.SessionTime - previous.SessionTime;
         if (deltaSeconds <= 0d || deltaSeconds > 1d)
         {
+            _pitFuelIncrease = null;
             CompleteActiveRadarSideWindow();
             return;
         }
@@ -283,11 +286,25 @@ internal sealed class HistoricalSessionAccumulator
             }
         }
 
-        var addedFuelLiters = current.FuelLevelLiters - previous.FuelLevelLiters;
-        if (addedFuelLiters > 0.25d && IsPitServiceContext(previous, current))
+        TrackPitFuelAdded(previous, current);
+    }
+
+    private void TrackPitFuelAdded(HistoricalTelemetrySample previous, HistoricalTelemetrySample current)
+    {
+        if (!IsPitServiceContext(previous, current)
+            || previous.IsInGarage
+            || current.IsInGarage
+            || !IsValidFuel(previous.FuelLevelLiters)
+            || !IsValidFuel(current.FuelLevelLiters))
         {
-            _fuelAddedLiters += addedFuelLiters;
+            _pitFuelIncrease = null;
+            return;
         }
+
+        var tracker = _pitFuelIncrease ??= new PitServiceFuelIncreaseTracker(previous.FuelLevelLiters);
+        var alreadyMeasured = tracker.MaxFuelIncreaseLiters.GetValueOrDefault();
+        tracker.Track(current.FuelLevelLiters);
+        _fuelAddedLiters += tracker.MaxFuelIncreaseLiters.GetValueOrDefault() - alreadyMeasured;
     }
 
     private void TrackRadarCalibration(HistoricalTelemetrySample current, double deltaSeconds)

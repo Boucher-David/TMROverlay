@@ -16,6 +16,11 @@ internal sealed class HistoricalSessionAggregate
 
     public int SessionCount { get; set; }
 
+    // Explicit receipts for captures replayed by startup recovery. Older
+    // aggregate-only backups have no source ledger and remain readable.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? RecoveredCaptureIds { get; set; }
+
     public int BaselineSessionCount { get; set; }
 
     public RunningHistoricalMetric FuelPerLapLiters { get; set; } = new();

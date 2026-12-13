@@ -96,8 +96,32 @@ internal sealed class TrackMapStore
             return new TrackMapSaveResult(false, path, "existing_map_has_higher_confidence");
         }
 
-        File.WriteAllText(path, JsonSerializer.Serialize(document, JsonOptions));
-        return new TrackMapSaveResult(true, path, null);
+        var temporary = $"{path}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            File.WriteAllText(temporary, JsonSerializer.Serialize(document, JsonOptions));
+            File.Move(temporary, path, overwrite: true);
+            return new TrackMapSaveResult(true, path, null);
+        }
+        finally
+        {
+            File.Delete(temporary);
+        }
+    }
+
+    public bool RecoverCapturedGeometry(string geometryPath, string captureId, HistoricalTrackIdentity track)
+    {
+        var identity = TrackMapIdentity.From(track);
+        var document = TryRead(geometryPath);
+        if (document?.Provenance is not { SourceKind: "ibt" } provenance
+            || provenance.CaptureId != captureId
+            || document.Identity?.Key != identity.Key
+            || !document.IsCompleteForRuntime)
+        {
+            return false;
+        }
+
+        return SaveIfImproved(document).Saved;
     }
 
     private IEnumerable<string> CandidatePaths(TrackMapIdentity identity, bool includeUserMaps)

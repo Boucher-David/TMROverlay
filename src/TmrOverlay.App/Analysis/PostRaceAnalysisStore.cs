@@ -36,12 +36,14 @@ internal sealed class PostRaceAnalysisStore
         var analysis = PostRaceAnalysisBuilder.Build(summary);
         Directory.CreateDirectory(AnalysisDirectory);
         var path = Path.Combine(AnalysisDirectory, $"{SessionHistoryPath.Slug(analysis.Id)}.json");
-        await File.WriteAllTextAsync(
-                path,
-                JsonSerializer.Serialize(analysis, JsonOptions),
-                cancellationToken)
-            .ConfigureAwait(false);
+        await SessionHistoryStore.WriteAtomicallyAsync(path, analysis, cancellationToken).ConfigureAwait(false);
         return analysis;
+    }
+
+    public bool Contains(HistoricalSessionSummary summary)
+    {
+        var path = Path.Combine(AnalysisDirectory, $"{SessionHistoryPath.Slug(PostRaceAnalysisBuilder.IdFor(summary))}.json");
+        return ReadAnalysis(path)?.SourceId == summary.SourceCaptureId;
     }
 
     public IReadOnlyList<PostRaceAnalysis> LoadRecent(int maximumCount = 12)

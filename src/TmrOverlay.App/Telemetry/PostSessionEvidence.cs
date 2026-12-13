@@ -54,6 +54,27 @@ internal static class PostSessionEvidence
         return history;
     }
 
+    public static TResult? Read<TResult>(string captureDirectory, string name, ILogger logger)
+        where TResult : class
+    {
+        var path = Path.Combine(captureDirectory, DirectoryName, name);
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var stream = File.OpenRead(path);
+            return JsonSerializer.Deserialize<TResult>(stream, JsonOptions);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+        {
+            logger.LogWarning(exception, "Could not read post-session evidence {Path}.", path);
+            return null;
+        }
+    }
+
     public static void Save(string? captureDirectory, string name, object document, ILogger logger)
     {
         if (captureDirectory is null)
@@ -63,7 +84,7 @@ internal static class PostSessionEvidence
 
         var directory = Path.Combine(captureDirectory, DirectoryName);
         var destination = Path.Combine(directory, name);
-        var temporary = destination + ".tmp";
+        var temporary = $"{destination}.{Guid.NewGuid():N}.tmp";
         try
         {
             Directory.CreateDirectory(directory);

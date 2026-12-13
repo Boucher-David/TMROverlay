@@ -582,8 +582,11 @@ public sealed class IbtAnalysisServiceTests
                 recordCount: 36_000,
                 endSessionTime: 600d,
                 lastWriteAtUtc: startedAtUtc.AddMinutes(10));
-            var tooYoungResult = await CreateService(telemetryRoot, minStableAgeSeconds: int.MaxValue).WriteAsync(tooYoungCapture);
+            var service = CreateService(telemetryRoot, minStableAgeSeconds: int.MaxValue);
+            var tooYoungResult = await service.WriteAsync(tooYoungCapture);
 
+            Assert.False(service.NeedsAnalysis(emptyCapture));
+            Assert.True(service.NeedsAnalysis(tooYoungCapture));
             Assert.Equal(IbtAnalysisStatus.Skipped, tooYoungResult.Status);
             Assert.Equal("no_matching_ibt_candidate", tooYoungResult.Reason);
             var status = ReadStatus(tooYoungCapture);

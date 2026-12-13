@@ -21,6 +21,8 @@ internal sealed class PostRaceAnalysisPipeline
         _logger = logger;
     }
 
+    public bool Contains(HistoricalSessionSummary summary) => _store.Contains(summary);
+
     public async Task<PostRaceAnalysis?> SaveFromSummaryAsync(
         HistoricalSessionSummary summary,
         CancellationToken cancellationToken)

@@ -12,6 +12,7 @@ using TmrOverlay.App.Settings;
 using TmrOverlay.App.TrackMaps;
 using TmrOverlay.Core.Overlays;
 using TmrOverlay.Core.History;
+using TmrOverlay.Core.TrackMaps;
 using TmrOverlay.Core.Telemetry.EdgeCases;
 using TmrOverlay.Core.Telemetry.Live;
 
@@ -2261,6 +2262,9 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                     item.CaptureId,
                     item.StartedAtUtc,
                     item.Reason)))
+                .Concat(PostSessionArtifactRecovery.FindInterruptedCaptures(_options.ResolvedCaptureRoot, _logger)
+                    .Select(directory => new PendingArtifactDirectory(
+                        directory, Path.GetFileName(directory), null, "interrupted_post_session_analysis")))
                 .GroupBy(item => item.DirectoryPath, StringComparer.OrdinalIgnoreCase)
                 .Select(group => group
                     .OrderBy(item => item.StartedAtUtc ?? DateTimeOffset.MaxValue)
@@ -2279,7 +2283,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                 ["captureRoot"] = _options.ResolvedCaptureRoot
             });
             _logger.LogInformation(
-                "Startup artifact recovery found {PendingCount} raw captures missing capture synthesis or IBT analysis sidecars.",
+                "Startup artifact recovery found {PendingCount} captures with incomplete post-session analysis.",
                 pendingDirectories.Length);
 
             foreach (var pending in pendingDirectories)
@@ -2331,8 +2335,56 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
             _logger.LogWarning(exception, "Startup Fuel V2 history maintenance failed.");
         }
 
+        await PostSessionArtifactRecovery.RecoverSavedResultsAsync(
+            _options.ResolvedCaptureRoot,
+            _sessionHistoryStore,
+            _postRaceAnalysisPipeline,
+            _trackMapStore,
+            recoverTrackMaps: IsTrackMapGenerationEnabled(),
+            _logger,
+            cancellationToken).ConfigureAwait(false);
         await RecoverPendingFuelV2HistoryImportsAsync(cancellationToken).ConfigureAwait(false);
         await RecoverPendingPostSessionArtifactsAsync(cancellationToken).ConfigureAwait(false);
+        await RecoverInterruptedTrackMapGenerationAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task RecoverInterruptedTrackMapGenerationAsync(CancellationToken cancellationToken)
+    {
+        if (!_ibtOptions.Enabled || !Directory.Exists(_options.ResolvedCaptureRoot))
+        {
+            return;
+        }
+
+        foreach (var directory in Directory.EnumerateDirectories(_options.ResolvedCaptureRoot, "capture-*"))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                var resultPath = Path.Combine(directory, PostSessionEvidence.DirectoryName, PostSessionEvidence.TrackMap);
+                if (File.Exists(resultPath)
+                    || _ibtAnalysis.FindCompletedTrackMapSource(directory) is not { } ibtPath
+                    || PostSessionArtifactRecovery.TryReadCaptureTrack(directory) is not { } capturedTrack)
+                {
+                    continue;
+                }
+
+                var sourceTrack = _trackMapBuilder.ReadTrackIdentity(ibtPath, cancellationToken);
+                if (TrackMapIdentity.From(capturedTrack).Key != TrackMapIdentity.From(sourceTrack).Key)
+                {
+                    _logger.LogWarning("The retained IBT track layout does not match {CaptureDirectory}.", directory);
+                    continue;
+                }
+
+                var captureId = Path.GetFileName(directory);
+                await TryGenerateTrackMapAsync(directory, ibtPath, captureId, cancellationToken).ConfigureAwait(false);
+                await WritePostSessionArtifactsAsync(directory, captureId, waitForIRacingExit: false, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                _logger.LogWarning(exception, "Startup track-map recovery skipped {CaptureDirectory}.", directory);
+            }
+        }
     }
 
     private async Task RecoverPendingFuelV2HistoryImportsAsync(CancellationToken cancellationToken)
@@ -2441,7 +2493,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                 await WriteCaptureSynthesisAsync(captureDirectory, captureId, cancellationToken).ConfigureAwait(false);
             }
 
-            if (_ibtOptions.Enabled && !_ibtAnalysis.HasAnalysisStatus(captureDirectory))
+            if (_ibtOptions.Enabled && _ibtAnalysis.NeedsAnalysis(captureDirectory))
             {
                 if (waitForIRacingExit)
                 {
@@ -2720,6 +2772,19 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                     ["reasons"] = string.Join(",", build.RejectionReasons)
                 });
                 operation.MarkSucceeded();
+                return Task.CompletedTask;
+            }
+
+            if (!build.Document.IsCompleteForRuntime)
+            {
+                PostSessionEvidence.Save(captureDirectory, PostSessionEvidence.Geometry, build.Document, _logger);
+                SaveTrackMapResult(captureDirectory, captureId, "rejected", "insufficient_runtime_geometry", build.Document.Quality.Reasons);
+                _events.Record("track_map_generation_rejected", new Dictionary<string, string?>
+                {
+                    ["captureId"] = captureId,
+                    ["sourcePath"] = ibtPath,
+                    ["reasons"] = string.Join(",", build.Document.Quality.Reasons)
+                });
                 return Task.CompletedTask;
             }
 

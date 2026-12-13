@@ -35,6 +35,15 @@ Suggested squash body:
 - User-data compatibility: preserve settings/history readers and the raw-capture format. The dynamic `CarIdx` reader accepts wider SDK layouts without changing existing capture semantics; Bridge facts are transient and do not promote teammate state into durable history.
 ```
 
+## Next Planned Milestone
+
+### v1.4.0 - Fuel Calculator V2
+
+The former `v1.3` Fuel V2 implementation is now available for opt-in testing
+on the active development branch. The v1.4 release remains the Fuel V2
+promotion milestone. See [Fuel Calculator V2](docs/fuel-calculator-v2.md) for
+evidence, validation and rollout details.
+
 ## Merged Mainline Milestones
 
 ### v1.2.0 - Overlay Evidence Contracts And Real-Data Validation

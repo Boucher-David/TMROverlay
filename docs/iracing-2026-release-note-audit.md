@@ -31,3 +31,44 @@ The tracked SDK availability corpus still records `FuelLevel`, `FuelLevelPct`, a
 Reviewed the current release-note index and the latest Season 3 Patch 3 Hotfix 1 before committing the Bridge live-publisher/receiver slice. The hotfix addresses only an Acura NSX GT3 EVO 22 loading issue; it has no SDK, telemetry, session-data, or fuel-contract change. The recent Patch 3 correction to late-join team/driver lap counts remains relevant and is already handled conservatively: the Bridge publisher reads only normalized live models, gates output by an authenticated session/lease plus local in-car eligibility, and emits a hard handoff/source-unavailable boundary rather than trying to infer a driver swap from a raw field.
 
 Patch 1's dynamic `CarIdx` array change remains the only relevant 2026 SDK-shape finding. The Bridge payload neither sends arrays nor chooses a `CarIdx` loop bound, so the 72-slot correction has no new Bridge wire/schema implication. Continue the existing capture/replay follow-up for populated high-index competitors; no raw-capture, durable-user-data, or Bridge fact-contract version change is required by this slice.
+
+## Fuel V2 evidence and rules from 2026-07-17
+
+### Pit-service rules — captured but deliberately not inferred
+
+Season 3 describes series-specific fuel/tire-service arrangements. Format-5 Fuel V2 capture already retains `WeekendInfo.DCRuleSet` in raw session scope and immutable history. That field is useful provenance, but it is not a verified machine-readable service-order contract. The current reader therefore keeps every value as `Unknown` for sequential/parallel timing and cannot unlock tire duration, overlap, or strategy advice from it alone.
+
+### Pace-car camera identity and factual Fuel State
+
+[Season 3 Patch 3](https://support.iracing.com/support/solutions/articles/31000179134-2026-season-3-patch-3-release-notes-2026-07-10-04-)
+notes a `CamCarIdx` correction while watching the pace car. Raw camera identity
+is therefore not a general local-driver signal. The factual Fuel V2 fallback
+accepts it only when fresh telemetry exactly matches the session-declared
+`DriverInfo.DriverCarIdx`, that driver row explicitly says `IsSpectator=false`,
+and no resolved player/focus identity conflicts. It remains a Fuel-State-only
+display fallback; strategy, burn, range, history, and every other local overlay
+continue to require normal local focus/progress.
+
+## 2026 release-note disposition
+
+| Release group | Impact | Disposition |
+| --- | --- | --- |
+| Season 1 initial, Patch 1, Patch 1 Hotfix | Car/track/tire/fuel physics and configuration updates | Live telemetry remains primary; exact layout identity intentionally splits renamed configurations rather than merging history. |
+| Season 1 Patch 2 | Added `IncidentWarningInitialLimit` and `IncidentWarningSubsequentLimit` session values | Raw `session-info/` capture retains them. Add named parsing only with a future incident/rules surface; no Fuel V2 dependency. |
+| Season 2 initial through Patch 4 Hotfix | Fuel-economy/BoP changes, pit UI, reconnect fixes | Fresh effective capacity and live clean burn outrank history; reconnect lineage/deduplication remains applicable. No published SDK schema addition requiring a V2 change. |
+| Season 3 initial | Series-specific service arrangements and pit-rule changes | Preserve `DCRuleSet` only as raw provenance; no inferred timing model. |
+| Season 3 Patch 1 | Dynamic all-car `CarIdx` arrays | Implemented above. |
+| Season 3 Patch 2 and Patch 3 | Pit-speed/rules behaviour, multi-pace starts, driver-swap/lap-count and pace-car camera fixes, corrected GT3 telemetry values | Existing raw/session capture preserves the evidence. Patch 3 now has a narrow verified session-driver/raw-camera Fuel State fallback; camera identity alone remains untrusted. Future race-control/pit-route work should use new real captures; no named SDK field change was published. |
+| Season 3 Patch 3 Hotfix 1 | Acura NSX GT3 EVO 22 loading repair | No SDK, session-data, raw-capture, or overlay-contract impact. |
+
+## Follow-up evidence to collect
+
+- The July 14 Acura and Mercedes Windows captures establish the 72-slot schema,
+  but the Acura capture has one driver and therefore cannot prove populated
+  high-index opponent rows. Collect an `irsdkLogAllCars=1` session with more
+  than 64 active entrants, then replay it through timing, relative, standings,
+  radar, and diagnostics.
+- A current Season 3 pit-service capture that records `DCRuleSet` alongside observed stationary-service counters. It may validate a future service-rules contract, but must not be converted into timing advice by label alone.
+- A multi-pace-start/late-driver-swap capture to validate the existing race-control and team-stint provenance against the fixed SDK behaviour.
+
+The offline capture-analysis and fixture-export scripts follow the same schema-driven bound, so newly captured large fields can be inspected and turned into replay fixtures without silently dropping high-index cars.

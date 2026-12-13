@@ -7513,6 +7513,8 @@ def validate_standings_contract(path: str, values: dict[str, object], failures: 
             elements = layout_elements(values.get("layout"))
             require_equal(path, "standings compact footer", next((element_text(e) for e in elements if element_role(e) == role), None),
                           "Last 1:53.112", failures)
+            settings = evidence_list(typed_dict(values.get("effectiveSettings")), "settings")
+            require_effective_setting_value(path, settings, "chrome.footer.focus-lap-times.race", True, failures)
         if slug == "zero-default-timing" and "zero/default timing placeholders filtered" not in str(values.get("source") or ""):
             failures.append(f"{path}: standings zero-default-timing source did not prove placeholder filtering")
         return

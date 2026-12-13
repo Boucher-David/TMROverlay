@@ -3031,6 +3031,14 @@ function reviewEffectiveSettingList(
       `chrome.header.time-remaining.${session}`,
       chromeEnabled(overlayState, 'header', 'Time remaining', session, true),
       session));
+    if (overlayId === 'standings') {
+      settings.push(effectiveSetting(`chrome.header.lap-progress.${session}`,
+        chromeEnabled(overlayState, 'header', 'Lap progress', session, false), session));
+    }
+    if (overlayId === 'standings' || overlayId === 'relative') {
+      settings.push(effectiveSetting(`chrome.footer.focus-lap-times.${session}`,
+        chromeEnabled(overlayState, 'footer', 'Focus lap times', session, fixtureVariant(searchParams) === 'standings-header-footer-empty'), session));
+    }
     for (const [area, options] of Object.entries(sdkChromeOptions)) {
       for (const [id, label] of options) {
         settings.push(effectiveSetting(`chrome.${area}.${id}.${session}`, chromeEnabled(overlayState, area, label, session, false), session));

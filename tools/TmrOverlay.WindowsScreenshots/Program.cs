@@ -8350,6 +8350,20 @@ internal static class Program
                 $"chrome.header.time-remaining.{session}",
                 settings.GetBooleanOption(NativeChromeHeaderTimeRemainingKey(sessionKind), defaultValue: true),
                 session);
+            if (overlayId == "standings")
+            {
+                AddEffectiveSetting(values, $"chrome.header.lap-progress.{session}",
+                    OverlayChromeSettings.ShowHeaderLapProgress(settings, sessionKind), session);
+            }
+            if (overlayId is "relative" or "standings")
+            {
+                AddEffectiveSetting(values, $"chrome.footer.focus-lap-times.{session}",
+                    OverlayChromeSettings.ShowFooterFocusLapTimes(settings, sessionKind), session);
+            }
+            foreach (var option in OverlayChromeSettings.SdkOptions)
+            {
+                AddEffectiveSetting(values, option.Key(session), OverlayChromeSettings.ShowSdkOption(settings, sessionKind, option), session);
+            }
         }
 
         if (string.Equals(overlayId, InputStateOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase))

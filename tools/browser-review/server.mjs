@@ -4584,17 +4584,20 @@ function applyReviewChrome(model, overlayId, previewMode, forceChromeOff = false
   const selected = (area, values) => sdkChromeOptions[area]
     .filter(([id, label]) => values[id] && !forceChromeOff && chromeEnabled(overlayState, area, label, session, false))
     .map(([key]) => ({ key, value: values[key], source: 'preview fixture' }));
+  const fuelSelected = session === 'race'
+    ? reviewAppState.unitSystem === 'Imperial' ? 'Fuel selected 27.7 gal' : 'Fuel selected 104.9 L'
+    : null;
   const header = {
     'session-type': session === 'qualifying' ? 'Lone Qualify' : titleCase(session),
     'race-length': session === 'race' ? '24:00:00' : null,
     'track-name': 'Gesamtstrecke 24h', weather: 'Dry', 'track-temperature': 'Track 31 C',
     'air-temperature': 'Air 22 C', rain: 'Rain 0%', wind: 'Wind NE 10 km/h',
-    'track-usage': 'Moderate Usage', 'sim-clock': 'Sim 14:24', 'local-clock': 'Local 10:00'
+    'track-usage': 'Moderate Usage', 'sim-clock': 'Sim 14:24', 'local-clock': 'Local 10:00', 'fuel-selected': fuelSelected
   };
   const footer = {
     'last-lap': 'Last 8:45.800', 'best-lap': 'Best 8:41.600',
     'last-3-laps': 'Recent 8:45.800 / 8:43.300 / 8:41.600', 'session-fastest': 'Fastest 8:08.100',
-    'session-best-delta': 'Δ best +0.382s', incidents: 'Inc 3x'
+    'session-best-delta': 'Δ best +0.382s', incidents: 'Inc 3x', 'fuel-selected': fuelSelected
   };
   const footerItems = [...(model.footerItems || []), ...selected('footer', footer)];
   return {

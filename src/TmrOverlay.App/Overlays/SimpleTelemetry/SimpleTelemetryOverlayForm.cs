@@ -437,7 +437,7 @@ internal sealed class SimpleTelemetryOverlayForm : PersistentOverlayForm, IUnitS
         OverlayChromeFooterMode footerMode)
     {
         var timeRemaining = OverlayTimingChrome.HeaderText(_settings, snapshot, _unitSystem);
-        var footer = OverlayTimingChrome.FooterItems(_settings, snapshot);
+        var footer = OverlayTimingChrome.FooterItems(_settings, snapshot, _unitSystem);
         var status = string.Equals(_definition.Id, PitServiceOverlayDefinition.Definition.Id, StringComparison.Ordinal)
             ? PitServiceOverlayViewModel.HeaderStatus(viewModel.Status)
             : viewModel.Status;

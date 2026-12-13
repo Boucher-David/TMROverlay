@@ -514,7 +514,7 @@ internal sealed class FuelCalculatorForm : PersistentOverlayForm, IUnitSystemAwa
     {
         var showStatus = OverlayChromeSettings.ShowHeaderStatus(settings, live);
         var timeRemaining = OverlayTimingChrome.HeaderText(settings, live, _unitSystem);
-        var footer = OverlayTimingChrome.FooterItems(settings, live);
+        var footer = OverlayTimingChrome.FooterItems(settings, live, _unitSystem);
         var footerMode = footer.Count > 0 ? OverlayChromeFooterMode.Always : OverlayChromeFooterMode.Never;
         return new OverlayChromeState(
             "Fuel Calculator",

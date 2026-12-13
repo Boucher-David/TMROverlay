@@ -59,6 +59,25 @@ describe('settings effect matrix', () => {
     });
   }, 15000);
 
+  it('shows selected fuel in the enabled header and footer session only', async () => {
+    await withReviewServer(async (server) => {
+      for (const patch of visibleOverlayPatches('standings')) {
+        await server.postReviewPatch(patch);
+      }
+      await server.postReviewPatch(chromePatch('standings', 'header', 'Fuel selected', true));
+      await server.postReviewPatch(chromePatch('standings', 'footer', 'Fuel selected', true));
+
+      const race = (await server.getJson(modelPath('standings', { preview: 'race' }))).model;
+      const selected = expect.objectContaining({ key: 'fuel-selected', value: 'Fuel selected 104.9 L' });
+      expect(race.headerItems).toContainEqual(selected);
+      expect(race.footerItems).toContainEqual(selected);
+
+      const practice = (await server.getJson(modelPath('standings', { preview: 'practice' }))).model;
+      expect(practice.headerItems).not.toContainEqual(selected);
+      expect(practice.footerItems || []).not.toContainEqual(selected);
+    });
+  });
+
   it('requires effective-settings source evidence for every exposed content toggle', async () => {
     await withReviewServer(async (server) => {
       const initialConfig = await settingsConfig(server);

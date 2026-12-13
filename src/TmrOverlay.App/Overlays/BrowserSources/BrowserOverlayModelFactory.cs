@@ -296,7 +296,7 @@ internal sealed class BrowserOverlayModelFactory
         var sdkHeaders = OverlayTimingChrome.SdkHeaderItems(overlay, snapshot, unitSystem);
         var headers = sdkHeaders.Count == 0 ? model.HeaderItems :
             [.. model.HeaderItems ?? [], .. sdkHeaders.Select(ToBrowserHeaderItem)];
-        var footer = OverlayTimingChrome.FooterItems(overlay, snapshot);
+        var footer = OverlayTimingChrome.FooterItems(overlay, snapshot, unitSystem);
         return model with
         {
             HeaderItems = headers,

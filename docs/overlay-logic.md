@@ -19,6 +19,10 @@ They should be updated whenever overlay behavior, telemetry derivation, analysis
 - [Car Radar Logic](car-radar-logic.md)
 - [Gap To Leader Logic](gap-to-leader-logic.md)
 
+## Fuel selected
+
+Eligible overlays offer **Fuel selected** as an opt-in header and footer item. It shows the local car's `PitSvFuel` in the configured units while the SDK fuel-fill selection is set in `PitSvFlags`. A positive amount can remain in the SDK after the checkbox clears, so the item follows the selection flag. The bridge includes the source and car index with the displayed amount.
+
 ## Input State graph
 
 The collector retains up to nine seconds of ordered throttle, brake, clutch, and ABS samples from the local car. A render or LAN request reads the same history for the current telemetry sequence. The trace uses elapsed positions on a fixed time axis and leaves breaks for missing input intervals. Windows and the browser aim for a 33 ms refresh. The browser preserves the backing canvas and both renderers reuse the static grid. Screenshot fixtures continue to support the legacy evenly spaced representation.

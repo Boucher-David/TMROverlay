@@ -34,7 +34,8 @@ public sealed class OverlaySdkChromeTests
                 [OverlayChromeSettings.Wind] = "Wind E 18 km/h",
                 [OverlayChromeSettings.TrackUsage] = "Moderately low",
                 [OverlayChromeSettings.SimClock] = $"Sim {new TimeOnly(14, 24).ToString("t", CultureInfo.CurrentCulture)}",
-                [OverlayChromeSettings.LocalClock] = $"Local {Now.ToLocalTime().ToString("t", CultureInfo.CurrentCulture)}"
+                [OverlayChromeSettings.LocalClock] = $"Local {Now.ToLocalTime().ToString("t", CultureInfo.CurrentCulture)}",
+                [OverlayChromeSettings.HeaderFuelSelected] = "Fuel selected 104.9 L"
             };
         Assert.Equal(OverlayChromeSettings.SdkOptions.Count(option => option.Area == "header"), expected.Count);
 
@@ -63,7 +64,8 @@ public sealed class OverlaySdkChromeTests
             [OverlayChromeSettings.RecentLaps] = ("Recent 8:45.800 / 8:43.300 / 8:41.600", "CarIdxLastLapTime/CarIdxLapCompleted"),
             [OverlayChromeSettings.SessionFastest] = ("Fastest 47.192", "ResultsFastestLap.FastestTime"),
             [OverlayChromeSettings.SessionBestDelta] = ("Δ best +0.382s", "LapDeltaToSessionBestLap"),
-            [OverlayChromeSettings.Incidents] = ("Inc 3x", "PlayerCarTeamIncidentCount")
+            [OverlayChromeSettings.Incidents] = ("Inc 3x", "PlayerCarTeamIncidentCount"),
+            [OverlayChromeSettings.FooterFuelSelected] = ("Fuel selected 104.9 L", "PitSvFuel/PitSvFlags")
         };
         Assert.Equal(OverlayChromeSettings.SdkOptions.Count(option => option.Area == "footer"), expected.Count);
 
@@ -91,6 +93,26 @@ public sealed class OverlaySdkChromeTests
         var invalidDelta = snapshot with { LatestSample = snapshot.LatestSample! with { LapDeltaToSessionBestLapOk = false } };
         var localItem = Assert.Single(OverlayTimingChrome.FooterItems(remoteSettings, invalidDelta));
         Assert.Equal("Inc 3x", localItem.Value);
+    }
+
+    [Fact]
+    public void SelectedFuelUsesTheLocalRequestAndClearsWhenTheFlagIsOff()
+    {
+        var snapshot = Snapshot();
+        var settings = Selected("fuel-calculator", OverlayChromeSettings.HeaderFuelSelected, OverlayChromeSettings.FooterFuelSelected);
+        Assert.Equal("Fuel selected 27.7 gal", Assert.Single(OverlayTimingChrome.FooterItems(settings, snapshot, "Imperial")).Value);
+        Assert.Equal(42, Assert.Single(OverlayTimingChrome.SdkHeaderItems(settings, snapshot, "Metric")).CarIdx);
+
+        var deselected = snapshot with { LatestSample = snapshot.LatestSample! with { PitServiceFlags = 0 } };
+        Assert.Empty(OverlayTimingChrome.SdkHeaderItems(settings, deselected, "Metric"));
+        Assert.Empty(OverlayTimingChrome.FooterItems(settings, deselected));
+
+        var spectating = snapshot with
+        {
+            LatestSample = snapshot.LatestSample! with { IsOnTrack = false, IsInGarage = false, PlayerCarInPitStall = false }
+        };
+        Assert.Empty(OverlayTimingChrome.SdkHeaderItems(settings, spectating, "Metric"));
+        Assert.Empty(OverlayTimingChrome.FooterItems(settings, spectating));
     }
 
     [Fact]

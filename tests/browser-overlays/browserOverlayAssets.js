@@ -713,11 +713,11 @@ export const sdkChromeOptions = {
     ['session-type', 'Session type'], ['race-length', 'Race length'], ['laps-remaining', 'Laps remaining'],
     ['track-name', 'Track name'], ['weather', 'Weather'], ['track-temperature', 'Track temperature'],
     ['air-temperature', 'Air temperature'], ['rain', 'Rain'], ['wind', 'Wind'], ['track-usage', 'Track usage'],
-    ['sim-clock', 'Sim clock'], ['local-clock', 'Local clock']
+    ['sim-clock', 'Sim clock'], ['local-clock', 'Local clock'], ['fuel-selected', 'Fuel selected']
   ],
   footer: [
     ['last-lap', 'Last lap'], ['best-lap', 'Best lap'], ['last-3-laps', 'Last 3 laps'],
-    ['session-fastest', 'Session fastest'], ['session-best-delta', 'Live delta to session best'], ['incidents', 'Incidents']
+    ['session-fastest', 'Session fastest'], ['session-best-delta', 'Live delta to session best'], ['incidents', 'Incidents'], ['fuel-selected', 'Fuel selected']
   ]
 };
 

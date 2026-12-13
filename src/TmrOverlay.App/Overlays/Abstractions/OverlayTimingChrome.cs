@@ -3,6 +3,7 @@ using TmrOverlay.App.Overlays.SessionWeather;
 using TmrOverlay.App.Overlays.SimpleTelemetry;
 using TmrOverlay.App.Overlays.Standings;
 using TmrOverlay.Core.Overlays;
+using TmrOverlay.Core.PitService;
 using TmrOverlay.Core.Settings;
 using TmrOverlay.Core.Telemetry.Live;
 
@@ -102,6 +103,10 @@ internal static class OverlayTimingChrome
         {
             Add(OverlayChromeSettings.LocalClock, $"Local {updatedAt.ToLocalTime().ToString("t", CultureInfo.CurrentCulture)}", "host-local-clock");
         }
+        if (SelectedFuelItem(settings, snapshot, session, OverlayChromeSettings.HeaderFuelSelected, unitSystem) is { } fuel)
+        {
+            items.Add(fuel);
+        }
 
         return items;
 
@@ -114,7 +119,8 @@ internal static class OverlayTimingChrome
         }
     }
 
-    public static IReadOnlyList<OverlayTimingChromeItem> FooterItems(OverlaySettings settings, LiveTelemetrySnapshot snapshot)
+    public static IReadOnlyList<OverlayTimingChromeItem> FooterItems(
+        OverlaySettings settings, LiveTelemetrySnapshot snapshot, string unitSystem = "Metric")
     {
         var session = OverlayAvailabilityEvaluator.CurrentSessionKind(snapshot);
         var combined = OverlayChromeSettings.ShowFooterFocusLapTimes(settings, session);
@@ -171,6 +177,10 @@ internal static class OverlayTimingChrome
         {
             AddLapTime("sessionFastestLap", "Fastest", fastest.FastestTimeSeconds, "ResultsFastestLap.FastestTime", fastest.CarIdx);
         }
+        if (SelectedFuelItem(settings, snapshot, session, OverlayChromeSettings.FooterFuelSelected, unitSystem) is { } fuel)
+        {
+            items.Add(fuel);
+        }
 
         return items;
 
@@ -184,6 +194,23 @@ internal static class OverlayTimingChrome
                 items.Add(new(key, $"{label} {time}", source, carIdx));
             }
         }
+    }
+
+    private static OverlayTimingChromeItem? SelectedFuelItem(
+        OverlaySettings settings, LiveTelemetrySnapshot snapshot, OverlaySessionKind? session,
+        OverlayChromeSettings.SdkOption option, string unitSystem)
+    {
+        if (!OverlayChromeSettings.ShowSdkOption(settings, session, option)
+            || snapshot.LatestSample is not { PlayerCarIdx: >= 0 and var car, PitServiceFuelLiters: > 0d and var liters } sample
+            || (!sample.IsOnTrack && !sample.IsInGarage && !sample.PlayerCarInPitStall)
+            || !PitServiceRequestFlags.Decode(sample.PitServiceFlags).Fuel
+            || !double.IsFinite(liters))
+        {
+            return null;
+        }
+
+        var amount = SimpleTelemetryOverlayViewModel.FormatFuelVolume(liters, unitSystem);
+        return new OverlayTimingChromeItem(option.Id, $"Fuel selected {amount}", "PitSvFuel/PitSvFlags", car);
     }
 
     private static string? TemperatureLabel(string label, double? celsius, string unitSystem)

@@ -689,7 +689,7 @@
           "surfaces": ["browserReview", "localhostObs", "windowsNative"],
           "artifacts": ["settings/standings/header.png", "settings/standings/footer.png"],
           "testFiles": ["tests/TmrOverlay.App.Tests/Overlays/OverlaySdkChromeTests.cs", "tests/browser-overlays/dataContractSettingsMapping.test.js"],
-          "assertions": ["all eligible overlays offer the same opt-in SDK fields", "freshness, session type and focus scope gate the selected fields", "localhost and LAN display models preserve the source of each shown value"]
+          "assertions": ["all eligible overlays offer the same opt-in SDK fields", "freshness, session type and focus scope gate the selected fields", "localhost and LAN display models preserve the source of each shown value", "the selected fuel amount follows the local fuel-fill checkbox and configured units"]
         },
         {
           "id": "standings-practice-no-results-stability",

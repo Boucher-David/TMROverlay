@@ -22,16 +22,19 @@ internal static class OverlayChromeSettings
     public static readonly SdkOption TrackTemperature = new("header", "track-temperature", "Track temperature");
     public static readonly SdkOption AirTemperature = new("header", "air-temperature", "Air temperature");
     public static readonly SdkOption Rain = new("header", "rain", "Rain");
+    public static readonly SdkOption HeaderFuelSelected = new("header", "fuel-selected", "Fuel selected");
     public static readonly SdkOption LastLap = new("footer", "last-lap", "Last lap");
     public static readonly SdkOption BestLap = new("footer", "best-lap", "Best lap");
     public static readonly SdkOption RecentLaps = new("footer", "last-3-laps", "Last 3 laps");
     public static readonly SdkOption SessionFastest = new("footer", "session-fastest", "Session fastest");
     public static readonly SdkOption SessionBestDelta = new("footer", "session-best-delta", "Live delta to session best");
     public static readonly SdkOption Incidents = new("footer", "incidents", "Incidents");
+    public static readonly SdkOption FooterFuelSelected = new("footer", "fuel-selected", "Fuel selected");
 
     public static IReadOnlyList<SdkOption> SdkOptions { get; } =
         [SessionType, RaceLength, LapsRemaining, TrackName, Weather, TrackTemperature, AirTemperature, Rain, Wind, TrackUsage,
-            SimClock, LocalClock, LastLap, BestLap, RecentLaps, SessionFastest, SessionBestDelta, Incidents];
+            SimClock, LocalClock, HeaderFuelSelected, LastLap, BestLap, RecentLaps, SessionFastest, SessionBestDelta,
+            Incidents, FooterFuelSelected];
 
     private static readonly string[] SessionKeys = ["test", "practice", "qualifying", "race"];
 

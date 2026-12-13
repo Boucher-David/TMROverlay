@@ -670,7 +670,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
 
         var headerText = BuildHeaderText(_settings, snapshot, HeaderStatusFor(_kind, model.Status), _unitSystem);
         var showHeader = !string.IsNullOrWhiteSpace(headerText);
-        var footer = OverlayTimingChrome.FooterItems(_settings, snapshot);
+        var footer = OverlayTimingChrome.FooterItems(_settings, snapshot, _unitSystem);
         return model with
         {
             HeaderText = headerText,

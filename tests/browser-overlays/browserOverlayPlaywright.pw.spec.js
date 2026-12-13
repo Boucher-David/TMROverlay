@@ -921,15 +921,16 @@ test.describe('browser overlay Playwright integration', () => {
     await expect(page.locator('.chrome-head')).toHaveText(['Item', 'Practice', 'Qualifying', 'Race']);
     await expect(page.locator('.chrome-row-label')).toHaveText([
       'Time remaining', 'Session type', 'Race length', 'Laps remaining', 'Track name', 'Weather',
-      'Track temperature', 'Air temperature', 'Rain', 'Wind', 'Track usage', 'Sim clock', 'Local clock'
+      'Track temperature', 'Air temperature', 'Rain', 'Wind', 'Track usage', 'Sim clock', 'Local clock', 'Fuel selected'
     ]);
     const localClock = page.locator('.chrome-row-label').filter({ hasText: /^Local clock$/ });
     await expect(localClock).toBeInViewport();
+    await expect(page.locator('.chrome-row-label').filter({ hasText: /^Fuel selected$/ })).toBeInViewport();
 
     await page.getByRole('tab', { name: 'Footer' }).click();
     await expect(page.locator('.region-segment.active')).toHaveText('Footer');
     await expect(page.locator('.chrome-row-label')).toHaveText([
-      'Last lap', 'Best lap', 'Last 3 laps', 'Session fastest', 'Live delta to session best', 'Incidents'
+      'Last lap', 'Best lap', 'Last 3 laps', 'Session fastest', 'Live delta to session best', 'Incidents', 'Fuel selected'
     ]);
     const raceIncidents = page.locator('button[data-matrix-kind="pit-service.footer"][data-row-key="incidents"][data-column-key="race"]');
     await expect(raceIncidents).toHaveAttribute('aria-pressed', 'false');

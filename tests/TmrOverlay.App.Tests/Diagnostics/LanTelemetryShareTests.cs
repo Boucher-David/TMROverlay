@@ -57,7 +57,7 @@ public sealed class LanTelemetryShareTests
             ResolvedBaselineHistoryRoot = storage.BaselineHistoryRoot
         });
         var service = new LanTelemetryShare(
-            new FixedTelemetry(live),
+            new FreshTelemetry(live),
             capture,
             new BrowserOverlayModelFactory(history),
             new AppSettingsStore(storage),
@@ -96,8 +96,9 @@ public sealed class LanTelemetryShareTests
                 .GetProperty("latestSample").GetProperty("fuelUsePerHourKg").GetString());
             Assert.NotEmpty(json.RootElement.GetProperty("overlayModels").EnumerateObject());
             var capturedStrategy = json.RootElement.GetProperty("live").GetProperty("tireCrossover");
-            var displayedStrategy = json.RootElement.GetProperty("overlayModels").GetProperty("pit-wall")
-                .GetProperty("model").GetProperty("pitWall").GetProperty("tireCrossover");
+            var pitWall = json.RootElement.GetProperty("overlayModels").GetProperty("pit-wall")
+                .GetProperty("model").GetProperty("pitWall");
+            Assert.True(pitWall.TryGetProperty("tireCrossover", out var displayedStrategy), pitWall.GetRawText());
             Assert.Equal("Wet option worth assessing", capturedStrategy.GetProperty("status").GetString());
             Assert.Equal(capturedStrategy.GetRawText(), displayedStrategy.GetRawText());
             Assert.Single(capturedStrategy.GetProperty("audit").GetProperty("laps").EnumerateArray());
@@ -165,8 +166,8 @@ public sealed class LanTelemetryShareTests
         writer.Write(new byte[36 + 16]);
     }
 
-    private sealed record FixedTelemetry(LiveTelemetrySnapshot Value) : ILiveTelemetrySource
+    private sealed record FreshTelemetry(LiveTelemetrySnapshot Value) : ILiveTelemetrySource
     {
-        public LiveTelemetrySnapshot Snapshot() => Value;
+        public LiveTelemetrySnapshot Snapshot() => Value with { LastUpdatedAtUtc = DateTimeOffset.UtcNow };
     }
 }

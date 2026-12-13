@@ -351,19 +351,34 @@ public sealed class OverlayBridgePublicationProjectorTests
     {
         var store = new LiveTelemetryStore();
         var startedAtUtc = DateTimeOffset.Parse("2026-07-18T20:00:00Z");
+        var template = CreateTelemetrySample();
         for (var completedLap = 0; completedLap <= 4; completedLap++)
         {
-            store.RecordFrame(CreateTelemetrySample() with
+            var seconds = completedLap * 90d;
+            var remainingLiters = 50d - completedLap * 3d;
+            store.RecordFrame(template with
             {
-                CapturedAtUtc = startedAtUtc.AddSeconds(completedLap * 90d),
-                SessionTime = completedLap * 90d,
-                Lap = completedLap,
+                CapturedAtUtc = startedAtUtc.AddSeconds(seconds - 1d),
+                SessionTime = seconds - 1d,
+                LapCompleted = completedLap - 1,
+                LapDistPct = 0.99d,
+                TeamLapCompleted = completedLap - 1,
+                TeamLapDistPct = 0.99d,
+                FuelLevelLiters = remainingLiters + 0.02d,
+                FuelLevelPercent = (remainingLiters + 0.02d) / 100d,
+                PlayerTrackSurface = completedLap == 3 ? 0 : 3
+            });
+            store.RecordFrame(template with
+            {
+                CapturedAtUtc = startedAtUtc.AddSeconds(seconds),
+                SessionTime = seconds,
                 LapCompleted = completedLap,
-                LapDistPct = 0.25d,
+                LapDistPct = 0d,
                 TeamLapCompleted = completedLap,
-                TeamLapDistPct = 0.25d,
-                FuelLevelLiters = 50d - completedLap * 3d,
-                FuelLevelPercent = (50d - completedLap * 3d) / 100d
+                TeamLapDistPct = 0d,
+                FuelLevelLiters = remainingLiters,
+                FuelLevelPercent = remainingLiters / 100d,
+                PlayerTrackSurface = 3
             });
         }
 

@@ -5,10 +5,11 @@ namespace TmrOverlay.Core.Telemetry.Live;
 internal sealed class LiveFuelPerLapWindowEstimator
 {
     private const int GreenSessionState = 4;
+    private const int OffTrackSurface = 0;
     private const int OnTrackSurface = 3;
+    private const double FinishLineApproach = 0.90d;
+    private const double StartLineExit = 0.10d;
     private const int MaximumSampleCount = 10;
-    private const double MinimumMeasuredLapProgress = 0.95d;
-    private const double MaximumMeasuredLapProgress = 1.25d;
     private const double MinimumFuelBurnLiters = 0.05d;
     private const double MaximumFuelBurnLitersPerLap = 40d;
     private const double MinimumLapSeconds = 20d;
@@ -16,7 +17,9 @@ internal sealed class LiveFuelPerLapWindowEstimator
 
     private readonly Queue<LiveFuelPerLapAcceptedSample> _cleanSamples = new();
     private readonly LiveFuelPerLapWindowOptions _options;
-    private FuelLapAnchor? _cleanAnchor;
+    private LapObservation? _previous;
+    private LapObservation? _lapStart;
+    private bool _hadOffTrackTime;
     private FuelEdgeAnchor? _edgeAnchor;
 
     public LiveFuelPerLapWindowEstimator(LiveFuelPerLapWindowOptions? options = null)
@@ -27,7 +30,7 @@ internal sealed class LiveFuelPerLapWindowEstimator
     public void Reset()
     {
         _cleanSamples.Clear();
-        _cleanAnchor = null;
+        ResetLap();
         _edgeAnchor = null;
     }
 
@@ -36,61 +39,117 @@ internal sealed class LiveFuelPerLapWindowEstimator
         var classification = Classify(sample);
         TrackEdgeFuel(sample, classification);
 
-        if (classification != LiveFuelBurnBucket.CleanRace)
+        if (classification == LiveFuelBurnBucket.GreenDriving && ReadObservation(sample) is { } current)
         {
-            _cleanAnchor = null;
-            return BuildWindow();
+            RecordLapObservation(current);
+        }
+        else
+        {
+            ResetLap();
         }
 
-        if (!TryReadCleanState(sample, out var progress, out var fuelLevel))
-        {
-            _cleanAnchor = null;
-            return BuildWindow();
-        }
-
-        if (_cleanAnchor is not { } anchor)
-        {
-            _cleanAnchor = new FuelLapAnchor(progress, fuelLevel, sample.SessionTime);
-            return BuildWindow();
-        }
-
-        var progressDelta = progress - anchor.ProgressLaps;
-        if (progressDelta < 0d)
-        {
-            _cleanAnchor = new FuelLapAnchor(progress, fuelLevel, sample.SessionTime);
-            return BuildWindow();
-        }
-
-        if (progressDelta < MinimumMeasuredLapProgress)
-        {
-            return BuildWindow();
-        }
-
-        var elapsedSeconds = sample.SessionTime - anchor.SessionTimeSeconds;
-        var fuelDelta = anchor.FuelLevelLiters - fuelLevel;
-        if (progressDelta <= MaximumMeasuredLapProgress
-            && elapsedSeconds is >= MinimumLapSeconds and <= MaximumLapSeconds
-            && fuelDelta >= MinimumFuelBurnLiters)
-        {
-            var fuelPerLap = fuelDelta / progressDelta;
-            if (IsPositiveFinite(fuelPerLap) && fuelPerLap <= MaximumFuelBurnLitersPerLap)
-            {
-                _cleanSamples.Enqueue(new LiveFuelPerLapAcceptedSample(
-                    FuelPerLapLiters: fuelPerLap,
-                    ProgressDeltaLaps: progressDelta,
-                    FuelUsedLiters: fuelDelta,
-                    ElapsedSeconds: elapsedSeconds,
-                    StartedAtSessionTimeSeconds: anchor.SessionTimeSeconds,
-                    CompletedAtSessionTimeSeconds: sample.SessionTime));
-                while (_cleanSamples.Count > MaximumSampleCount)
-                {
-                    _cleanSamples.Dequeue();
-                }
-            }
-        }
-
-        _cleanAnchor = new FuelLapAnchor(progress, fuelLevel, sample.SessionTime);
         return BuildWindow();
+    }
+
+    private void RecordLapObservation(LapObservation current)
+    {
+        var previousObservation = _previous;
+        _previous = current;
+        if (previousObservation is not { } previous)
+        {
+            return;
+        }
+
+        var lapDelta = current.LapCompleted - previous.LapCompleted;
+        if (lapDelta < 0 || lapDelta > 1 || current.SessionTimeSeconds < previous.SessionTimeSeconds)
+        {
+            _lapStart = null;
+            _hadOffTrackTime = false;
+            return;
+        }
+
+        _hadOffTrackTime |= current.IsOffTrack;
+        if (lapDelta == 0)
+        {
+            return;
+        }
+
+        // The SDK lap counter proves a crossing. When progress is available,
+        // reject a counter change well past the line and interpolate closely
+        // spaced observations across it. With only the counter, use its tick.
+        if (current.LapDistance is > StartLineExit)
+        {
+            _lapStart = null;
+            _hadOffTrackTime = false;
+            return;
+        }
+
+        var crossing = StartFinishCrossing(previous, current);
+        if (_lapStart is { } start && start.LapCompleted + 1 == crossing.LapCompleted)
+        {
+            RecordCompletedLap(start, crossing);
+        }
+
+        _lapStart = crossing;
+        _hadOffTrackTime = current.IsOffTrack;
+    }
+
+    private void RecordCompletedLap(LapObservation start, LapObservation finish)
+    {
+        var elapsedSeconds = finish.SessionTimeSeconds - start.SessionTimeSeconds;
+        var fuelUsedLiters = start.FuelLevelLiters - finish.FuelLevelLiters;
+        if (elapsedSeconds is < MinimumLapSeconds or > MaximumLapSeconds
+            || fuelUsedLiters is < MinimumFuelBurnLiters or > MaximumFuelBurnLitersPerLap)
+        {
+            return;
+        }
+
+        _cleanSamples.Enqueue(new LiveFuelPerLapAcceptedSample(
+            FuelPerLapLiters: fuelUsedLiters,
+            ProgressDeltaLaps: 1d,
+            FuelUsedLiters: fuelUsedLiters,
+            ElapsedSeconds: elapsedSeconds,
+            StartedAtSessionTimeSeconds: start.SessionTimeSeconds,
+            CompletedAtSessionTimeSeconds: finish.SessionTimeSeconds)
+        {
+            CompletedLapNumber = finish.LapCompleted,
+            HadOffTrackTime = _hadOffTrackTime,
+            FuelStartLiters = start.FuelLevelLiters,
+            StartedAtUtc = start.CapturedAtUtc,
+            CompletedAtUtc = finish.CapturedAtUtc
+        });
+        while (_cleanSamples.Count > MaximumSampleCount)
+        {
+            _cleanSamples.Dequeue();
+        }
+    }
+
+    private static LapObservation StartFinishCrossing(LapObservation previous, LapObservation current)
+    {
+        if (previous.LapDistance is not >= FinishLineApproach
+            || current.LapDistance is not { } afterLine)
+        {
+            return current;
+        }
+
+        var beforeLine = 1d - previous.LapDistance.Value;
+        var total = beforeLine + afterLine;
+        var fraction = total > 0d ? beforeLine / total : 1d;
+        return current with
+        {
+            SessionTimeSeconds = previous.SessionTimeSeconds
+                + fraction * (current.SessionTimeSeconds - previous.SessionTimeSeconds),
+            FuelLevelLiters = previous.FuelLevelLiters
+                + fraction * (current.FuelLevelLiters - previous.FuelLevelLiters),
+            CapturedAtUtc = previous.CapturedAtUtc + (current.CapturedAtUtc - previous.CapturedAtUtc) * fraction
+        };
+    }
+
+    private void ResetLap()
+    {
+        _previous = null;
+        _lapStart = null;
+        _hadOffTrackTime = false;
     }
 
     private LiveFuelPerLapWindow BuildWindow()
@@ -167,7 +226,7 @@ internal sealed class LiveFuelPerLapWindowEstimator
             return LiveFuelBurnBucket.PitOrEdge;
         }
 
-        if (sample.PlayerTrackSurface is not null && sample.PlayerTrackSurface != OnTrackSurface)
+        if (sample.PlayerTrackSurface is not (null or OnTrackSurface or OffTrackSurface))
         {
             return LiveFuelBurnBucket.Degraded;
         }
@@ -179,7 +238,7 @@ internal sealed class LiveFuelPerLapWindowEstimator
             return LiveFuelBurnBucket.Degraded;
         }
 
-        return LiveFuelBurnBucket.CleanRace;
+        return LiveFuelBurnBucket.GreenDriving;
     }
 
     private void TrackEdgeFuel(HistoricalTelemetrySample sample, LiveFuelBurnBucket classification)
@@ -214,37 +273,30 @@ internal sealed class LiveFuelPerLapWindowEstimator
         _edgeAnchor = new FuelEdgeAnchor(sample.FuelLevelLiters, classification, formationFuel, pitOrEdgeFuel);
     }
 
-    private static bool TryReadCleanState(
-        HistoricalTelemetrySample sample,
-        out double progress,
-        out double fuelLevel)
+    private static LapObservation? ReadObservation(HistoricalTelemetrySample sample)
     {
-        progress = 0d;
-        fuelLevel = sample.FuelLevelLiters;
-        if (!IsPositiveFinite(fuelLevel))
-        {
-            return false;
-        }
-
         var lapCompleted = sample.TeamLapCompleted is >= 0
             ? sample.TeamLapCompleted
-            : sample.LapCompleted is >= 0
-                ? sample.LapCompleted
-                : null;
-        var lapDistPct = sample.TeamLapDistPct is { } teamLapDistPct && IsFinite(teamLapDistPct) && teamLapDistPct >= 0d
-            ? teamLapDistPct
-            : sample.LapDistPct;
-        if (lapCompleted is not { } completed
-            || !IsFinite(lapDistPct)
-            || lapDistPct < 0d
-            || lapDistPct > 1.000001d)
+            : sample.LapCompleted;
+        if (lapCompleted is not >= -1)
         {
-            return false;
+            return null;
         }
 
-        progress = completed + Math.Clamp(lapDistPct, 0d, 1d);
-        return true;
+        var lapDistPct = sample.TeamLapDistPct is { } teamLapDistPct && IsValidLapDistance(teamLapDistPct)
+            ? teamLapDistPct
+            : sample.LapDistPct;
+        var distance = IsValidLapDistance(lapDistPct) ? Math.Clamp(lapDistPct, 0d, 1d) : (double?)null;
+        return new LapObservation(
+            lapCompleted.Value,
+            distance,
+            sample.FuelLevelLiters,
+            sample.SessionTime,
+            sample.CapturedAtUtc,
+            sample.PlayerTrackSurface == OffTrackSurface);
     }
+
+    private static bool IsValidLapDistance(double value) => value is >= 0d and <= 1.000001d;
 
     private static bool IsPositiveFinite(double value)
     {
@@ -256,10 +308,13 @@ internal sealed class LiveFuelPerLapWindowEstimator
         return !double.IsNaN(value) && !double.IsInfinity(value);
     }
 
-    private sealed record FuelLapAnchor(
-        double ProgressLaps,
+    private readonly record struct LapObservation(
+        int LapCompleted,
+        double? LapDistance,
         double FuelLevelLiters,
-        double SessionTimeSeconds);
+        double SessionTimeSeconds,
+        DateTimeOffset CapturedAtUtc,
+        bool IsOffTrack);
 
     private sealed record FuelEdgeAnchor(
         double FuelLevelLiters,
@@ -283,9 +338,8 @@ internal sealed record LiveFuelPerLapWindow(
     double? FormationFuelUsedLiters,
     double? PitOrEdgeFuelUsedLiters)
 {
-    // Keep the absence of accepted laps explicit. V2 consumers must not
-    // reconstruct a clean-lap window from V1's aggregate burn fields: those
-    // lose the accepted span and the pit/edge context that qualify it.
+    // CleanSamples is the existing capture/diagnostics name for accepted
+    // green running. A completed lap can include off-track time.
     public static LiveFuelPerLapWindow Empty { get; } = new(
         Last: null,
         FiveLapAverage: null,
@@ -343,13 +397,20 @@ internal sealed record LiveFuelPerLapAcceptedSample(
     double FuelUsedLiters,
     double ElapsedSeconds,
     double StartedAtSessionTimeSeconds,
-    double CompletedAtSessionTimeSeconds);
+    double CompletedAtSessionTimeSeconds)
+{
+    public int? CompletedLapNumber { get; init; }
+    public bool? HadOffTrackTime { get; init; }
+    public double? FuelStartLiters { get; init; }
+    public DateTimeOffset? StartedAtUtc { get; init; }
+    public DateTimeOffset? CompletedAtUtc { get; init; }
+}
 
 internal enum LiveFuelBurnBucket
 {
     Unavailable,
     Formation,
-    CleanRace,
+    GreenDriving,
     Degraded,
     PitOrEdge
 }

@@ -154,7 +154,7 @@ In practice and qualifying sessions, the overlay can show one observational usag
 - Practice: `Practice Usage`.
 - Qualifying: `Quali Usage`.
 
-The row shows rolling measured completed-lap minimum, average, maximum, and sample count. It stays in `waiting for completed lap` until the measured green-lap estimator has at least one valid sample.
+The row shows rolling measured completed-lap minimum, average, maximum, and sample count. A measurement uses the fuel level at consecutive SDK start/finish crossings. Joining mid-lap, a pit stop, or a localized telemetry reset requires another complete interval. Off-track time within an otherwise valid lap is retained in the diagnostics and has no effect on fuel usage or confidence. The row stays in `waiting for completed lap` until the estimator has at least one valid sample.
 
 This row is not a strategy recommendation. It does not use partial-lap burn, instantaneous `FuelUsePerHour`, or historical fallback data, and it does not enable rhythm, tire, or pit-stop advice.
 

@@ -18,6 +18,7 @@ namespace TmrOverlay.App.Telemetry;
 internal sealed class FuelV2CaptureRecorder : IFuelV2CurrentSessionEvidenceSource
 {
     private const int GreenSessionState = 4;
+    private const int OffTrackSurface = 0;
     private const int OnTrackSurface = 3;
     private const double MinimumAcceptedLapProgress = 0.95d;
     private const double MaximumAcceptedLapProgress = 1.25d;
@@ -150,6 +151,7 @@ internal sealed class FuelV2CaptureRecorder : IFuelV2CurrentSessionEvidenceSourc
     private int? _lastDriverChangeLapStatus;
     private FuelV2SessionScopeSample? _latestSessionScope;
     private FuelAnchor? _cleanLapAnchor;
+    private DateTimeOffset? _lastRecordedLapAtUtc;
     private FuelAnchor? _currentLapAnchor;
     private SectorAnchor? _sectorAnchor;
     private PitWindowBuilder? _activePitWindow;
@@ -277,6 +279,7 @@ internal sealed class FuelV2CaptureRecorder : IFuelV2CurrentSessionEvidenceSourc
         _lastDriverChangeLapStatus = null;
         _latestSessionScope = null;
         _cleanLapAnchor = null;
+        _lastRecordedLapAtUtc = null;
         _currentLapAnchor = null;
         _sectorAnchor = null;
         _activePitWindow = null;
@@ -406,7 +409,8 @@ internal sealed class FuelV2CaptureRecorder : IFuelV2CurrentSessionEvidenceSourc
             RecordRaceControl(sample, models);
             RecordWeather(models.Weather);
             RecordPitService(models.PitService);
-            TrackLapBurnWindow(sample, progress, currentFuel, contextFlags, capturedAtUtc);
+            RecordCompletedLapBurn(snapshot.FuelPerLapWindow);
+            TrackRejectedLapBurnWindow(sample, progress, currentFuel, contextFlags, capturedAtUtc);
             TrackSectorBurn(sample, models, progress, currentFuel, contextFlags, capturedAtUtc);
             TrackStationaryServiceObservation(sample, models, currentFuel, capturedAtUtc);
             TrackPitRoute(snapshot, sample, models, currentFuel, capturedAtUtc);
@@ -896,7 +900,48 @@ internal sealed class FuelV2CaptureRecorder : IFuelV2CurrentSessionEvidenceSourc
         }
     }
 
-    private void TrackLapBurnWindow(
+    private void RecordCompletedLapBurn(LiveFuelPerLapWindow window)
+    {
+        if (window.CleanSamples.LastOrDefault() is not
+            {
+                CompletedLapNumber: { } lapNumber,
+                StartedAtUtc: { } startedAtUtc,
+                CompletedAtUtc: { } completedAtUtc,
+                FuelStartLiters: { } fuelStartLiters
+            } lap
+            || startedAtUtc < _startedAtUtc
+            || completedAtUtc <= _lastRecordedLapAtUtc)
+        {
+            return;
+        }
+
+        _lastRecordedLapAtUtc = completedAtUtc;
+        _acceptedLapBurnWindowCount++;
+        if (_acceptedLapBurnWindows.Count >= _options.MaxAcceptedLapWindows)
+        {
+            return;
+        }
+
+        _acceptedLapBurnWindows.Add(new FuelV2LapBurnWindowSample(
+            StartedAtUtc: startedAtUtc,
+            CompletedAtUtc: completedAtUtc,
+            StartedAtSessionTimeSeconds: Round(lap.StartedAtSessionTimeSeconds),
+            CompletedAtSessionTimeSeconds: Round(lap.CompletedAtSessionTimeSeconds),
+            StartProgressLaps: lapNumber - 1,
+            EndProgressLaps: lapNumber,
+            ProgressDeltaLaps: 1d,
+            FuelStartLiters: Round(fuelStartLiters),
+            FuelEndLiters: Round(fuelStartLiters - lap.FuelUsedLiters),
+            FuelUsedLiters: Round(lap.FuelUsedLiters),
+            FuelPerLapLiters: Round(lap.FuelPerLapLiters),
+            AcceptedForBaseline: true,
+            RejectionReason: null,
+            ContextFlags: lap.HadOffTrackTime == true
+                ? ["fuel-known", "clean-race", "off-track-surface"]
+                : ["fuel-known", "clean-race"]));
+    }
+
+    private void TrackRejectedLapBurnWindow(
         HistoricalTelemetrySample? sample,
         LapProgress? progress,
         double? currentFuel,
@@ -911,7 +956,8 @@ internal sealed class FuelV2CaptureRecorder : IFuelV2CurrentSessionEvidenceSourc
 
         if (!contextFlags.Contains("clean-race", StringComparer.OrdinalIgnoreCase))
         {
-            RejectCleanAnchor(contextFlags.FirstOrDefault(flag => !string.Equals(flag, "fuel-known", StringComparison.OrdinalIgnoreCase)) ?? "non_clean_context", sample, progress, currentFuel, capturedAtUtc, contextFlags);
+            var contextReason = contextFlags.FirstOrDefault(flag => flag is not ("fuel-known" or "off-track-surface"));
+            RejectCleanAnchor(contextReason ?? "non_clean_context", sample, progress, currentFuel, capturedAtUtc, contextFlags);
             return;
         }
 
@@ -924,7 +970,7 @@ internal sealed class FuelV2CaptureRecorder : IFuelV2CurrentSessionEvidenceSourc
         var progressDelta = progress.ProgressLaps - anchor.ProgressLaps;
         if (progressDelta < 0d)
         {
-            AddLapWindow(_rejectedLapBurnWindows, "progress_reset", anchor, sample, progress, fuelLiters, capturedAtUtc, contextFlags, accepted: false);
+            AddRejectedLapWindow("progress_reset", anchor, sample, progress, fuelLiters, capturedAtUtc, contextFlags);
             _cleanLapAnchor = FuelAnchor.From(progress, fuelLiters, sample.SessionTime, capturedAtUtc, contextFlags);
             return;
         }
@@ -938,13 +984,9 @@ internal sealed class FuelV2CaptureRecorder : IFuelV2CurrentSessionEvidenceSourc
         var fuelUsed = anchor.FuelLiters - fuelLiters;
         double? fuelPerLap = progressDelta > 0d ? fuelUsed / progressDelta : null;
         var reason = LapWindowRejectionReason(progressDelta, elapsedSeconds, fuelUsed, fuelPerLap);
-        if (reason is null)
+        if (reason is not null)
         {
-            AddLapWindow(_acceptedLapBurnWindows, "accepted", anchor, sample, progress, fuelLiters, capturedAtUtc, contextFlags, accepted: true);
-        }
-        else
-        {
-            AddLapWindow(_rejectedLapBurnWindows, reason, anchor, sample, progress, fuelLiters, capturedAtUtc, contextFlags, accepted: false);
+            AddRejectedLapWindow(reason, anchor, sample, progress, fuelLiters, capturedAtUtc, contextFlags);
         }
 
         _cleanLapAnchor = FuelAnchor.From(progress, fuelLiters, sample.SessionTime, capturedAtUtc, contextFlags);
@@ -1351,42 +1393,32 @@ internal sealed class FuelV2CaptureRecorder : IFuelV2CurrentSessionEvidenceSourc
 
         if (sample is not null && progress is not null && currentFuel is { } fuelLiters && IsPositiveFinite(fuelLiters))
         {
-            AddLapWindow(_rejectedLapBurnWindows, reason, anchor, sample, progress, fuelLiters, capturedAtUtc, contextFlags, accepted: false);
+            AddRejectedLapWindow(reason, anchor, sample, progress, fuelLiters, capturedAtUtc, contextFlags);
         }
 
         _cleanLapAnchor = null;
     }
 
-    private void AddLapWindow(
-        List<FuelV2LapBurnWindowSample> target,
+    private void AddRejectedLapWindow(
         string reason,
         FuelAnchor anchor,
         HistoricalTelemetrySample sample,
         LapProgress progress,
         double currentFuel,
         DateTimeOffset capturedAtUtc,
-        IReadOnlyList<string> contextFlags,
-        bool accepted)
+        IReadOnlyList<string> contextFlags)
     {
         var progressDelta = progress.ProgressLaps - anchor.ProgressLaps;
         var elapsedSeconds = sample.SessionTime - anchor.SessionTimeSeconds;
         var fuelUsed = anchor.FuelLiters - currentFuel;
         var fuelPerLap = progressDelta > 0d && fuelUsed > 0d ? fuelUsed / progressDelta : (double?)null;
-        if (accepted)
-        {
-            _acceptedLapBurnWindowCount++;
-        }
-        else
-        {
-            _rejectedLapBurnWindowCount++;
-        }
-
-        if (target.Count >= (accepted ? _options.MaxAcceptedLapWindows : _options.MaxRejectedLapWindows))
+        _rejectedLapBurnWindowCount++;
+        if (_rejectedLapBurnWindows.Count >= _options.MaxRejectedLapWindows)
         {
             return;
         }
 
-        target.Add(new FuelV2LapBurnWindowSample(
+        _rejectedLapBurnWindows.Add(new FuelV2LapBurnWindowSample(
             StartedAtUtc: anchor.CapturedAtUtc,
             CompletedAtUtc: capturedAtUtc,
             StartedAtSessionTimeSeconds: Round(anchor.SessionTimeSeconds),
@@ -1398,8 +1430,8 @@ internal sealed class FuelV2CaptureRecorder : IFuelV2CurrentSessionEvidenceSourc
             FuelEndLiters: Round(currentFuel),
             FuelUsedLiters: fuelUsed > 0d ? Round(fuelUsed) : null,
             FuelPerLapLiters: Round(fuelPerLap),
-            AcceptedForBaseline: accepted,
-            RejectionReason: accepted ? null : reason,
+            AcceptedForBaseline: false,
+            RejectionReason: reason,
             ContextFlags: DistinctFlags(anchor.ContextFlags.Concat(contextFlags))));
     }
 
@@ -1672,9 +1704,13 @@ internal sealed class FuelV2CaptureRecorder : IFuelV2CurrentSessionEvidenceSourc
             flags.Add("not-on-track");
         }
 
-        if (sample.PlayerTrackSurface is not null && sample.PlayerTrackSurface != OnTrackSurface)
+        if (sample.PlayerTrackSurface == OffTrackSurface)
         {
             flags.Add("off-track-surface");
+        }
+        else if (sample.PlayerTrackSurface is not (null or OnTrackSurface))
+        {
+            flags.Add("unavailable-track-surface");
         }
 
         if (previousFuel is { } previous
@@ -1696,8 +1732,7 @@ internal sealed class FuelV2CaptureRecorder : IFuelV2CurrentSessionEvidenceSourc
             flags.Add("focus-other-car");
         }
 
-        if (flags.Count is 1
-            && flags.Contains("fuel-known", StringComparer.OrdinalIgnoreCase)
+        if (flags.All(flag => flag is "fuel-known" or "off-track-surface")
             && progress is not null
             && models.Session.SessionState == GreenSessionState)
         {
@@ -1837,7 +1872,7 @@ internal sealed class FuelV2CaptureRecorder : IFuelV2CurrentSessionEvidenceSourc
             or "pit-stall"
             or "garage"
             or "not-on-track"
-            or "off-track-surface"
+            or "unavailable-track-surface"
             or "caution-or-yellow"
             or "focus-other-car";
     }

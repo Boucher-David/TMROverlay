@@ -1,4 +1,6 @@
+using TmrOverlay.App.Overlays.FuelCalculator;
 using TmrOverlay.App.Overlays.Standings;
+using TmrOverlay.Core.Fuel;
 using TmrOverlay.Core.Fuel.V2;
 using TmrOverlay.Core.History;
 using TmrOverlay.Core.Telemetry.Live;
@@ -87,22 +89,7 @@ public sealed class LiveTelemetryStoreTests
         var store = new LiveTelemetryStore();
         var startedAtUtc = DateTimeOffset.Parse("2026-05-17T12:00:00Z");
 
-        store.RecordFrame(CreateSample(
-            capturedAtUtc: startedAtUtc,
-            sessionTime: 0d,
-            sessionState: 4,
-            playerCarIdx: 10,
-            teamLapCompleted: 0,
-            teamLapDistPct: 0.25d,
-            fuelLevelLiters: 50d));
-        store.RecordFrame(CreateSample(
-            capturedAtUtc: startedAtUtc.AddSeconds(90),
-            sessionTime: 90d,
-            sessionState: 4,
-            playerCarIdx: 10,
-            teamLapCompleted: 1,
-            teamLapDistPct: 0.25d,
-            fuelLevelLiters: 47.5d));
+        RecordAcceptedV2FuelLap(store, startedAtUtc);
 
         var snapshot = store.Snapshot();
 
@@ -119,6 +106,99 @@ public sealed class LiveTelemetryStoreTests
         Assert.Equal(2.5d, snapshot.FuelPerLapWindow.Last!.FuelPerLapLiters, precision: 3);
         Assert.Null(snapshot.FuelPerLapWindow.FiveLapAverage);
         Assert.Single(snapshot.FuelPerLapWindow.CleanSamples);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CompletedLap_UsesSameBurnAndRangeInV1AndV2RegardlessOfOffTrack(bool offTrack)
+    {
+        var store = new LiveTelemetryStore();
+        var startedAtUtc = DateTimeOffset.Parse("2026-12-13T19:50:04Z");
+        store.MarkConnected();
+        store.MarkCollectionStarted("local-fuel-lap", startedAtUtc);
+        ApplyPracticeSession(store);
+        RecordAcceptedV2FuelLap(store, startedAtUtc, offTrack: offTrack);
+
+        var snapshot = store.Snapshot();
+        var accepted = Assert.Single(snapshot.FuelPerLapWindow.CleanSamples);
+        Assert.Equal(offTrack, accepted.HadOffTrackTime);
+        Assert.Equal(1, accepted.CompletedLapNumber);
+        Assert.Equal(1d, accepted.ProgressDeltaLaps);
+        Assert.Equal(2.5d, accepted.FuelUsedLiters, precision: 3);
+        Assert.Equal(90d, accepted.ElapsedSeconds, precision: 3);
+        Assert.Equal(LiveFuelPerLapConfidence.Medium, snapshot.FuelPerLapWindow.Last!.Confidence);
+        Assert.Equal("measured-green-lap", snapshot.Fuel.Confidence);
+        Assert.True(snapshot.Models.FuelPit.MeasuredBurnEvidence.IsUsable);
+
+        var now = startedAtUtc.AddSeconds(91);
+        var model = LiveFuelStrategyModel.From(snapshot, now, SessionHistoryLookupResult.Empty);
+        var strategy = Assert.IsType<FuelStrategySnapshot>(model.Strategy);
+        Assert.Equal(1, strategy.MeasuredFuelPerLapSampleCount);
+        Assert.Equal("measured green lap", strategy.FuelPerLapSource);
+        Assert.Equal(2.5d, strategy.FuelPerLapLiters!.Value, precision: 3);
+        var v1 = FuelCalculatorViewModel.From(model, false, "metric", maximumRows: 5);
+        Assert.Contains(v1.Rows, row => row.Label == "Practice Usage" && row.Value.Contains("avg 2.5 L/lap"));
+
+        var v2Composition = FuelV2LiveSnapshotComposer.From(snapshot);
+        Assert.Equal(2.5d, v2Composition.BurnWindows.Last!.Value!.Value, precision: 3);
+        Assert.Equal(19d, v2Composition.Range.Last!.Value!.Value, precision: 3);
+        var v2 = FuelV2OverlayViewModel.From(snapshot, "metric", now);
+        Assert.Contains(v2.Overlay.Rows, row => row.Label == "Fuel/Lap" && row.Value == "2.5 L/lap");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CompletedLap_SupportsSameRaceFuelAdviceRegardlessOfOffTrack(bool offTrack)
+    {
+        var store = new LiveTelemetryStore();
+        var startedAtUtc = DateTimeOffset.Parse("2026-12-13T19:50:04Z");
+        ApplyRaceSession(store);
+        RecordAcceptedV2FuelLap(store, startedAtUtc, offTrack: offTrack);
+        store.RecordFrame(FuelFrame(startedAtUtc, 92d, 1, 0.01d, 47.5d) with
+        {
+            SessionLapsRemainEx = 30,
+            SessionLapsTotal = 31
+        });
+
+        var snapshot = store.Snapshot();
+        var strategy = FuelStrategyCalculator.From(snapshot, SessionHistoryLookupResult.Empty(snapshot.Combo));
+        Assert.Equal(75d, strategy.FuelToFinishLiters!.Value, precision: 3);
+        Assert.Equal(27.5d, strategy.AdditionalFuelNeededLiters!.Value, precision: 3);
+    }
+
+    [Fact]
+    public void RecordFrame_SplitLapWindowDoesNotCountBeforeFullCrossingToCrossingLap()
+    {
+        var store = new LiveTelemetryStore();
+        var startedAtUtc = DateTimeOffset.Parse("2026-12-13T19:49:00Z");
+
+        store.RecordFrame(FuelFrame(startedAtUtc, 0d, 0, 0.37d, 30d));
+        store.RecordFrame(FuelFrame(startedAtUtc, 44d, 0, 0.99d, 29.60d));
+        store.RecordFrame(FuelFrame(startedAtUtc, 45d, 1, 0d, 29.59d));
+        store.RecordFrame(FuelFrame(startedAtUtc, 64d, 1, 0.32d, 29.40d));
+
+        Assert.Equal(0, store.Snapshot().Fuel.MeasuredFuelPerLapSampleCount);
+        Assert.Empty(store.Snapshot().FuelPerLapWindow.CleanSamples);
+
+        store.RecordFrame(FuelFrame(startedAtUtc, 108d, 1, 0.99d, 28.96d));
+        store.RecordFrame(FuelFrame(startedAtUtc, 109d, 2, 0d, 28.95d));
+
+        var sample = Assert.Single(store.Snapshot().FuelPerLapWindow.CleanSamples);
+        Assert.Equal(2, sample.CompletedLapNumber);
+        Assert.Equal(0.64d, sample.FuelUsedLiters, precision: 3);
+    }
+
+    [Fact]
+    public void RecordFrame_PitRoadDisqualifiesLapRegardlessOfOffTrackEvidence()
+    {
+        var store = new LiveTelemetryStore();
+        var startedAtUtc = DateTimeOffset.Parse("2026-12-13T19:49:00Z");
+        RecordAcceptedV2FuelLap(store, startedAtUtc, offTrack: true, onPitRoadDuringLap: true);
+
+        Assert.Equal(0, store.Snapshot().Fuel.MeasuredFuelPerLapSampleCount);
+        Assert.Empty(store.Snapshot().FuelPerLapWindow.CleanSamples);
     }
 
     [Fact]
@@ -146,23 +226,7 @@ public sealed class LiveTelemetryStoreTests
         var startedAtUtc = DateTimeOffset.Parse("2026-05-17T12:00:00Z");
         ApplyRaceSession(store);
 
-        store.RecordFrame(CreateSample(
-            capturedAtUtc: startedAtUtc,
-            sessionTime: 0d,
-            sessionState: 4,
-            playerCarIdx: 10,
-            teamLapCompleted: 0,
-            teamLapDistPct: 0.25d,
-            fuelLevelLiters: 50d));
-        ApplyRaceSession(store);
-        store.RecordFrame(CreateSample(
-            capturedAtUtc: startedAtUtc.AddSeconds(90),
-            sessionTime: 90d,
-            sessionState: 4,
-            playerCarIdx: 10,
-            teamLapCompleted: 1,
-            teamLapDistPct: 0.25d,
-            fuelLevelLiters: 47.5d));
+        RecordAcceptedV2FuelLap(store, startedAtUtc, duringLap: () => ApplyRaceSession(store));
 
         var snapshot = store.Snapshot();
 
@@ -179,22 +243,7 @@ public sealed class LiveTelemetryStoreTests
         var startedAtUtc = DateTimeOffset.Parse("2026-05-17T12:00:00Z");
         ApplyPracticeSession(store);
 
-        store.RecordFrame(CreateSample(
-            capturedAtUtc: startedAtUtc,
-            sessionTime: 0d,
-            sessionState: 4,
-            playerCarIdx: 10,
-            teamLapCompleted: 0,
-            teamLapDistPct: 0.25d,
-            fuelLevelLiters: 50d));
-        store.RecordFrame(CreateSample(
-            capturedAtUtc: startedAtUtc.AddSeconds(90),
-            sessionTime: 90d,
-            sessionState: 4,
-            playerCarIdx: 10,
-            teamLapCompleted: 1,
-            teamLapDistPct: 0.25d,
-            fuelLevelLiters: 47.5d));
+        RecordAcceptedV2FuelLap(store, startedAtUtc);
 
         Assert.Equal("measured-green-lap", store.Snapshot().Fuel.Confidence);
         Assert.Equal(1, store.Snapshot().FuelPerLapWindow.AcceptedSampleCount);
@@ -233,22 +282,7 @@ public sealed class LiveTelemetryStoreTests
         var store = new LiveTelemetryStore();
         var startedAtUtc = DateTimeOffset.Parse("2026-05-17T12:00:00Z");
         store.MarkCollectionStarted("source-a", startedAtUtc);
-        store.RecordFrame(CreateSample(
-            capturedAtUtc: startedAtUtc,
-            sessionTime: 0d,
-            sessionState: 4,
-            playerCarIdx: 10,
-            teamLapCompleted: 0,
-            teamLapDistPct: 0.25d,
-            fuelLevelLiters: 50d));
-        store.RecordFrame(CreateSample(
-            capturedAtUtc: startedAtUtc.AddSeconds(90),
-            sessionTime: 90d,
-            sessionState: 4,
-            playerCarIdx: 10,
-            teamLapCompleted: 1,
-            teamLapDistPct: 0.25d,
-            fuelLevelLiters: 47.5d));
+        RecordAcceptedV2FuelLap(store, startedAtUtc);
 
         Assert.Equal(1, store.Snapshot().FuelPerLapWindow.AcceptedSampleCount);
 
@@ -316,24 +350,7 @@ public sealed class LiveTelemetryStoreTests
         var store = new LiveTelemetryStore();
         var startedAtUtc = DateTimeOffset.Parse("2026-05-17T12:00:00Z");
 
-        store.RecordFrame(CreateSample(
-            capturedAtUtc: startedAtUtc,
-            sessionTime: 0d,
-            sessionState: 4,
-            sessionFlags: 0,
-            playerCarIdx: 10,
-            teamLapCompleted: 0,
-            teamLapDistPct: 0.25d,
-            fuelLevelLiters: 50d));
-        store.RecordFrame(CreateSample(
-            capturedAtUtc: startedAtUtc.AddSeconds(90),
-            sessionTime: 90d,
-            sessionState: 4,
-            sessionFlags: 0x00000008,
-            playerCarIdx: 10,
-            teamLapCompleted: 1,
-            teamLapDistPct: 0.25d,
-            fuelLevelLiters: 47.5d));
+        RecordAcceptedV2FuelLap(store, startedAtUtc, sessionFlagsDuringLap: 0x00000008);
 
         var snapshot = store.Snapshot();
 
@@ -379,22 +396,7 @@ public sealed class LiveTelemetryStoreTests
         var store = new LiveTelemetryStore();
         var startedAtUtc = DateTimeOffset.Parse("2026-05-17T12:00:00Z");
 
-        store.RecordFrame(CreateSample(
-            capturedAtUtc: startedAtUtc,
-            sessionTime: 0d,
-            sessionState: 4,
-            playerCarIdx: 10,
-            teamLapCompleted: 0,
-            teamLapDistPct: 0.25d,
-            fuelLevelLiters: 50d));
-        store.RecordFrame(CreateSample(
-            capturedAtUtc: startedAtUtc.AddSeconds(90),
-            sessionTime: 90d,
-            sessionState: 4,
-            playerCarIdx: 10,
-            teamLapCompleted: 1,
-            teamLapDistPct: 0.25d,
-            fuelLevelLiters: 47.5d));
+        RecordAcceptedV2FuelLap(store, startedAtUtc);
         store.RecordFrame(CreateSample(
             capturedAtUtc: startedAtUtc.AddSeconds(120),
             sessionTime: 120d,
@@ -1315,24 +1317,47 @@ DriverInfo:
 """);
     }
 
-    private static void RecordAcceptedV2FuelLap(LiveTelemetryStore store, DateTimeOffset startedAtUtc)
+    private static void RecordAcceptedV2FuelLap(
+        LiveTelemetryStore store,
+        DateTimeOffset startedAtUtc,
+        Action? duringLap = null,
+        bool offTrack = false,
+        int? sessionFlagsDuringLap = null,
+        bool onPitRoadDuringLap = false)
     {
-        store.RecordFrame(CreateSample(
-            capturedAtUtc: startedAtUtc,
-            sessionTime: 0d,
+        store.RecordFrame(FuelFrame(startedAtUtc, 0d, -1, 0.99d, 50d));
+        store.RecordFrame(FuelFrame(startedAtUtc, 1d, 0, 0d, 50d));
+        duringLap?.Invoke();
+        store.RecordFrame(FuelFrame(startedAtUtc, 2d, 0, 0.01d, 49.98d) with
+        {
+            PlayerTrackSurface = offTrack ? 0 : 3,
+            SessionFlags = sessionFlagsDuringLap,
+            OnPitRoad = onPitRoadDuringLap
+        });
+        store.RecordFrame(FuelFrame(startedAtUtc, 90d, 0, 0.99d, 47.52d) with
+        {
+            PlayerTrackSurface = offTrack ? 0 : 3
+        });
+        store.RecordFrame(FuelFrame(startedAtUtc, 91d, 1, 0d, 47.5d));
+    }
+
+    private static HistoricalTelemetrySample FuelFrame(
+        DateTimeOffset startedAtUtc,
+        double seconds,
+        int completed,
+        double distance,
+        double fuelLiters)
+    {
+        return CreateSample(
+            capturedAtUtc: startedAtUtc.AddSeconds(seconds),
+            sessionTime: seconds,
             sessionState: 4,
             playerCarIdx: 10,
-            teamLapCompleted: 0,
-            teamLapDistPct: 0.25d,
-            fuelLevelLiters: 50d));
-        store.RecordFrame(CreateSample(
-            capturedAtUtc: startedAtUtc.AddSeconds(90),
-            sessionTime: 90d,
-            sessionState: 4,
-            playerCarIdx: 10,
-            teamLapCompleted: 1,
-            teamLapDistPct: 0.25d,
-            fuelLevelLiters: 47.5d));
+            lapCompleted: completed,
+            teamLapCompleted: completed,
+            teamLapDistPct: distance,
+            playerTrackSurface: 3,
+            fuelLevelLiters: fuelLiters) with { LapDistPct = distance };
     }
 
     private static void ApplyPracticeSession(LiveTelemetryStore store)

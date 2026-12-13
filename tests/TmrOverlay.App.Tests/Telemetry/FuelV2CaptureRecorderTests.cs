@@ -82,6 +82,66 @@ public sealed class FuelV2CaptureRecorderTests
     }
 
     [Fact]
+    public void CompleteCollection_RecordsCompletedOffTrackLapOnceWithoutImportingSplitWindow()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "tmr-overlay-fuel-v2-capture-recorder-test", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var storage = CreateStorage(root);
+            var recorder = new FuelV2CaptureRecorder(
+                new FuelV2CaptureOptions { Enabled = true },
+                storage,
+                new AppEventRecorder(storage),
+                NullLogger<FuelV2CaptureRecorder>.Instance);
+            var startedAtUtc = DateTimeOffset.Parse("2026-12-13T19:49:00Z");
+            var context = CapacityContext(sessionNum: 0, sessionType: "Race", capPercent: 1d);
+            var store = new LiveTelemetryStore();
+            recorder.StartCollection("capture-fuel-v2-session-transition", startedAtUtc);
+            (int Seconds, int Completed, double Pct, double Fuel, int Surface)[] observations =
+            [
+                (0, 0, 0.37d, 30d, 3),
+                (44, 0, 0.99d, 29.60d, 3),
+                (45, 1, 0d, 29.59d, 3),
+                (64, 1, 0.32d, 29.40d, 0),
+                (108, 1, 0.99d, 28.96d, 0),
+                (109, 2, 0d, 28.95d, 3),
+                (115, 2, 0.10d, 28.90d, 3)
+            ];
+            for (var index = 0; index < observations.Length; index++)
+            {
+                var (seconds, completed, pct, fuel, surface) = observations[index];
+                var raw = PitRouteSnapshot(
+                    context, fuel, startedAtUtc.AddSeconds(seconds), index + 1, onPitRoad: false, inStall: false);
+                store.RecordFrame(raw.LatestSample! with
+                {
+                    SessionState = 4,
+                    LapCompleted = completed,
+                    LapDistPct = pct,
+                    PlayerTrackSurface = surface
+                });
+                var live = store.Snapshot();
+                recorder.RecordFrame(raw with { LatestSample = live.LatestSample, FuelPerLapWindow = live.FuelPerLapWindow });
+            }
+
+            var path = recorder.CompleteCollection(startedAtUtc.AddSeconds(120), captureDirectory: null);
+            using var document = JsonDocument.Parse(File.ReadAllText(Assert.IsType<string>(path)));
+            var accepted = Assert.Single(document.RootElement.GetProperty("acceptedLapBurnWindows").EnumerateArray());
+            Assert.Equal(1d, accepted.GetProperty("startProgressLaps").GetDouble());
+            Assert.Equal(2d, accepted.GetProperty("endProgressLaps").GetDouble());
+            Assert.Equal(1d, accepted.GetProperty("progressDeltaLaps").GetDouble());
+            Assert.Equal(0.64d, accepted.GetProperty("fuelPerLapLiters").GetDouble(), precision: 3);
+            Assert.Contains("off-track-surface", accepted.GetProperty("contextFlags").EnumerateArray().Select(flag => flag.GetString()));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
     public void CompleteCollection_WithoutCaptureDirectoryWritesSanitizedDiagnosticsLogArtifact()
     {
         var root = Path.Combine(Path.GetTempPath(), "tmr-overlay-fuel-v2-capture-recorder-test", Guid.NewGuid().ToString("N"));

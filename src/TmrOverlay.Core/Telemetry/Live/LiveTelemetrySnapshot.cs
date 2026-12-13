@@ -1123,6 +1123,31 @@ internal sealed record LiveFuelSnapshot(
             Confidence: "level-only");
     }
 
+    public LiveFuelSnapshot WithCompletedLapBurn(LiveFuelPerLapWindow window)
+    {
+        const int rollingLapLimit = 3;
+        if (!HasValidFuel || window.AcceptedSampleCount == 0)
+        {
+            return this;
+        }
+
+        var samples = window.CleanSamples.TakeLast(rollingLapLimit)
+            .Select(sample => new LiveFuelBurnSample(
+                sample.CompletedLapNumber.GetValueOrDefault(-1),
+                sample.FuelUsedLiters,
+                sample.ElapsedSeconds))
+            .ToArray();
+
+        return WithMeasuredFuelPerLap(
+            samples.Average(sample => sample.FuelUsedLiters),
+            samples.Min(sample => sample.FuelUsedLiters),
+            samples.Max(sample => sample.FuelUsedLiters),
+            samples.Length) with
+        {
+            MeasuredFuelBurnSamples = samples
+        };
+    }
+
     public LiveFuelSnapshot WithMeasuredFuelPerLap(double fuelPerLapLiters)
     {
         return WithMeasuredFuelPerLap(

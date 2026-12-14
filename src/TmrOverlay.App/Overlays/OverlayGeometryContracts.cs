@@ -446,7 +446,11 @@ internal sealed record PitWallGeometryContract(
     int PanelRadius,
     int MinimumPanelWidth,
     int TimingRows,
-    int RecentEvents);
+    int RecentEvents,
+    int WorkspaceColumns,
+    int WorkspaceRowHeight,
+    int WorkspaceMinimumRows,
+    int WorkspaceMaximumRows);
 
 internal sealed record GapGraphGeometryContract(
     float FrameInsetX,

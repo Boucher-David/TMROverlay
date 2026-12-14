@@ -608,7 +608,11 @@ internal static class OverlayGeometryContractValues
             PanelRadius: PitWall.PanelRadius,
             MinimumPanelWidth: PitWall.MinimumPanelWidth,
             TimingRows: PitWall.TimingRows,
-            RecentEvents: PitWall.RecentEvents));
+            RecentEvents: PitWall.RecentEvents,
+            WorkspaceColumns: PitWall.WorkspaceColumns,
+            WorkspaceRowHeight: PitWall.WorkspaceRowHeight,
+            WorkspaceMinimumRows: PitWall.WorkspaceMinimumRows,
+            WorkspaceMaximumRows: PitWall.WorkspaceMaximumRows));
 
     internal static class GapGraph
     {
@@ -1242,5 +1246,9 @@ internal static class OverlayGeometryContractValues
         internal const int MinimumPanelWidth = 300;
         internal const int TimingRows = 8;
         internal const int RecentEvents = 5;
+        internal const int WorkspaceColumns = 12;
+        internal const int WorkspaceRowHeight = 36;
+        internal const int WorkspaceMinimumRows = 3;
+        internal const int WorkspaceMaximumRows = 24;
     }
 }

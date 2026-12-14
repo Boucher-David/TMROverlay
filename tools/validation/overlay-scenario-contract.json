@@ -1743,7 +1743,7 @@
       },
       "tierStatus": {
         "tier1-ci-contract-fixtures": "covered",
-        "tier2-capture-derived-replay": "missing",
+        "tier2-capture-derived-replay": "partial",
         "tier3-release-native-parity": "not_applicable"
       },
       "scenarios": [
@@ -1789,6 +1789,34 @@
           "testFiles": ["tests/TmrOverlay.App.Tests/Localhost/LocalhostOverlayPageRendererTests.cs", "tests/TmrOverlay.App.Tests/Localhost/LocalhostOverlayHostedServiceTests.cs", "tests/browser-overlays/pitWall.pw.spec.js"],
           "validatorRules": ["tools/validate_overlay_screenshots.py:validate_pit_wall_manifest"],
           "assertions": ["the canonical localhost route serves the shared renderer", "the OBS view has no pin or scope controls and fits the configured source canvas"]
+        },
+        {
+          "id": "pit-wall-configurable-panels",
+          "family": "browser-workspace",
+          "tier": "tier1-ci-contract-fixtures",
+          "status": "covered",
+          "surfaces": ["browserReview", "localhostObs"],
+          "fixtures": ["src/TmrOverlay.App/Overlays/BrowserSources/Assets/contracts/pit-wall-panels.json"],
+          "artifacts": ["browser-overlays/pit-wall/analysis-layout.png", "localhost-overlays/pit-wall/analysis-layout.png"],
+          "testFiles": ["tests/browser-overlays/pitWall.pw.spec.js", "tests/TmrOverlay.App.Tests/Localhost/LocalhostOverlayHostedServiceTests.cs:PitWallPanelsUseIndependentMapAndFuelModesWithoutEnablingDesktopOverlays"],
+          "validatorRules": ["tools/validate_overlay_screenshots.py:validate_pit_wall_manifest"],
+          "assertions": [
+            "the panel catalogue excludes Stream Chat and Garage Cover",
+            "workspace panels do not enable native overlay windows",
+            "one model response includes the requested panels from the same telemetry snapshot",
+            "multiple map modes and both Fuel variants coexist in the workspace",
+            "moving, resizing, adding and removing panels work and a saved layout reloads",
+            "a narrow viewport stacks the panel layout"
+          ]
+        },
+        {
+          "id": "pit-wall-browser-collector-setup",
+          "family": "settings-actions",
+          "tier": "tier1-ci-contract-fixtures",
+          "status": "covered",
+          "surfaces": ["browserReview", "localhostObs"],
+          "testFiles": ["tests/browser-overlays/pitWall.pw.spec.js", "tests/TmrOverlay.App.Tests/Localhost/LocalhostOverlayHostedServiceTests.cs:PitWallSetupPersistsUnitsAndRejectsCrossOriginChanges"],
+          "assertions": ["setup persists units, offers raw capture and locally authorized LAN debugging, and rejects cross-origin mutations"]
         },
         {
           "id": "pit-wall-windows-endurance-replay",

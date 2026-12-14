@@ -540,6 +540,7 @@ public sealed class SimpleTelemetryOverlayViewModelTests
 
         var viewModel = SessionWeatherOverlayViewModel.From(snapshot, now, "Metric");
         var clock = Assert.Single(viewModel.Rows, row => row.Label == "Clock");
+        Assert.Contains(clock.Segments, segment => segment.Label == "Elapsed" && segment.Value == "1:30");
         Assert.Contains(clock.Segments, segment => segment.Label == "Left" && segment.Value == "08:30");
         Assert.Contains(clock.Segments, segment => segment.Label == "Total" && segment.Value == "10:00");
         Assert.Contains(viewModel.Rows, row => row.Label == "Laps" && row.Value == "9 est left | 10 est total");

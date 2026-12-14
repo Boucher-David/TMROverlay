@@ -68,6 +68,19 @@ internal sealed class AppSettingsStore
         }
     }
 
+    public void SetUnitSystem(string unitSystem)
+    {
+        lock (_sync)
+        {
+            var settings = Load();
+            if (settings.General.UnitSystem != unitSystem)
+            {
+                settings.General.UnitSystem = unitSystem;
+                SaveCore(settings);
+            }
+        }
+    }
+
     private void SaveCore(ApplicationSettings settings)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_settingsPath)!);

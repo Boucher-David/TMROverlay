@@ -29,7 +29,10 @@ Current releases focus on:
 - **Telemetry model:** normalized live snapshot models for timing, relative, spatial/radar, weather, fuel/pit, race events, inputs, race projection, and track-map state.
 - **Local history:** compact per-car/track/session summaries for fuel and stint context without making raw telemetry the normal data path.
 - **Diagnostics:** support bundles, rolling logs, performance snapshots, model parity evidence, live overlay diagnostics, and opt-in raw capture for deeper investigation.
-- **Pit Wall pilot:** open it from the Pit Wall Settings tab or the Windows tray for read-only race, class, team-car, and pit-stop context. The localhost route also works as an OBS browser source. [Pit Wall usage](docs/pit-wall-overlay.md)
+- **Pit Wall:** the Windows collector opens the browser workspace on startup. Add,
+  move, and resize race panels, save layouts, and open Setup for units, raw
+  capture, and LAN debugging. The tray opens the workspace again and offers a
+  legacy desktop workspace for remaining Windows controls. [Pit Wall usage](docs/pit-wall-overlay.md)
 - **SteamVR Flags pilot:** opt in to a small flag panel for iRacing sessions running through SteamVR/OpenVR. [VR setup and hardware checks](docs/vr-support-assessment.md)
 - **Release channel:** Velopack installer/update assets from public GitHub Releases, with a portable zip kept as a fallback.
 

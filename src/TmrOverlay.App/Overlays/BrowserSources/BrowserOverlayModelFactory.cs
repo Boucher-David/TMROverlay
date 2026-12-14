@@ -140,7 +140,8 @@ internal sealed class BrowserOverlayModelFactory
         LiveTelemetrySnapshot snapshot,
         ApplicationSettings settings,
         DateTimeOffset now,
-        out BrowserOverlayModelResponse response)
+        out BrowserOverlayModelResponse response,
+        bool? fuelV2 = null)
     {
         var started = Stopwatch.GetTimestamp();
         try
@@ -148,7 +149,7 @@ internal sealed class BrowserOverlayModelFactory
             bool found;
             lock (_buildSync)
             {
-                found = TryBuildCore(overlayId, snapshot, settings, now, out response);
+                found = TryBuildCore(overlayId, snapshot, settings, now, fuelV2 ?? _fuelV2OverlayOptions.Enabled, out response);
             }
             if (found && _performance is not null)
             {
@@ -167,18 +168,56 @@ internal sealed class BrowserOverlayModelFactory
         }
     }
 
-    private bool TryBuildCore(
+    public bool TryBuildPitWallPanel(
+        string panelId,
         string overlayId,
         LiveTelemetrySnapshot snapshot,
         ApplicationSettings settings,
         DateTimeOffset now,
         out BrowserOverlayModelResponse response)
     {
+        if (PitWallBrowserSource.FindPanel(panelId, overlayId) is not { } panel
+            || !TryGetDefinition(overlayId, out var definition))
+        {
+            response = null!;
+            return false;
+        }
+
+        var saved = OverlayOrDefault(settings, definition);
+        var panelSettings = new OverlaySettings
+        {
+            Id = definition.Id,
+            Enabled = true,
+            Width = definition.DefaultWidth,
+            Height = definition.DefaultHeight,
+            Opacity = definition.Id == TrackMapOverlayDefinition.Definition.Id ? saved.Opacity : 1d,
+            Options = new Dictionary<string, string>(saved.Options, StringComparer.OrdinalIgnoreCase)
+        };
+        if (panel.TrackMapMode is { } mode)
+        {
+            TrackMapModes.Save(panelSettings, mode);
+        }
+
+        return TryBuild(overlayId, snapshot, new ApplicationSettings
+        {
+            General = settings.General,
+            Overlays = [panelSettings]
+        }, now, out response, fuelV2: panel.FuelV2);
+    }
+
+    private bool TryBuildCore(
+        string overlayId,
+        LiveTelemetrySnapshot snapshot,
+        ApplicationSettings settings,
+        DateTimeOffset now,
+        bool useFuelV2,
+        out BrowserOverlayModelResponse response)
+    {
         var modelSnapshot = snapshot with { Models = snapshot.CompleteModels() };
         var unitSystem = UnitSystem(settings);
         var sessionKind = OverlayAvailabilityEvaluator.CurrentSessionKind(modelSnapshot);
         if (TryGetDefinition(overlayId, out var hiddenDefinition)
-            && TryBuildHiddenProductModel(hiddenDefinition, modelSnapshot, settings, now, out response))
+            && TryBuildHiddenProductModel(hiddenDefinition, modelSnapshot, settings, now, useFuelV2, out response))
         {
             return true;
         }
@@ -194,7 +233,7 @@ internal sealed class BrowserOverlayModelFactory
         }
         else if (string.Equals(overlayId, FuelCalculatorOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase))
         {
-            model = BuildFuel(modelSnapshot, settings, unitSystem, now);
+            model = BuildFuel(modelSnapshot, settings, unitSystem, now, useFuelV2);
         }
         else if (string.Equals(overlayId, SessionWeatherOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase))
         {
@@ -285,7 +324,7 @@ internal sealed class BrowserOverlayModelFactory
 
         model = model with
         {
-            EffectiveSettings = EffectiveSettingsEvidence(model, overlayId, settings, modelSnapshot, now)
+            EffectiveSettings = EffectiveSettingsEvidence(model, overlayId, settings, modelSnapshot, now, useFuelV2)
         };
 
         response = new BrowserOverlayModelResponse(now, model);
@@ -525,12 +564,13 @@ internal sealed class BrowserOverlayModelFactory
         LiveTelemetrySnapshot snapshot,
         ApplicationSettings settings,
         string unitSystem,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        bool useFuelV2)
     {
         var overlay = FindOverlay(settings, FuelCalculatorOverlayDefinition.Definition.Id);
         var effectiveOverlay = OverlayOrDefault(settings, FuelCalculatorOverlayDefinition.Definition);
         var showFooter = OverlayTimingChrome.FooterItems(effectiveOverlay, snapshot).Count > 0;
-        if (_fuelV2OverlayOptions.Enabled)
+        if (useFuelV2)
         {
             var tireHistory = _fuelV2TireHistoryQueryService?.Lookup(
                 snapshot.Context,
@@ -892,7 +932,9 @@ internal sealed class BrowserOverlayModelFactory
             ? ReadTrackMap(snapshot.Context.Track, includeUserMaps, now)
             : null;
         var viewModel = TrackMapOverlayViewModel.From(snapshot, now, overlay, trackMap, _pitRejoinQuery);
-        var renderModel = _trackMapRenderBuilder.Build(viewModel, now);
+        var renderModel = viewModel.Mode == TrackMapModes.Track
+            ? _trackMapRenderBuilder.Build(viewModel, now)
+            : TrackMapRenderModel.FromViewModel(viewModel);
         var status = viewModel.Status;
         var headerItems = HeaderItems(overlay, snapshot, status, viewModel.IsAvailable ? "info" : "waiting");
         var shouldRender = viewModel.IsAvailable && renderModel.HasContent;
@@ -2789,6 +2831,7 @@ internal sealed class BrowserOverlayModelFactory
         LiveTelemetrySnapshot snapshot,
         ApplicationSettings settings,
         DateTimeOffset now,
+        bool useFuelV2,
         out BrowserOverlayModelResponse response)
     {
         var overlay = FindOverlay(settings, definition.Id) ?? new OverlaySettings
@@ -2801,7 +2844,7 @@ internal sealed class BrowserOverlayModelFactory
                 : 1d
         };
         var sessionKind = OverlayAvailabilityEvaluator.NormalizeSessionKind(OverlayAvailabilityEvaluator.CurrentSessionKind(snapshot));
-        if (ProductHiddenStatus(definition, overlay, sessionKind, snapshot, now) is not { } status)
+        if (ProductHiddenStatus(definition, overlay, sessionKind, snapshot, now, useFuelV2) is not { } status)
         {
             response = null!;
             return false;
@@ -2823,7 +2866,7 @@ internal sealed class BrowserOverlayModelFactory
         model = SuppressUnavailableRenderedContent(WithoutOrdinaryOverlayTitle(model));
         model = model with
         {
-            EffectiveSettings = EffectiveSettingsEvidence(model, definition.Id, settings, snapshot, now)
+            EffectiveSettings = EffectiveSettingsEvidence(model, definition.Id, settings, snapshot, now, useFuelV2)
         };
         response = new BrowserOverlayModelResponse(now, model);
         return true;
@@ -2834,9 +2877,10 @@ internal sealed class BrowserOverlayModelFactory
         OverlaySettings overlay,
         OverlaySessionKind? sessionKind,
         LiveTelemetrySnapshot snapshot,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        bool useFuelV2)
     {
-        var isFuelV2 = IsFuelV2(definition);
+        var isFuelV2 = IsFuelV2(definition, useFuelV2);
         if (!OverlayVisibilityPolicy.ShouldShowManagedOverlay(
                 overlay.Enabled,
                 isSessionAllowed: true,
@@ -2884,9 +2928,9 @@ internal sealed class BrowserOverlayModelFactory
         return null;
     }
 
-    private bool IsFuelV2(OverlayDefinition definition)
+    private static bool IsFuelV2(OverlayDefinition definition, bool useFuelV2)
     {
-        return _fuelV2OverlayOptions.Enabled
+        return useFuelV2
             && string.Equals(
                 definition.Id,
                 FuelCalculatorOverlayDefinition.Definition.Id,
@@ -2972,7 +3016,8 @@ internal sealed class BrowserOverlayModelFactory
         string overlayId,
         ApplicationSettings settings,
         LiveTelemetrySnapshot snapshot,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        bool useFuelV2)
     {
         var sessionKind = OverlayAvailabilityEvaluator.NormalizeSessionKind(OverlayAvailabilityEvaluator.CurrentSessionKind(snapshot));
         var session = EffectiveSettingsSessionKey(sessionKind);
@@ -3020,7 +3065,7 @@ internal sealed class BrowserOverlayModelFactory
         var browserRootOpacity = hasDefinition
             ? BrowserRootOpacity(definition, overlay)
             : clampedOpacity;
-        var fuelV2SessionNeutral = hasDefinition && IsFuelV2(definition);
+        var fuelV2SessionNeutral = hasDefinition && IsFuelV2(definition, useFuelV2);
         var effectiveSettings = new List<BrowserOverlayEffectiveSetting>
         {
             new("overlayEnabled", overlay.Enabled),

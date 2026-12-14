@@ -544,7 +544,11 @@
     "panelRadius": 12,
     "minimumPanelWidth": 300,
     "timingRows": 8,
-    "recentEvents": 5
+    "recentEvents": 5,
+    "workspaceColumns": 12,
+    "workspaceRowHeight": 36,
+    "workspaceMinimumRows": 3,
+    "workspaceMaximumRows": 24
   },
   "overlaySizes": {
     "standingsWidth": 665,

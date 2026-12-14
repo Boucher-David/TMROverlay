@@ -4,16 +4,19 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using TmrOverlay.App.Diagnostics.Lan;
 using TmrOverlay.App.Events;
 using TmrOverlay.App.Overlays.BrowserSources;
 using TmrOverlay.App.Overlays.GarageCover;
 using TmrOverlay.App.Overlays.InputState;
+using TmrOverlay.App.Overlays.PitWall;
 using TmrOverlay.App.Overlays.Relative;
 using TmrOverlay.App.Overlays.Standings;
 using TmrOverlay.App.Overlays.StreamChat;
 using TmrOverlay.App.Overlays.TrackMap;
 using TmrOverlay.App.Performance;
 using TmrOverlay.App.Settings;
+using TmrOverlay.App.Telemetry;
 using TmrOverlay.App.TrackMaps;
 using TmrOverlay.Core.Overlays;
 using TmrOverlay.Core.Telemetry.Live;
@@ -39,6 +42,8 @@ internal sealed class LocalhostOverlayHostedService : IHostedService
     private readonly AppEventRecorder _events;
     private readonly AppPerformanceState _performanceState;
     private readonly ILogger<LocalhostOverlayHostedService> _logger;
+    private readonly LanTelemetryShare? _lanTelemetryShare;
+    private readonly TelemetryCaptureState? _captureState;
     private readonly LocalhostSnapshotResponseCache _snapshotResponseCache = new(JsonOptions);
     private readonly object _requestTasksSync = new();
     private readonly HashSet<Task> _requestTasks = [];
@@ -55,7 +60,9 @@ internal sealed class LocalhostOverlayHostedService : IHostedService
         LocalhostOverlayState state,
         AppEventRecorder events,
         AppPerformanceState performanceState,
-        ILogger<LocalhostOverlayHostedService> logger)
+        ILogger<LocalhostOverlayHostedService> logger,
+        LanTelemetryShare? lanTelemetryShare = null,
+        TelemetryCaptureState? captureState = null)
     {
         _options = options;
         _liveTelemetrySource = liveTelemetrySource;
@@ -66,6 +73,8 @@ internal sealed class LocalhostOverlayHostedService : IHostedService
         _events = events;
         _performanceState = performanceState;
         _logger = logger;
+        _lanTelemetryShare = lanTelemetryShare;
+        _captureState = captureState;
     }
 
     public Task StartAsync(CancellationToken cancellationToken)
@@ -245,6 +254,13 @@ internal sealed class LocalhostOverlayHostedService : IHostedService
         Exception? requestException = null;
         try
         {
+            if (string.Equals(requestPath.TrimEnd('/'), "/api/pit-wall/setup", StringComparison.OrdinalIgnoreCase))
+            {
+                route = "pit_wall_setup";
+                statusCode = (int)await HandlePitWallSetupAsync(context, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
             AddCorsHeaders(context.Response);
             if (string.Equals(requestMethod, "OPTIONS", StringComparison.OrdinalIgnoreCase))
             {
@@ -317,20 +333,39 @@ internal sealed class LocalhostOverlayHostedService : IHostedService
                     return;
                 }
 
+                var requestedPanels = overlayPage.Id == PitWallBrowserSource.Id
+                    ? PitWallBrowserSource.RequestedPanels(context.Request.QueryString[PitWallBrowserSource.PanelsQuery])
+                    : [];
                 var modelSnapshot = !overlayPage.RequiresTelemetry
                     ? LiveTelemetrySnapshot.Empty
-                    : overlayPage.Id == "input-state"
+                    : overlayPage.Id == "input-state" || requestedPanels.Any(panel => panel.OverlayId == "input-state")
                         ? _liveTelemetrySource.SnapshotWithInputTrace()
                         : _liveTelemetrySource.Snapshot();
                 var modelSettings = _settingsStore.Load();
-                if (_browserModelFactory.TryBuild(
-                    overlayModelId,
-                    modelSnapshot,
-                    modelSettings,
-                    DateTimeOffset.UtcNow,
-                    out var modelResponse))
+                var now = DateTimeOffset.UtcNow;
+                var panelId = context.Request.QueryString[PitWallBrowserSource.PanelQuery];
+                var built = panelId is null
+                    ? _browserModelFactory.TryBuild(overlayModelId, modelSnapshot, modelSettings, now, out var modelResponse)
+                    : _browserModelFactory.TryBuildPitWallPanel(panelId, overlayModelId, modelSnapshot, modelSettings, now, out modelResponse);
+                if (built)
                 {
-                    await WriteJsonAsync(context.Response, HttpStatusCode.OK, modelResponse, cancellationToken).ConfigureAwait(false);
+                    object response = modelResponse;
+                    if (requestedPanels.Count > 0)
+                    {
+                        var panels = new Dictionary<string, BrowserOverlayDisplayModel>(StringComparer.Ordinal);
+                        foreach (var panel in requestedPanels)
+                        {
+                            if (_browserModelFactory.TryBuildPitWallPanel(panel.Id, panel.OverlayId!, modelSnapshot,
+                                modelSettings, now, out var panelResponse))
+                            {
+                                panels.Add(panel.Id, panelResponse.Model);
+                            }
+                        }
+
+                        response = new { modelResponse.GeneratedAtUtc, modelResponse.Model, Panels = panels };
+                    }
+
+                    await WriteJsonAsync(context.Response, HttpStatusCode.OK, response, cancellationToken).ConfigureAwait(false);
                     statusCode = (int)HttpStatusCode.OK;
                     return;
                 }
@@ -799,6 +834,73 @@ internal sealed class LocalhostOverlayHostedService : IHostedService
         response.Headers["Pragma"] = "no-cache";
         response.Headers["Expires"] = "0";
     }
+
+    private async Task<HttpStatusCode> HandlePitWallSetupAsync(HttpListenerContext context, CancellationToken cancellationToken)
+    {
+        var request = context.Request;
+        var origin = request.Headers["Origin"];
+        if (!request.IsLocal || request.Headers["X-TMR-Workspace"] != "pit-wall"
+            || (origin is not null && !string.Equals(origin, request.Url?.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase)))
+        {
+            await WriteJsonAsync(context.Response, HttpStatusCode.Forbidden, new { error = "Open Pit Wall on the Windows computer." }, cancellationToken).ConfigureAwait(false);
+            return HttpStatusCode.Forbidden;
+        }
+
+        var status = HttpStatusCode.OK;
+        string? error = null;
+        if (request.HttpMethod == "POST")
+        {
+            var change = request.ContentLength64 is > 0 and <= 2048
+                && request.ContentType?.StartsWith("application/json", StringComparison.OrdinalIgnoreCase) == true
+                    ? await ReadJsonBodyAsync<PitWallSetupChange>(request, cancellationToken).ConfigureAwait(false)
+                    : null;
+            if (change is null || change.UnitSystem is not (null or "Metric" or "Imperial"))
+            {
+                status = HttpStatusCode.BadRequest;
+                error = "Invalid setup change.";
+            }
+            else
+            {
+                if (change.UnitSystem is { } unitSystem)
+                {
+                    _settingsStore.SetUnitSystem(unitSystem);
+                }
+                if (change.LanSharing is { } enabled)
+                {
+                    error = _lanTelemetryShare is null
+                        ? "LAN sharing is unavailable."
+                        : await _lanTelemetryShare.SetEnabledAsync(enabled).ConfigureAwait(false);
+                    if (error is null && enabled)
+                    {
+                        _captureState?.SetRawCaptureEnabled(true);
+                    }
+                }
+                if (error is null && change.RawCapture is { } capture && _captureState?.SetRawCaptureEnabled(capture) != true)
+                {
+                    error = "Raw capture cannot be changed during the current collection.";
+                }
+                if (error is not null) status = HttpStatusCode.Conflict;
+            }
+        }
+        else if (request.HttpMethod != "GET")
+        {
+            status = HttpStatusCode.MethodNotAllowed;
+            error = "Method unavailable.";
+        }
+
+        context.Response.Headers["Cache-Control"] = "no-store";
+        await WriteJsonAsync(context.Response, status, new
+        {
+            unitSystem = _settingsStore.Load().General.UnitSystem,
+            rawCapture = _captureState?.IsRawCaptureEnabled(),
+            lanSharingAvailable = _lanTelemetryShare is not null,
+            lanUrl = _lanTelemetryShare?.Url,
+            error
+        }, cancellationToken).ConfigureAwait(false);
+        return status;
+    }
+
+    private sealed record PitWallSetupChange(string? UnitSystem, bool? RawCapture, bool? LanSharing);
 
     private static async Task<T?> ReadJsonBodyAsync<T>(
         HttpListenerRequest request,

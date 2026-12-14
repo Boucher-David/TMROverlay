@@ -235,9 +235,14 @@ public sealed class BrowserOverlayPageRendererTests
         {
             Assert.True(BrowserOverlayPageRenderer.TryRender(page.CanonicalRoute, out var html));
             Assert.Contains("fetchOverlayModel(overlayId)", html);
-            Assert.Contains(
-                $"fetchOverlayModel('{page.Id}')",
-                html);
+            Assert.Contains(page.Id == "pit-wall"
+                ? "/api/overlay-model/pit-wall?"
+                : $"fetchOverlayModel('{page.Id}')", html);
+            if (page.Id == "pit-wall")
+            {
+                Assert.Contains("pitWallPanels", html);
+                Assert.Contains("/api/pit-wall/setup", html);
+            }
             Assert.DoesNotContain("apiPath('/api/snapshot')", html);
             Assert.DoesNotContain("latestSample", html);
             Assert.DoesNotContain("window.TmrBrowserModel", html);

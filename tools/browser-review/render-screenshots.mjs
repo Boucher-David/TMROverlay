@@ -284,7 +284,7 @@ try {
   const page = await context.newPage();
   const manifest = [];
 
-  for (const route of screenshotRoutes(args.surface)) {
+  for (const route of args.pitWallReplay ? pitWallReplayRoutes() : screenshotRoutes(args.surface)) {
     await captureRoute(page, route, manifest);
   }
 
@@ -303,6 +303,19 @@ try {
   if (serverProcess) {
     serverProcess.kill('SIGTERM');
   }
+}
+
+function pitWallReplayRoutes() {
+  const query = new URLSearchParams({ preview: 'race', fixture: 'production-model-replay' });
+  if (args.frame !== null) query.set('frame', args.frame);
+  return ['timing', 'race-analysis', 'track-maps'].map(layout => {
+    query.set('layout', layout);
+    return overlayRoute(webOverlayScreenshotPath('localhost-overlays', 'pit-wall', `live-${layout}`),
+      `/overlays/pit-wall?${query}`, {
+        surface: 'localhost-overlay', overlayId: 'pit-wall',
+        previewMode: 'race', fixtureVariant: 'production-model-replay', viewport: { width: 1280, height: 1280 }
+      });
+  });
 }
 
 function screenshotRoutes(surface) {
@@ -361,16 +374,18 @@ function screenshotRoutes(surface) {
         { surface: 'localhost', prefix: 'localhost-overlays', route: '/overlays/pit-wall' }
       ];
       for (const target of cases.filter(item => surface === 'all' || surface === item.surface)) {
-        for (const slug of ['default', 'spectator', 'delayed', 'waiting', 'tire-decision']) {
+        for (const slug of ['default', 'spectator', 'delayed', 'waiting', 'tire-decision', 'analysis-layout']) {
           const previewMode = slug === 'waiting' ? 'off' : 'race';
           const query = new URLSearchParams({ preview: previewMode });
           if (slug !== 'default') query.set('fixture', slug);
-          if (target.surface === 'localhost') query.set('view', 'obs');
+          if (slug === 'analysis-layout') query.set('layout', 'race-analysis');
+          else if (target.surface === 'localhost') query.set('view', 'obs');
           routes.push(overlayRoute(
             webOverlayScreenshotPath(target.prefix, overlayId, slug),
             `${target.route}?${query}`,
             { surface: target.surface === 'localhost' ? 'localhost-overlay' : 'browser-review-overlay',
-              overlayId, previewMode, fixtureVariant: slug === 'default' ? null : slug, viewport }));
+              overlayId, previewMode, fixtureVariant: slug === 'default' ? null : slug,
+              viewport: slug === 'analysis-layout' ? { width: 1280, height: 1280 } : viewport }));
         }
       }
       continue;
@@ -760,6 +775,9 @@ async function captureRoute(page, route, manifest) {
   if (route.tab === 'car-radar' && route.region === 'preview') {
     await page.frameLocator('.radar-settings-preview').locator('.radar-v2 svg').waitFor({ state: 'visible' });
   }
+  if (route.overlayId === 'pit-wall' && ['race-analysis', 'track-maps'].includes(new URL(url).searchParams.get('layout'))) {
+    await page.locator('[data-pit-wall-board][data-panels-ready="true"]').waitFor({ state: 'visible' });
+  }
   await page.waitForTimeout(settleMilliseconds);
   await injectCaptureTransform(page, route);
   const model = await readOverlayModel(route);
@@ -865,6 +883,17 @@ async function readPitWallEvidence(page) {
     const strategyBounds = strategy.getBoundingClientRect();
     return {
       status: text(find('status')),
+      layout: find('layout').querySelector('[data-layout-choice]')?.value || 'passive',
+      panels: [...board.querySelectorAll('[data-workspace-panel]:not([hidden])')].map(card => {
+        const rect = card.getBoundingClientRect();
+        const frame = card.querySelector('iframe');
+        return {
+          id: card.dataset.workspacePanel, live: card.dataset.overlayVisible === 'true',
+          status: text(card.querySelector('[data-panel-status]')),
+          content: text(frame?.contentDocument?.querySelector('#content')).slice(0, 240),
+          bounds: { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
+        };
+      }),
       boardVisible: !board.hidden,
       boardBounds: { x, y, width, height },
       pinControl: Boolean(find('pin')),
@@ -4354,7 +4383,8 @@ function startReviewServer(port) {
       cwd: repoRoot,
       env: {
         ...process.env,
-        TMR_BROWSER_REVIEW_PORT: String(port)
+        TMR_BROWSER_REVIEW_PORT: String(port),
+        ...(args.pitWallReplay ? { TMR_BROWSER_REVIEW_MODEL_REPLAY_ROOT: resolve(args.pitWallReplay) } : {})
       },
       stdio: ['ignore', 'pipe', 'pipe']
     });
@@ -4403,6 +4433,8 @@ function parseArgs(values) {
     output: '',
     port: 0,
     settleMilliseconds: null,
+    pitWallReplay: '',
+    frame: null,
     surface: 'browser-review',
     verbose: false
   };
@@ -4417,6 +4449,10 @@ function parseArgs(values) {
       parsed.port = Number.parseInt(requiredValue(values, ++index, value), 10);
     } else if (value === '--settle-ms') {
       parsed.settleMilliseconds = Number.parseInt(requiredValue(values, ++index, value), 10);
+    } else if (value === '--pit-wall-replay') {
+      parsed.pitWallReplay = requiredValue(values, ++index, value);
+    } else if (value === '--frame') {
+      parsed.frame = requiredValue(values, ++index, value);
     } else if (value === '--surface') {
       parsed.surface = requiredValue(values, ++index, value);
     } else if (value === '--verbose') {

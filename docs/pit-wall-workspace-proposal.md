@@ -46,8 +46,8 @@ The operator can pin the car, switch the timing scope, view the event history, a
 
 ## Configurable panels
 
-Make Pit Wall the primary workspace for detailed race timing, maps, weather,
-and strategy. Let the operator choose the panels, drag them into place, resize
+Pit Wall is the primary interface for the Windows collector. Its configurable
+panels cover detailed race timing, maps, weather, and strategy. Let the operator choose the panels, drag them into place, resize
 them, and save named layouts. Give each panel a useful minimum size and let its
 content adapt to the space. A narrow map or clock still needs legible markers
 and numbers. A wide fuel panel can show the full stint table. Use an edit mode
@@ -73,6 +73,12 @@ viewports, saved-layout reload, and switching from driver to spectator. Test
 the same saved layouts against the live bridge and capture replay. Once the
 workspace can represent the existing analysis views and their saved options,
 decide which ones to retire as individual overlays.
+
+Browser startup skips creation of the legacy desktop workspace. Retirement of
+the compatibility workspace requires moving the remaining overlay-specific
+preferences, support, and update workflows to the browser. Keep the collector,
+history, replay, Windows tray, and existing shared rendering models as the
+foundation of the application.
 
 ## Data and ownership
 

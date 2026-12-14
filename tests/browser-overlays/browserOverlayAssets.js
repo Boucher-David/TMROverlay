@@ -391,7 +391,10 @@ export function renderOverlayHtml(name) {
   const overlayScript = assetText('scripts/overlay-shell.js')
     .replace('{{PAGE_JSON}}', JSON.stringify(page.page))
     .replace('{{GEOMETRY_JSON}}', overlayGeometryJson())
-    .replace('{{MODULE_SCRIPT}}', assetText(`modules/${page.module}.js`));
+    .replace('{{MODULE_SCRIPT}}', assetText(`modules/${page.module}.js`))
+    .replace('{{PIT_WALL_PANELS}}', () => assetText('contracts/pit-wall-panels.json'))
+    .replace('{{PIT_WALL_LAYOUT}}', () => assetText('scripts/pit-wall-layout.js'))
+    .replace('{{PIT_WALL_SETUP}}', () => assetText('scripts/pit-wall-setup.js'));
 
   return assetText('templates/overlay.html')
     .replaceAll('{{TITLE}}', page.title)

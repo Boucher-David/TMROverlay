@@ -63,6 +63,19 @@ public sealed class OverlayModelReplayOptionsTests
     }
 
     [Fact]
+    public void Parse_AcceptsPitWallPanelTargetsAndRejectsUnknownTargets()
+    {
+        var args = new[] { "--capture", "capture", "--sample-plan", "plan.json", "--output", "output" };
+        var options = OverlayModelReplayOptions.Parse([.. args, "--pit-wall-panels", "track-map,track-rings,fuel-strategy"]);
+
+        Assert.Equal(new[] { "track-map", "track-rings", "fuel-strategy" }, options!.PitWallPanels);
+        Assert.True(options.FuelV2OverlayEnabled);
+        Assert.Throws<ArgumentException>(() => OverlayModelReplayOptions.Parse([.. args, "--pit-wall-panels", "stream-chat"]));
+        Assert.Throws<ArgumentException>(() => OverlayModelReplayOptions.Parse([
+            .. args, "--pit-wall-panels", "track-map", "--overlays", "weather"]));
+    }
+
+    [Fact]
     public void Parse_WhiteRoomFixtureOwnsItsFuelV2GateAndCannotMixWithRawReplayInputs()
     {
         var options = OverlayModelReplayOptions.Parse(

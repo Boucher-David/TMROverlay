@@ -1,4 +1,5 @@
     const page = {{PAGE_JSON}};
+    const browserPageUrl = new URL(document.baseURI);
     const geometry = {{GEOMETRY_JSON}};
     const gapGraphGeometry = geometry?.gapGraph || {};
     const metricRowsGeometry = geometry?.metricRows || {};
@@ -14,6 +15,12 @@
     const sourceEl = document.getElementById('source');
     let modelRootOpacity = 1;
     const browserSourceClientId = browserSourceClientIdentity();
+    const pitWallPanelId = browserPageUrl.searchParams.get('pitWallPanel');
+    const pitWallEmbedded = Boolean(pitWallPanelId) && window.parent !== window;
+    if (pitWallEmbedded) {
+      document.body.classList.add('pit-wall-embedded');
+      window.addEventListener('resize', fitPitWallPanel);
+    }
     const browserSourceEventRepeatIntervalMilliseconds = 5000;
     let lastBrowserSourceEventKey = '';
     let lastBrowserSourceEventAtMilliseconds = 0;
@@ -26,7 +33,7 @@
     window.TmrBrowserOverlay = browserOverlay;
 
     function browserSourceClientIdentity() {
-      const params = new URLSearchParams(window.location.search);
+      const params = browserPageUrl.searchParams;
       const explicitClient = String(params.get('client') || params.get('tmrClient') || '').trim();
       const explicitKind = String(params.get('clientKind') || params.get('tmrClientKind') || '').trim().toLowerCase();
       const userAgent = String(window.navigator?.userAgent || '');
@@ -40,8 +47,8 @@
     }
 
     function apiPath(path) {
-      const url = new URL(path, window.location.href);
-      const currentParams = new URLSearchParams(window.location.search);
+      const url = new URL(path, browserPageUrl);
+      const currentParams = browserPageUrl.searchParams;
       const forwardedQueryParameters = Array.isArray(page.forwardQueryParameters)
         ? page.forwardQueryParameters
         : [];
@@ -554,13 +561,43 @@
     }
 
     async function fetchOverlayModel(overlayId) {
-      const response = await fetch(apiPath(`/api/overlay-model/${encodeURIComponent(overlayId)}`), { cache: 'no-store' });
+      if (pitWallEmbedded && typeof window.parent.TmrPitWallModel === 'function') {
+        const model = await window.parent.TmrPitWallModel(pitWallPanelId);
+        publishPitWallPanelState(model);
+        return model;
+      }
+
+      const url = new URL(apiPath(`/api/overlay-model/${encodeURIComponent(overlayId)}`), browserPageUrl);
+      if (pitWallPanelId) url.searchParams.set('pitWallPanel', pitWallPanelId);
+      const requestPath = url.pathname + url.search;
+      const response = await fetch(requestPath, { cache: 'no-store' });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const payload = await response.json();
-      return payload.model || null;
+      const model = payload.model || null;
+      if (pitWallEmbedded) publishPitWallPanelState(model);
+      return model;
+    }
+
+    function fitPitWallPanel() {
+      const sourceWidth = Math.max(overlayEl.offsetWidth, overlayEl.scrollWidth);
+      const sourceHeight = Math.max(overlayEl.offsetHeight, overlayEl.scrollHeight);
+      if (sourceWidth > 0 && sourceHeight > 0) {
+        const fit = Math.min(window.innerWidth / sourceWidth, window.innerHeight / sourceHeight);
+        overlayEl.style.zoom = String(Math.min(2, Math.max(0.65, fit)));
+      }
+    }
+
+    function publishPitWallPanelState(model, error = null) {
+      window.parent.postMessage({
+        type: 'tmr-pit-wall-panel',
+        panel: pitWallPanelId,
+        visible: model != null && model.shouldRender !== false,
+        status: error ? 'Connection lost' : model?.status || 'Waiting for telemetry'
+      }, browserPageUrl.origin);
     }
 
     function postBrowserSourceEvent(eventName, model = null, error = null) {
+      if (pitWallEmbedded) return;
       const eventKey = [
         eventName,
         page.id,
@@ -582,7 +619,7 @@
         overlayId: page.id || 'unknown',
         clientId: browserSourceClientId.id,
         clientKind: browserSourceClientId.kind,
-        sourceUrl: `${window.location.pathname}${window.location.search}`,
+        sourceUrl: browserPageUrl.pathname + browserPageUrl.search,
         shouldRender: model ? model.shouldRender !== false : null,
         status: model?.status || null,
         error: error?.message || null
@@ -2021,7 +2058,9 @@
         }
 
         render();
+        if (pitWallEmbedded) fitPitWallPanel();
       } catch (error) {
+        if (pitWallEmbedded) publishPitWallPanelState(null, error);
         postBrowserSourceEvent('model-error', null, error);
         if (module?.renderOffline) {
           module.renderOffline(error);
@@ -2036,7 +2075,13 @@
 
     const module = browserOverlay.module;
     postBrowserSourceEvent('page-loaded');
-    if (module?.start) {
+    if (pitWallEmbedded) {
+      async function refreshWorkspacePanel() {
+        await refresh();
+        setTimeout(refreshWorkspacePanel, Math.max(100, page.refreshIntervalMilliseconds || 250));
+      }
+      refreshWorkspacePanel();
+    } else if (module?.start) {
       module.start({ refresh });
     } else {
       refresh();

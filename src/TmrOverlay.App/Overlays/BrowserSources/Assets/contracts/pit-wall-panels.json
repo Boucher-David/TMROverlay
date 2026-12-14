@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "panels": [
+    { "id": "timing", "title": "Timing", "columns": 8, "rows": 9 },
+    { "id": "watched-car", "title": "Watched car", "columns": 4, "rows": 5 },
+    { "id": "pit-summary", "title": "Pit service summary", "columns": 4, "rows": 4 },
+    { "id": "events", "title": "Observed events", "columns": 12, "rows": 4 },
+    { "id": "standings", "title": "Standings", "overlayId": "standings", "columns": 6, "rows": 10 },
+    { "id": "relative", "title": "Relative", "overlayId": "relative", "context": "Camera focus", "columns": 4, "rows": 6 },
+    { "id": "gap-to-leader", "title": "Gap to Leader", "overlayId": "gap-to-leader", "context": "Camera focus", "columns": 6, "rows": 7 },
+    { "id": "track-map", "title": "Track Map", "overlayId": "track-map", "trackMapMode": "track", "context": "Camera focus", "columns": 4, "rows": 7 },
+    { "id": "track-rings", "title": "Track Map · Rings", "overlayId": "track-map", "trackMapMode": "rings", "context": "Camera focus", "reviewFixture": "track-map-rings", "columns": 4, "rows": 7 },
+    { "id": "track-rows", "title": "Track Map · Rows", "overlayId": "track-map", "trackMapMode": "rows", "context": "Camera focus", "reviewFixture": "track-map-rows", "columns": 4, "rows": 7 },
+    { "id": "session-weather", "title": "Session / Weather", "overlayId": "session-weather", "columns": 4, "rows": 8 },
+    { "id": "fuel-calculator", "title": "Fuel Calculator", "overlayId": "fuel-calculator", "fuelV2": false, "context": "Local or qualified team fuel", "columns": 4, "rows": 7 },
+    { "id": "fuel-strategy", "title": "Fuel V2 Strategy", "overlayId": "fuel-calculator", "fuelV2": true, "context": "Local or qualified team fuel", "reviewFixture": "fuel-v2-composite-vln-full-race", "columns": 8, "rows": 11 },
+    { "id": "pit-service", "title": "Pit Service", "overlayId": "pit-service", "context": "Local car", "columns": 4, "rows": 10 },
+    { "id": "input-state", "title": "Inputs", "overlayId": "input-state", "context": "Local car", "columns": 4, "rows": 6 },
+    { "id": "car-radar", "title": "Car Radar", "overlayId": "car-radar", "context": "Local car", "columns": 4, "rows": 7 },
+    { "id": "flags", "title": "Flags", "overlayId": "flags", "columns": 4, "rows": 4 }
+  ],
+  "layouts": {
+    "timing": ["timing", "watched-car", "pit-summary", "events"],
+    "race-analysis": ["gap-to-leader", "track-map", "session-weather", "fuel-strategy", "fuel-calculator"],
+    "track-maps": ["track-map", "track-rings", "track-rows", "relative", "flags"],
+    "empty": []
+  }
+}

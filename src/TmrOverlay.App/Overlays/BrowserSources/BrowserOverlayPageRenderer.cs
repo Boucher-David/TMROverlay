@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using TmrOverlay.App.Overlays;
 using TmrOverlay.App.Overlays.Styling;
+using TmrOverlay.App.Overlays.PitWall;
 
 namespace TmrOverlay.App.Overlays.BrowserSources;
 
@@ -60,6 +61,13 @@ internal static class BrowserOverlayPageRenderer
             .Replace("{{PAGE_JSON}}", pageJson, StringComparison.Ordinal)
             .Replace("{{GEOMETRY_JSON}}", OverlayGeometryContracts.BrowserJson(), StringComparison.Ordinal)
             .Replace("{{MODULE_SCRIPT}}", page.Script, StringComparison.Ordinal);
+        if (page.Id == PitWallBrowserSource.Id)
+        {
+            overlayScript = overlayScript.Replace("{{PIT_WALL_PANELS}}",
+                BrowserOverlayAssets.Contract(PitWallBrowserSource.PanelCatalogueAsset), StringComparison.Ordinal)
+                .Replace("{{PIT_WALL_LAYOUT}}", BrowserOverlayAssets.Script("pit-wall-layout.js"), StringComparison.Ordinal)
+                .Replace("{{PIT_WALL_SETUP}}", BrowserOverlayAssets.Script("pit-wall-setup.js"), StringComparison.Ordinal);
+        }
 
         return BrowserOverlayAssets.Template("overlay.html")
             .Replace("{{TITLE}}", page.Title, StringComparison.Ordinal)

@@ -62,6 +62,8 @@ const trackMapFocusPracticeSnapshot = JSON.parse(readFileSync(
 const trackMapPlayerFocusClassColorSnapshot = JSON.parse(readFileSync(
   resolve(repoRoot, 'fixtures/telemetry-analysis/overlay-real-data-snapshots/track-map-player-focus-class-color-real-data.json'),
   'utf8'));
+const pitWallPanels = JSON.parse(readFileSync(resolve(repoRoot,
+  'src/TmrOverlay.App/Overlays/BrowserSources/Assets/contracts/pit-wall-panels.json'), 'utf8')).panels;
 const fuelV2BottomHalfRealHistoryReferences = JSON.parse(readFileSync(
   resolve(repoRoot, 'fixtures/telemetry-analysis/fuel-v2-bottom-half-real-history/manifest.json'),
   'utf8'));
@@ -377,7 +379,10 @@ const server = createServer((request, response) => {
 
     const overlayId = overlayIdFromPath(path);
     if (overlayId) {
-      serveHtml(response, withLiveReload(renderOverlayHtml(overlayId)));
+      const html = renderOverlayHtml(overlayId);
+      // Embedded panels refresh through their parent. An EventSource per iframe
+      // can exhaust the browser's HTTP/1 connection pool and stall model requests.
+      serveHtml(response, url.searchParams.has('pitWallPanel') ? html : withLiveReload(html));
       return;
     }
 
@@ -928,18 +933,31 @@ function reviewApiResponse(path, searchParams = new URLSearchParams()) {
       return null;
     }
 
-    const replayResponse = productionModelReplayResponse(overlayId, searchParams);
-    if (replayResponse) {
-      return replayResponse;
-    }
-
+    const panelId = searchParams.get('pitWallPanel');
+    const panel = panelId === null ? null : pitWallPanels.find(item => item.id === panelId && item.overlayId === overlayId);
+    if (panelId !== null && !panel) return null;
+    const replayResponse = productionModelReplayResponse(overlayId, searchParams, panel?.id);
     if (overlayId === 'pit-wall') {
       const variant = fixtureVariant(searchParams) || (previewMode === 'off' ? 'waiting' : 'current');
-      return { model: pitWallReviewModel(variant) };
+      const model = replayResponse?.model || pitWallReviewModel(variant);
+      const requested = new Set((searchParams.get('pitWallPanels') || '').split(','));
+      const panels = {};
+      for (const item of pitWallPanels) {
+        if (!item.overlayId || !requested.has(item.id)) continue;
+        const params = new URLSearchParams(searchParams);
+        params.delete('pitWallPanels');
+        params.set('pitWallPanel', item.id);
+        if (!replayResponse && params.has('fixture')) params.delete('fixture');
+        panels[item.id] = reviewApiResponse(`/api/overlay-model/${item.overlayId}`, params).model;
+      }
+      return { model, panels };
     }
+    if (replayResponse) return replayResponse;
 
     const page = browserOverlayPage(overlayId);
-    return { model: reviewDisplayModelWithRootOpacity(page.page.id, previewMode, searchParams) };
+    const panelParams = new URLSearchParams(searchParams);
+    if (previewMode !== 'off' && panel?.reviewFixture) panelParams.set('fixture', panel.reviewFixture);
+    return { model: reviewDisplayModelWithRootOpacity(page.page.id, previewMode, panelParams) };
   }
 
   const page = browserOverlayPages().find((candidate) => candidate.settingsRoute === path);
@@ -961,7 +979,7 @@ function resolveOptionalDirectory(value) {
   return normalized ? resolve(normalized) : null;
 }
 
-function productionModelReplayResponse(overlayId, searchParams) {
+function productionModelReplayResponse(overlayId, searchParams, panelId = overlayId) {
   if (fixtureVariant(searchParams) !== 'production-model-replay') {
     return null;
   }
@@ -971,7 +989,7 @@ function productionModelReplayResponse(overlayId, searchParams) {
       'fixture=production-model-replay requires TMR_BROWSER_REVIEW_MODEL_REPLAY_ROOT to point at a production model-replay output directory.');
   }
 
-  const modelRowsPath = resolve(productionModelReplayRoot, 'overlays', overlayId, 'models.jsonl');
+  const modelRowsPath = resolve(productionModelReplayRoot, 'overlays', panelId, 'models.jsonl');
   if (!existsSync(modelRowsPath)) {
     throw new Error(`Production model-replay rows not found for ${overlayId}: ${modelRowsPath}`);
   }

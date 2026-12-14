@@ -1,3 +1,6 @@
+{{PIT_WALL_LAYOUT}}
+{{PIT_WALL_SETUP}}
+
 const pitWallGeometry = geometry.pitWall;
 const pitWallQuery = new URLSearchParams(window.location.search);
 const pitWallPassive = pitWallQuery.get('view') === 'obs' || browserSourceClientId.kind === 'obs';
@@ -27,6 +30,20 @@ contentEl.innerHTML = `
       <div><h1>Pit Wall</h1><p data-pit-wall-session></p></div>
       <div class="pit-wall-race" data-pit-wall-race></div>
       <p class="pit-wall-state" data-pit-wall-status role="status">Waiting for iRacing</p>
+    <div class="pit-wall-layout-toolbar" data-pit-wall-layout hidden></div>
+    ${pitWallPassive ? '' : `<details class="pit-wall-setup" data-pit-wall-setup>
+      <summary>Setup</summary>
+      <div class="pit-wall-setup-controls">
+        <label>Units <select data-setup-units disabled><option>Metric</option><option>Imperial</option></select></label>
+        <label><input type="checkbox" data-setup-raw disabled> Save raw telemetry</label>
+        <label><input type="checkbox" data-setup-lan disabled> LAN telemetry debugging</label>
+      </div>
+      <div class="pit-wall-setup-link" data-setup-link hidden>
+        <label>Debug link <input type="text" readonly></label>
+        <button type="button">Copy link</button>
+      </div>
+      <span class="pit-wall-layout-message" role="status"></span>
+    </details>`}
     </header>
     <p class="pit-wall-empty" data-pit-wall-empty>Timing and pit information will appear when this session is available.</p>
     <section class="pit-wall-decision" data-pit-wall-tires aria-live="polite" hidden>
@@ -35,7 +52,7 @@ contentEl.innerHTML = `
       <p data-pit-wall-tire-evidence></p>
     </section>
     <div class="pit-wall-board" data-pit-wall-board hidden>
-      <section class="pit-wall-panel pit-wall-timing">
+      <section class="pit-wall-panel pit-wall-timing" data-workspace-panel="timing">
         <div class="pit-wall-panel-heading">
           <div><h2>Timing</h2><p data-pit-wall-coverage></p></div>
           ${pitWallPassive ? '' : `<div class="pit-wall-controls" aria-label="Timing scope">
@@ -49,15 +66,15 @@ contentEl.innerHTML = `
         </div>
         <p class="pit-wall-placeholder" data-pit-wall-timing-empty hidden></p>
       </section>
-      <section class="pit-wall-panel pit-wall-team">
+      <section class="pit-wall-panel pit-wall-team" data-workspace-panel="watched-car">
         <div class="pit-wall-panel-heading"><h2>Watched car</h2><span data-pit-wall-camera></span></div>
         ${pitWallPassive ? '' : '<label class="pit-wall-pin">Pin car<select data-pit-wall-pin><option value="">Team car</option></select></label>'}
         <div data-pit-wall-team></div>
       </section>
-      <section class="pit-wall-panel pit-wall-stop">
+      <section class="pit-wall-panel pit-wall-stop" data-workspace-panel="pit-summary">
         <h2>Pit service</h2><div data-pit-wall-stop></div>
       </section>
-      <section class="pit-wall-panel pit-wall-events">
+      <section class="pit-wall-panel pit-wall-events" data-workspace-panel="events">
         <h2>Observed events</h2><ol data-pit-wall-events></ol>
       </section>
     </div>
@@ -66,6 +83,12 @@ contentEl.innerHTML = `
 const pitWallFind = (name) => contentEl.querySelector(`[data-pit-wall-${name}]`);
 const pitWallPinControl = pitWallFind('pin');
 const pitWallScopeControls = contentEl.querySelectorAll('[data-scope]');
+const pitWallWorkspace = pitWallPassive ? null : createPitWallLayout(
+  pitWallFind('layout'), pitWallFind('board'), {{PIT_WALL_PANELS}}, pitWallGeometry, renderPitWall
+);
+const pitWallSetup = pitWallFind('setup');
+if (pitWallSetup) bindPitWallSetup(pitWallSetup);
+
 function updatePitWallWidth() {
   overlayEl.dataset.compact = String(window.innerWidth < pitWallGeometry.minimumPanelWidth * 3);
 }
@@ -85,13 +108,29 @@ for (const control of pitWallScopeControls) {
 }
 
 TmrBrowserOverlay.register({
+  start({ refresh }) {
+    async function poll() {
+      await refresh();
+      setTimeout(poll, page.refreshIntervalMilliseconds || 500);
+    }
+    poll();
+  },
   async beforeRefresh() {
-    const overlay = await fetchOverlayModel('pit-wall');
-    pitWallModel = overlay?.pitWall;
-    postBrowserSourceEvent(pitWallModel ? 'model-render' : 'model-null', overlay);
+    const panels = pitWallWorkspace?.panelIds() || [];
+    const query = new URLSearchParams();
+    if (panels.length) query.set('pitWallPanels', panels.join(','));
+    const response = await fetch(apiPath(`/api/overlay-model/pit-wall?${query}`), {
+      cache: 'no-store', signal: AbortSignal.timeout(4000)
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const payload = await response.json();
+    pitWallWorkspace?.updateModels(payload.panels);
+    pitWallModel = payload.model?.pitWall;
+    postBrowserSourceEvent(pitWallModel ? 'model-render' : 'model-null', payload.model);
   },
   render: renderPitWall,
   renderOffline() {
+    pitWallWorkspace?.updateModels(null);
     pitWallModel = null;
     renderPitWall('Connection lost');
   }
@@ -103,7 +142,7 @@ function renderPitWall(offlineStatus) {
   const statusElement = pitWallFind('status');
   if (statusElement.textContent !== status) statusElement.textContent = status;
   statusElement.dataset.live = String(Boolean(model?.session));
-  pitWallFind('board').hidden = !model?.session;
+  pitWallFind('board').hidden = !model?.session && !pitWallWorkspace?.isCustom();
   pitWallFind('empty').hidden = Boolean(model?.session);
   renderPitWallTireDecision(model?.session ? model.tireCrossover : null);
   if (!model?.session) {
@@ -138,7 +177,7 @@ function renderPitWall(offlineStatus) {
 
   pitWallFind('session').textContent = [session.name, session.track].filter(Boolean).join(' · ');
   const limit = Number.isFinite(session.lapsRemaining) ? `${session.lapsRemaining} laps left` :
-    Number.isFinite(session.timeRemainingSeconds) ? `${pitWallDuration(session.timeRemainingSeconds)} left` : null;
+    Number.isFinite(session.timeRemainingSeconds) ? `${pitWallDuration(Math.ceil(session.timeRemainingSeconds))} left` : null;
   pitWallFind('race').textContent = [session.phase, session.flags !== 'none' ? session.flags : null, limit, session.surface].filter(Boolean).join(' · ');
   const coverageCount = model.rosterCount > 0 ? `${rows.length} / ${model.rosterCount} cars with timing` : `${rows.length} cars with timing`;
   const age = Number.isFinite(model.telemetryAgeSeconds) ? ` · ${model.telemetryAgeSeconds.toFixed(1)} s old` : '';

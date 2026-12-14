@@ -390,7 +390,7 @@ BROWSER_ONLY_OVERLAY_IDS = {
 }
 
 BROWSER_WORKSPACE_OVERLAY_IDS = {"pit-wall"}
-PIT_WALL_SCREENSHOT_VARIANTS = ("spectator", "delayed", "waiting", "tire-decision")
+PIT_WALL_SCREENSHOT_VARIANTS = ("spectator", "delayed", "waiting", "tire-decision", "analysis-layout")
 
 BROWSER_FULL_CANVAS_COMPARISON_OVERLAYS: set[str] = set()
 
@@ -2330,7 +2330,8 @@ def validate_web_overlay_pngs(root: Path, prefix: str, min_unique_bytes: int, fa
         if overlay_id == "pit-wall":
             for slug in PIT_WALL_SCREENSHOT_VARIANTS:
                 validate_png(root=root, relative_path=web_overlay_screenshot_path(prefix, overlay_id, slug),
-                             expected_size=expected_size, min_unique_bytes=min_unique_bytes, failures=failures)
+                             expected_size=(1280, 1280) if slug == "analysis-layout" else expected_size,
+                             min_unique_bytes=min_unique_bytes, failures=failures)
         for mode in preview_modes_for_overlay(overlay_id):
             preview_path = web_overlay_screenshot_path(prefix, overlay_id, mode)
             preview_expected_size = expected_overlay_preview_size(overlay_id, mode, expected_size)
@@ -2623,6 +2624,17 @@ def validate_pit_wall_manifest(path: str, screenshot: dict[str, object], failure
         return
     passive = path.startswith("localhost-overlays/")
     variant = screenshot.get("fixtureVariant")
+    if variant == "analysis-layout":
+        require_equal(path, "Pit Wall analysis preset", evidence.get("layout"), "race-analysis", failures)
+        panels = {item.get("id"): item for item in evidence_list(evidence, "panels") if isinstance(item, dict)}
+        require_equal(path, "Pit Wall analysis panels", set(panels),
+                      {"gap-to-leader", "track-map", "session-weather", "fuel-strategy", "fuel-calculator"}, failures)
+        for key, panel in panels.items():
+            require_equal(path, f"Pit Wall panel {key} rendering", panel.get("live"), True, failures)
+            bounds = typed_dict(panel.get("bounds"))
+            if numeric(bounds.get("width")) <= 0 or numeric(bounds.get("height")) <= 0:
+                failures.append(f"{path}: Pit Wall panel {key} has empty bounds")
+        return
     delayed = variant == "delayed"
     waiting = variant == "waiting"
     live = not (delayed or waiting)

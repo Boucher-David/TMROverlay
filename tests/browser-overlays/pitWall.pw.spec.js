@@ -40,13 +40,13 @@ test('Pit Wall retains a manual pin as the camera moves and clears stale telemet
   await expect(pin).toHaveValue('5');
 
   model = pitWallReviewModel('delayed');
-  await expect(page.getByRole('status')).toHaveText('Timing delayed');
+  await expect(page.locator('[data-pit-wall-status]')).toHaveText('Timing delayed');
   await expect(page.locator('[data-pit-wall-board]')).toBeHidden();
   await expect(car).toHaveCount(0);
   await expect(page.locator('[data-pit-wall-events]')).toBeEmpty();
 
   model = pitWallReviewModel('spectator');
-  await expect(page.getByRole('status')).toHaveText('Timing current');
+  await expect(page.locator('[data-pit-wall-status]')).toHaveText('Timing current');
   await expect(car).toHaveText('#88 · Eli Ward');
   await expect(page.locator('[data-pit-wall-events]')).toContainText('Waiting for an observed change');
 });
@@ -68,15 +68,15 @@ test('localhost OBS shows all classes at the configured size without controls', 
 test('Pit Wall review distinguishes waiting, delayed, and spectator data', async ({ page }) => {
   const url = `${server.baseUrl}/review/overlays/pit-wall`;
   await page.goto(url);
-  await expect(page.getByRole('status')).toHaveText('Waiting for iRacing');
+  await expect(page.locator('[data-pit-wall-status]')).toHaveText('Waiting for iRacing');
   await expect(page.locator('[data-pit-wall-board]')).toBeHidden();
 
   await page.goto(`${url}?preview=race&fixture=delayed`);
-  await expect(page.getByRole('status')).toHaveText('Timing delayed');
+  await expect(page.locator('[data-pit-wall-status]')).toHaveText('Timing delayed');
   await expect(page.locator('[data-pit-wall-rows] tr')).toHaveCount(0);
 
   await page.goto(`${url}?preview=race&fixture=spectator`);
-  await expect(page.getByRole('status')).toHaveText('Timing current');
+  await expect(page.locator('[data-pit-wall-status]')).toHaveText('Timing current');
   await expect(page.locator('[data-pit-wall-team]')).toContainText('Local car fuel and requests unavailable');
   await expect(page.locator('[data-pit-wall-rows] tr')).toHaveCount(3);
 });
@@ -101,4 +101,74 @@ test('tire strategy stays prominent for a verified stop and clears when timing g
   model = pitWallReviewModel('delayed');
   await expect(cell).toBeHidden();
   await expect(cell).not.toContainText('Wet stop favored now');
+});
+
+test('composes independent overlay panels, moves and resizes them, and restores a saved workspace', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${server.baseUrl}/overlays/pit-wall?preview=race`);
+
+  await page.getByRole('combobox', { name: 'Layout', exact: true }).selectOption('race-analysis');
+  await expect(page.locator('[data-workspace-panel="gap-to-leader"][data-overlay-visible="true"]')).toBeVisible();
+  await expect(page.frameLocator('iframe[title="Track Map"]').locator('.track svg')).toBeVisible();
+  await expect(page.locator('[data-workspace-panel="fuel-strategy"][data-overlay-visible="true"]')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Edit layout' }).click();
+  const panelPicker = page.getByRole('combobox', { name: 'Panel', exact: true });
+  for (const title of ['Standings', 'Relative', 'Pit Service', 'Inputs', 'Car Radar', 'Flags']) {
+    await expect(panelPicker.getByRole('option', { name: title, exact: true })).toHaveCount(1);
+  }
+  await expect(panelPicker.getByRole('option', { name: /Twitch|Garage/ })).toHaveCount(0);
+  await panelPicker.selectOption('track-rings');
+  await page.getByRole('button', { name: 'Add panel' }).click();
+  await panelPicker.selectOption('track-rows');
+  await page.getByRole('button', { name: 'Add panel' }).click();
+  for (const title of ['Rings', 'Rows']) {
+    await expect(page.frameLocator(`iframe[title="Track Map · ${title}"]`).getByText('Lead lap', { exact: true })).toBeVisible();
+  }
+
+  const rings = page.locator('[data-workspace-panel="track-rings"]');
+  const rows = page.locator('[data-workspace-panel="track-rows"]');
+  await rows.getByRole('button', { name: 'Move Track Map · Rows', exact: true }).press('ArrowLeft');
+  await expect(rows).toHaveCSS('order', '5');
+  await expect(rings).toHaveCSS('order', '6');
+  const originalWidth = (await rows.boundingBox()).width;
+  await rows.getByRole('button', { name: 'Resize Track Map · Rows' }).press('ArrowRight');
+  await expect(rows).toHaveCSS('grid-column-start', 'span 5');
+  expect((await rows.boundingBox()).width).toBeGreaterThan(originalWidth);
+  await page.getByRole('textbox', { name: 'Layout name' }).fill('Race desk');
+  await page.getByRole('button', { name: 'Save layout' }).click();
+
+  await page.reload();
+  await expect(page.getByRole('combobox', { name: 'Layout', exact: true })).toHaveValue('saved:Race desk');
+  await expect(rows).toHaveCSS('grid-column-start', 'span 5');
+  await expect(rows).toHaveCSS('order', '5');
+  await page.getByRole('button', { name: 'Edit layout' }).click();
+  await rings.getByRole('button', { name: 'Remove Track Map · Rings' }).click();
+  await expect(rings).toHaveCount(0);
+
+  await page.setViewportSize({ width: 720, height: 900 });
+  await expect(rows).toHaveCSS('grid-column-start', '1');
+  await expect(rows.locator('iframe')).toBeVisible();
+});
+
+test('collector setup shows current units and capture controls and applies changes', async ({ page }) => {
+  let units = 'Metric';
+  let rawCapture = false;
+  await page.route('**/api/pit-wall/setup', async route => {
+    if (route.request().method() === 'POST') {
+      const change = route.request().postDataJSON();
+      units = change.unitSystem ?? units;
+      rawCapture = change.rawCapture ?? rawCapture;
+    }
+    await route.fulfill({ json: { unitSystem: units, rawCapture, lanSharingAvailable: false } });
+  });
+  await page.goto(`${server.baseUrl}/overlays/pit-wall?preview=race`);
+  await page.getByText('Setup', { exact: true }).click();
+  const setup = page.locator('[data-pit-wall-setup]');
+  await expect(setup.getByLabel('Units')).toHaveValue('Metric');
+  await setup.getByLabel('Units').selectOption('Imperial');
+  await expect(setup.getByRole('status')).toHaveText('Saved');
+  await setup.getByLabel('Save raw telemetry').check();
+  await expect(setup.getByLabel('Save raw telemetry')).toBeChecked();
+  await expect(setup.getByLabel('LAN telemetry debugging')).toBeDisabled();
 });

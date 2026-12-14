@@ -353,6 +353,119 @@ public sealed class LocalhostOverlayHostedServiceTests
         }
     }
 
+    [Fact]
+    public async Task PitWallPanelsUseIndependentMapAndFuelModesWithoutEnablingDesktopOverlays()
+    {
+        var storage = CreateStorageOptions();
+        var options = new LocalhostOverlayOptions
+        {
+            Enabled = true,
+            Host = IPAddress.Loopback.ToString(),
+            Port = ReserveLoopbackPort()
+        };
+        var store = new AppSettingsStore(storage);
+        var settings = store.Load();
+        settings.GetOrAddOverlay("track-map", 360, 360).Enabled = false;
+        settings.GetOrAddOverlay("fuel-calculator", 503, 315).Enabled = false;
+        store.Save(settings);
+        var source = new MutableLiveTelemetrySource(OnTrackV2Preview(DateTimeOffset.UtcNow, generation: 1));
+        var service = CreateService(options, new LocalhostOverlayState(options), storage, source, store);
+
+        try
+        {
+            await service.StartAsync(CancellationToken.None);
+            using var client = new HttpClient(new HttpClientHandler { UseCookies = false }) { Timeout = TimeSpan.FromSeconds(5) };
+            async Task<JsonElement> Model(string overlay, string? panel = null)
+            {
+                var query = panel is null ? "" : $"?pitWallPanel={panel}";
+                using var body = JsonDocument.Parse(await client.GetStringAsync($"{options.Prefix}api/overlay-model/{overlay}{query}"));
+                return body.RootElement.GetProperty("model").Clone();
+            }
+
+            foreach (var (panel, mode) in new[] { ("track-map", "circle"), ("track-rings", "rings"), ("track-rows", "rows") })
+            {
+                var model = await Model("track-map", panel);
+                Assert.True(model.GetProperty("shouldRender").GetBoolean());
+                Assert.Equal(mode, model.GetProperty("trackMap").GetProperty("renderModel").GetProperty("mapKind").GetString());
+            }
+            Assert.False((await Model("track-map")).GetProperty("shouldRender").GetBoolean());
+            Assert.False((await Model("fuel-calculator")).GetProperty("shouldRender").GetBoolean());
+
+            var compact = await Model("fuel-calculator", "fuel-calculator");
+            var strategy = await Model("fuel-calculator", "fuel-strategy");
+            static bool UsesV2(JsonElement model) => model.GetProperty("effectiveSettings").GetProperty("settings")
+                .EnumerateArray().Any(value => value.GetProperty("key").GetString() == "fuelV2.sessionNeutral");
+            Assert.False(UsesV2(compact));
+            Assert.True(UsesV2(strategy));
+
+            using var excluded = await client.GetAsync($"{options.Prefix}api/overlay-model/stream-chat?pitWallPanel=stream-chat");
+            Assert.Equal(HttpStatusCode.NotFound, excluded.StatusCode);
+            Assert.False(store.Load().Overlays.Single(overlay => overlay.Id == "track-map").Enabled);
+
+            using var batch = JsonDocument.Parse(await client.GetStringAsync(
+                $"{options.Prefix}api/overlay-model/pit-wall?pitWallPanels=track-rings,track-rows,session-weather,stream-chat"));
+            var panelModels = batch.RootElement.GetProperty("panels");
+            Assert.Equal(3, panelModels.EnumerateObject().Count());
+            Assert.Equal("rings", panelModels.GetProperty("track-rings").GetProperty("trackMap").GetProperty("renderModel").GetProperty("mapKind").GetString());
+            Assert.Equal("rows", panelModels.GetProperty("track-rows").GetProperty("trackMap").GetProperty("renderModel").GetProperty("mapKind").GetString());
+            Assert.False(panelModels.TryGetProperty("stream-chat", out _));
+        }
+        finally
+        {
+            await service.StopAsync(CancellationToken.None);
+            if (Directory.Exists(storage.AppDataRoot))
+            {
+                Directory.Delete(storage.AppDataRoot, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task PitWallSetupPersistsUnitsAndRejectsCrossOriginChanges()
+    {
+        var storage = CreateStorageOptions();
+        var options = new LocalhostOverlayOptions { Enabled = true, Host = IPAddress.Loopback.ToString(), Port = ReserveLoopbackPort() };
+        var store = new AppSettingsStore(storage);
+        var service = CreateService(options, new LocalhostOverlayState(options), storage, settingsStore: store);
+        var endpoint = $"{options.Prefix}api/pit-wall/setup";
+        try
+        {
+            await service.StartAsync(CancellationToken.None);
+            using var client = new HttpClient(new HttpClientHandler { UseCookies = false }) { Timeout = TimeSpan.FromSeconds(5) };
+            using var noHeader = await client.GetAsync(endpoint);
+            Assert.Equal(HttpStatusCode.Forbidden, noHeader.StatusCode);
+            Assert.False(noHeader.Headers.Contains("Access-Control-Allow-Origin"));
+
+            using var update = new HttpRequestMessage(HttpMethod.Post, endpoint)
+            {
+                Content = new StringContent("""{"unitSystem":"Imperial"}""", System.Text.Encoding.UTF8, "application/json")
+            };
+            update.Headers.Add("X-TMR-Workspace", "pit-wall");
+            update.Headers.Add("Origin", options.Prefix.TrimEnd('/'));
+            using var saved = await client.SendAsync(update);
+            Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+            Assert.Equal("Imperial", new AppSettingsStore(storage).Load().General.UnitSystem);
+
+            using var crossOrigin = new HttpRequestMessage(HttpMethod.Post, endpoint)
+            {
+                Content = new StringContent("""{"unitSystem":"Metric"}""", System.Text.Encoding.UTF8, "application/json")
+            };
+            crossOrigin.Headers.Add("X-TMR-Workspace", "pit-wall");
+            crossOrigin.Headers.Add("Origin", "http://example.invalid");
+            using var rejected = await client.SendAsync(crossOrigin);
+            Assert.Equal(HttpStatusCode.Forbidden, rejected.StatusCode);
+            Assert.Equal("Imperial", store.Load().General.UnitSystem);
+        }
+        finally
+        {
+            await service.StopAsync(CancellationToken.None);
+            if (Directory.Exists(storage.AppDataRoot))
+            {
+                Directory.Delete(storage.AppDataRoot, recursive: true);
+            }
+        }
+    }
+
     private static async Task<JsonDocument> ReadPitWallModelAsync(HttpClient client, string modelUrl, string userAgent)
     {
         using var response = await SendGetResponseAsync(client, modelUrl, userAgent);

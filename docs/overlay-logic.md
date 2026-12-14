@@ -33,7 +33,9 @@ timed race, it labels the projection from the overall leader's progress as
 estimated. For spectators, Session / Weather uses the same overall leader
 for both its projected finish lap and remaining laps. Session / Weather and
 Pit Service show the SDK countdown with seconds. The display uses minutes and
-seconds below one hour and includes hours for longer sessions.
+seconds below one hour and includes hours for longer sessions. While a timed
+race is green, Session / Weather's elapsed race time follows the same race
+countdown so the pre-green grid and parade time is outside that value.
 
 ## Input State graph
 

@@ -235,7 +235,18 @@ internal static class SessionWeatherOverlayViewModel
     {
         var session = snapshot.Models.Session;
         var sessionTimeIsUnlimited = OverlayHeaderTimeFormatter.SessionTimeIsUnlimited(snapshot);
-        var elapsed = SimpleTelemetryOverlayViewModel.FormatDuration(session.SessionTimeSeconds, compact: true);
+        var elapsedSeconds = session.SessionTimeSeconds;
+        if (session.SessionState == 4
+            && !sessionTimeIsUnlimited
+            && LiveRaceLapBudgetEstimator.IsTimedRace(snapshot.Context, session)
+            && session.SessionTimeTotalSeconds is { } raceTime
+            && session.SessionTimeRemainSeconds is >= 0d and { } timeLeft
+            && timeLeft <= raceTime)
+        {
+            elapsedSeconds = raceTime - timeLeft;
+        }
+
+        var elapsed = SimpleTelemetryOverlayViewModel.FormatDuration(elapsedSeconds, compact: true);
         var remaining = OverlayHeaderTimeFormatter.FormatCompactTimeRemaining(snapshot);
         if (string.IsNullOrWhiteSpace(remaining))
         {

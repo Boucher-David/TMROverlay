@@ -8,6 +8,7 @@ using TmrOverlay.App.History;
 using TmrOverlay.App.Overlays;
 using TmrOverlay.App.Overlays.BrowserSources;
 using TmrOverlay.App.Overlays.FuelCalculator;
+using TmrOverlay.App.Overlays.PitWall;
 using TmrOverlay.App.Overlays.Styling;
 using TmrOverlay.App.Replay;
 using TmrOverlay.App.Telemetry;
@@ -81,9 +82,13 @@ internal static class Program
         // invocation will emit, read through the same semantic filter as the
         // production model loop below.
         var earliestSelectedSampleAtUtc = EarliestEmittedFrameAtUtc(selectedFrameIndexes, emittedFrameTimes);
-        var overlays = options.Overlays.Count == 0
-            ? BrowserOverlayCatalog.Pages.Select(page => page.Id).ToArray()
-            : options.Overlays;
+        var panelTargets = PitWallBrowserSource.RequestedPanels(string.Join(",", options.PitWallPanels))
+            .ToDictionary(panel => panel.Id, StringComparer.Ordinal);
+        IReadOnlyList<string> overlays = panelTargets.Count > 0
+            ? [PitWallBrowserSource.Id, .. panelTargets.Keys]
+            : options.Overlays.Count == 0
+                ? BrowserOverlayCatalog.Pages.Select(page => page.Id).ToArray()
+                : options.Overlays;
         var settings = LoadSettings(options.SettingsPath);
         var liveStore = new LiveTelemetryStore();
         var history = new SessionHistoryQueryService(new SessionHistoryOptions
@@ -111,7 +116,7 @@ internal static class Program
             StringComparer.OrdinalIgnoreCase);
         var refreshIntervals = overlays.ToDictionary(
             overlayId => overlayId,
-            RefreshIntervalSeconds,
+            id => RefreshIntervalSeconds(panelTargets.GetValueOrDefault(id)?.OverlayId ?? id),
             StringComparer.OrdinalIgnoreCase);
         var nextPrimeAt = overlays.ToDictionary(
             overlayId => overlayId,
@@ -153,14 +158,15 @@ internal static class Program
                             samplePlanHash,
                             ReplaySourceFiles.From(replay.Manifest),
                             options.FuelV2OverlayEnabled,
-                            fuelV2ReplayHistory.Provenance);
+                            fuelV2ReplayHistory.Provenance,
+                            panelTargets.GetValueOrDefault(overlayId));
                         emitted++;
                         nextPrimeAt[overlayId] = frame.SessionTime + refreshIntervals[overlayId];
                     }
                 }
                 else
                 {
-                    PrimeModels(modelFactory, snapshot, settings, frame, overlays, refreshIntervals, nextPrimeAt, ref primed);
+                    PrimeModels(modelFactory, snapshot, settings, frame, overlays, panelTargets, refreshIntervals, nextPrimeAt, ref primed);
                 }
 
                 if (frame.FrameIndex >= maxSelectedFrame)
@@ -443,6 +449,7 @@ internal static class Program
         ApplicationSettings settings,
         TmrOverlay.App.Telemetry.TelemetryFrameEnvelope frame,
         IReadOnlyList<string> overlays,
+        IReadOnlyDictionary<string, PitWallBrowserSource.Panel> panelTargets,
         IReadOnlyDictionary<string, double> refreshIntervals,
         IDictionary<string, double> nextPrimeAt,
         ref int primed)
@@ -454,7 +461,8 @@ internal static class Program
                 continue;
             }
 
-            modelFactory.TryBuild(overlayId, snapshot, settings, frame.CapturedAtUtc, out _);
+            BuildReplayModel(modelFactory, snapshot, settings, frame.CapturedAtUtc,
+                overlayId, panelTargets.GetValueOrDefault(overlayId), out _);
             nextPrimeAt[overlayId] = frame.SessionTime + refreshIntervals[overlayId];
             primed++;
         }
@@ -473,10 +481,13 @@ internal static class Program
         string samplePlanHash,
         ReplaySourceFiles sourceFiles,
         bool fuelV2OverlayEnabled,
-        FuelV2ReplayHistoryProvenance fuelV2HistoryReplay)
+        FuelV2ReplayHistoryProvenance fuelV2HistoryReplay,
+        PitWallBrowserSource.Panel? panel)
     {
         var frame = semanticFrame.Frame;
-        var built = modelFactory.TryBuild(overlayId, snapshot, settings, frame.CapturedAtUtc, out var response);
+        var built = BuildReplayModel(modelFactory, snapshot, settings, frame.CapturedAtUtc, overlayId, panel, out var response);
+        overlayId = panel?.OverlayId ?? overlayId;
+        fuelV2OverlayEnabled = panel?.FuelV2 ?? fuelV2OverlayEnabled;
         var replayProvenance = new
         {
             schemaVersion = 1,
@@ -533,6 +544,14 @@ internal static class Program
         writer.WriteLine(JsonSerializer.Serialize(row, JsonOptions));
     }
 
+    private static bool BuildReplayModel(
+        BrowserOverlayModelFactory factory, LiveTelemetrySnapshot snapshot, ApplicationSettings settings,
+        DateTimeOffset now, string overlayId, PitWallBrowserSource.Panel? panel,
+        out BrowserOverlayModelResponse response) =>
+        panel?.OverlayId is { } panelOverlayId
+            ? factory.TryBuildPitWallPanel(panel.Id, panelOverlayId, snapshot, settings, now, out response)
+            : factory.TryBuild(overlayId, snapshot, settings, now, out response);
+
     private static double RefreshIntervalSeconds(string overlayId)
     {
         return BrowserOverlayCatalog.TryGetPageByOverlayId(overlayId, out var page)
@@ -576,6 +595,8 @@ internal sealed class OverlayModelReplayOptions
     public string? SettingsPath { get; init; }
 
     public IReadOnlyList<string> Overlays { get; init; } = [];
+
+    public IReadOnlyList<string> PitWallPanels { get; init; } = [];
 
     public string CadenceLabel { get; init; } = "route-refresh-interval";
 
@@ -661,6 +682,15 @@ internal sealed class OverlayModelReplayOptions
             return null;
         }
 
+        var panels = values.TryGetValue("pit-wall-panels", out var requestedPanels)
+            ? SplitCsv(requestedPanels).Distinct(StringComparer.Ordinal).ToArray()
+            : [];
+        if (panels.Length > 0 && (whiteRoomFixture is not null || values.ContainsKey("overlays")
+            || PitWallBrowserSource.RequestedPanels(requestedPanels).Count != panels.Length))
+        {
+            throw new ArgumentException("--pit-wall-panels requires a raw capture and known analysis panel IDs, and replaces --overlays.");
+        }
+
         return new OverlayModelReplayOptions
         {
             CaptureDirectory = hasRawCapture ? Path.GetFullPath(capture!) : null,
@@ -673,7 +703,9 @@ internal sealed class OverlayModelReplayOptions
             Overlays = values.TryGetValue("overlays", out var overlays)
                 ? SplitCsv(overlays)
                 : [],
+            PitWallPanels = panels,
             FuelV2OverlayEnabled = whiteRoomFixture is not null
+                || panels.Contains("fuel-strategy", StringComparer.Ordinal)
                 || (ParseBoolean(values, "fuel-v2-overlay") ?? false),
             FuelV2HistoryArtifacts = values.TryGetValue("fuel-v2-history-artifacts", out var fuelV2HistoryArtifacts)
                 ? SplitCsv(fuelV2HistoryArtifacts)
@@ -812,7 +844,7 @@ internal sealed class OverlayModelReplayOptions
 
     private static void PrintUsage()
     {
-        Console.Error.WriteLine("Usage: TmrOverlay.OverlayModelReplay (--capture <capture-dir> --sample-plan <sample-plan.json> | --white-room-fixture <fixture.json>) --output <forensics-output> [--overlays standings,relative] [--settings settings.json] [--fuel-v2-overlay true|false] [--fuel-v2-history-artifacts prior-sidecar-a.json,prior-sidecar-b.json] [--fuel-v2-history-as-of 2026-07-14T12:00:00Z] [--start-frame N] [--end-frame N] [--start-session-time seconds] [--end-session-time seconds] [--session-types race,qualifying,practice] [--focus-car-idx N]");
+        Console.Error.WriteLine("Usage: TmrOverlay.OverlayModelReplay (--capture <capture-dir> --sample-plan <sample-plan.json> | --white-room-fixture <fixture.json>) --output <forensics-output> [--overlays standings,relative | --pit-wall-panels track-map,track-rings,track-rows] [--settings settings.json] [--fuel-v2-overlay true|false] [--fuel-v2-history-artifacts prior-sidecar-a.json,prior-sidecar-b.json] [--fuel-v2-history-as-of 2026-07-14T12:00:00Z] [--start-frame N] [--end-frame N] [--start-session-time seconds] [--end-session-time seconds] [--session-types race,qualifying,practice] [--focus-car-idx N]");
     }
 }
 

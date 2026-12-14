@@ -82,6 +82,16 @@ public sealed class FuelV2ObserverReplayTests
         }
     }
 
+    [Fact]
+    public void ExportCompetitorBenchmarks()
+    {
+        var directory = Environment.GetEnvironmentVariable("TMR_FUEL_COMPETITOR_BENCHMARK_DIRECTORY");
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Export<FuelV2SpotterInputs, FuelV2SpotterForecast>(directory, "opponent", FuelV2SpotterForecastCalculator.Estimate);
+        }
+    }
+
     private static void Export<TInput, TResult>(string directory, string suite, Func<TInput, TResult?> estimate)
         where TResult : class
     {

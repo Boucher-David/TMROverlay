@@ -35,7 +35,7 @@ def yellow_laps(rng, distance, oval):
     return yellows
 
 
-def spotter_rows():
+def spotter_rows(*, opponents=False):
     for index in range(1024):
         rng = random.Random(733002 + index)
         group = ("road", "oval", "endurance-short-fill", "grip-shift")[index % 4]
@@ -69,7 +69,16 @@ def spotter_rows():
         checkpoint = None
         local_burn = []
         timeline = []
-        for lap in range(1, distance):
+        clock_rng = random.Random(853499 + index)
+        terminal_lap = distance // 2 + 1 if opponents and index % 31 == 0 else distance
+        cut_lap = min(terminal_lap - 1, distance * 3 // 4) if opponents and index % 23 == 0 else None
+        lap_seconds = clock_rng.uniform(37, 53) if oval else clock_rng.uniform(70, 115)
+        clock = 0.0
+        observed_until = None
+        entries = []
+        for lap in range(1, terminal_lap):
+            if opponents:
+                clock += lap_seconds * clock_rng.uniform(.95, 1.08) * (1.65 if lap - 1 in yellow else 1)
             caution_count += lap - 1 in yellow
             shifted = 1.09 if group == "grip-shift" and lap > distance // 2 else 1
             burned = (caution if lap - 1 in yellow else current_burn * shifted) * rng.uniform(.95, 1.05)
@@ -81,6 +90,7 @@ def spotter_rows():
             visited = need or other
             if visited:
                 observed_duration = lane * rng.uniform(.95, 1.05)
+                transit = observed_duration
                 if need:
                     routine.append(lap)
                     last_fill = min(1, typical_exit * rng.uniform(.89, 1.12)) * capacity
@@ -93,8 +103,13 @@ def spotter_rows():
                 elif other == "splash":
                     fuel = min(capacity, fuel + rng.uniform(3, 14))
                     observed_duration += service * rng.uniform(.42, .83)
-                visits.append(dict(raceId=race, entryId=entry, progressAtExit=lap_progress,
-                                   pitRoadSeconds=observed_duration))
+                visit = dict(raceId=race, entryId=entry, progressAtExit=lap_progress,
+                             pitRoadSeconds=observed_duration)
+                if opponents:
+                    entries.append((lap, clock, "routine" if need else other))
+                    clock += observed_duration
+                    visit.update(exitSeconds=clock, stallSeconds=observed_duration - transit)
+                visits.append(visit)
                 local_burn = []
             # Alternate local and spotter windows, independent of fuel/stop outcomes.
             # Offset the boundary so both mid-stint exits and returns are exercised.
@@ -109,10 +124,14 @@ def spotter_rows():
             # The checkpoint never uses a later sample. Visits are copied before
             # appending later service, including tire-only and drive-through stops.
             if lap % 5 == index % 5:
-                timeline.append((lap, lap_progress, visits[-8:], checkpoint, local))
+                timeline.append((lap, lap_progress, visits[-8:], checkpoint, local, clock, max(0, fuel)))
+            if lap == cut_lap:
+                observed_until = clock
+        terminal_time = clock + lap_seconds
         history_matches = index % 19 != 0
         late_join = index % 17 == 0
-        for lap, observable, visible_stops, known, local in timeline:
+        entry_laps = [lap for lap, _, _ in entries]
+        for lap, observable, visible_stops, known, local, session_seconds, remaining in timeline:
             if late_join and lap <= distance // 3:
                 continue
             if late_join:
@@ -120,6 +139,23 @@ def spotter_rows():
                                  if sum(v["progressAtExit"].values()) > distance // 3]
             next_idx = bisect_right(routine, lap)
             next_stop = routine[next_idx] - lap if next_idx < len(routine) else None
+            if opponents:
+                if observed_until is not None and session_seconds >= observed_until:
+                    continue
+                next_entry = bisect_right(entry_laps, lap)
+                following = entries[next_entry] if next_entry < len(entries) else None
+                row_id = f"{index:04}-{lap:04}-opponent"
+                evidence = dict(raceId=race, entryId=entry, progress=observable, effectiveCapacityLiters=capacity,
+                                continuousProgress=(lap + index) % 39 != 0, watchedFromGrid=not late_join,
+                                historyMatchesCarLayoutBuildAndRules=history_matches, history=history if history_matches else [],
+                                pitVisits=visible_stops, localCheckpoint=None)
+                yield dict(id=row_id, input=evidence, sessionSeconds=session_seconds, raceType="oval" if oval else "road",
+                           underCaution=lap - 1 in yellow), dict(
+                    id=row_id, raceId=race, fuelLiters=remaining, lapsUntilRoutineStop=next_stop,
+                    nextPitEntrySeconds=following[1] if following else None, nextPitKind=following[2] if following else None,
+                    terminalSeconds=terminal_time, terminal="finish" if terminal_lap == distance else "retirement",
+                    recordingEndSeconds=observed_until)
+                continue
             for mode, anchor in (("spotter", None), ("split", known if not local else None)):
                 if mode == "split" and local:
                     continue

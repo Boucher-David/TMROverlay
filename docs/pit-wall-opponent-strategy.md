@@ -30,3 +30,25 @@ The 2027 Season 1 schema check covered Paul Ricard and Daytona. The existing var
 1. Replay whole races in order. Use the Paul Ricard and Daytona sequences to verify event detection. Add synthetic scenarios for missed entry or exit, drive-throughs, repairs or tire-only stops, full and partial refuels, cautions, multiclass pace, driver swaps, reconnects, and same-session-number restarts. Verify that changing cameras and adding future data leaves earlier forecasts intact.
 2. Gather complete human races with several stop cycles across track, class, length, and rule sets. Hold out whole races. Score next-entry probabilities against class and condition base rates and an elapsed-stint baseline. Report Brier score, calibration, timing error, interval coverage and width, and how often an estimate is available. A verified finish or retirement can preclude a visit. A capture cut or unresolved gap censors the outcome.
 3. Validate fuel envelopes in consented races with separate fuel and service logs withheld from the predictor. Score range coverage and width against actual fuel. Keep predictions in development capture until they outperform the strongest stop-timing baseline on held-out races with credible calibration and useful coverage. Keep unsupported cohorts on observation-only timelines.
+
+## Synthetic opponent benchmark
+
+The opponent benchmark extends the Fuel V2 observer simulator with a spectator-only stream. It records visible pit visits, green and caution distance, public race context, and explicitly scoped synthetic priors. The private outcome file keeps actual fuel, the next pit time and reason, retirement or finish, and the recording cutoff. Pit-entry labels cover any reason over 120 and 300 seconds. Cutoffs that leave the answer unknown are censored.
+
+From the repository root, generate the inputs, make a split by whole race, and run the managed Fuel V2 baseline:
+
+```bash
+out="$PWD/artifacts/test-validation/competitor-forecast-simulation"
+python3 -m tools.analysis.benchmark_competitor_strategy generate "$out"
+python3 -m tools.analysis.benchmark_competitor_strategy blind "$out"
+TMR_FUEL_COMPETITOR_BENCHMARK_DIRECTORY="$out" dotnet test tests/TmrOverlay.App.Tests --filter ExportCompetitorBenchmarks
+python3 -m tools.analysis.benchmark_competitor_strategy score "$out"
+```
+
+Give reviewers only the `blind/` README and the two gzip input files. The labeled archive contains training races. The held-out archive contains observations with opaque IDs and no outcomes. Once predictions are locked, score their JSONL gzip files against the same held-out races:
+
+```bash
+python3 -m tools.analysis.compare_competitor_forecasts "$out" "$out"/blind/blind-*.jsonl.gz
+```
+
+The comparison uses Brier score for pit-entry probabilities, with the same cohort fallback for abstentions, and estimates uncertainty by resampling whole races. It reports interval coverage and width on each method's issued estimates and on the intersection of checkpoints. Fuel V2's existing forecast targets routine stops in laps. The benchmark calibrates that model's output to the all-entry time horizons using training races only, and also reports its native routine-stop error separately. Synthetic results compare approaches to the same simulated conditions. Real-world qualification still uses complete human races and independent service logs.

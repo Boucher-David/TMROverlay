@@ -60,6 +60,7 @@ with size and position controls so the live display stays easy to operate.
 | Session / Weather | Time and lap limits, conditions, and trends from the same session model |
 | Fuel Calculator | A compact view of burn, range, required fuel, and confidence |
 | Fuel V2 Strategy | Detailed stints, stop windows, expected refuel, and the assumptions behind each option |
+| Competitor strategy (proposed) | Observed race and pit history, with stop timing and fuel scenarios as evidence supports them. [Competitor strategy analysis](pit-wall-opponent-strategy.md) |
 
 Use the workspace pin as the default reference. The app should use the same
 race clock and model evidence for all visible panels. A fuel panel follows the

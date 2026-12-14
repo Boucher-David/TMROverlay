@@ -10,7 +10,7 @@ internal interface ILiveTelemetrySink
 
     void MarkDisconnected();
 
-    void ApplySessionInfo(string sessionInfoYaml);
+    void ApplySessionInfo(string sessionInfoYaml, int? sessionNumber = null);
 
     void RecordFrame(HistoricalTelemetrySample sample);
 }

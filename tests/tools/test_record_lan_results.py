@@ -9,6 +9,43 @@ import record_lan as recorder
 
 
 class RecordLanResultsTests(unittest.TestCase):
+    def test_active_mirror_downloads_session_yaml_and_retries_after_the_file_appears(self):
+        capture_id = "capture-20261213-120000-000"
+        payload_bytes = 4
+        file_header = recorder.FILE_HEADER.pack(b"TMRCAP01", 1, 60, payload_bytes, 1, 0)
+        frame = recorder.FRAME_HEADER.pack(0, 0, 100, 86, 10.0, payload_bytes) + b"TEST"
+
+        class Link:
+            calls = []
+            next_yaml_available = False
+
+            def get(self, path, byte_range=None):
+                self.calls.append(path)
+                headers = {"x-tmr-capture-id": capture_id}
+                if path.endswith("telemetry.bin") and byte_range == "0-31":
+                    return 206, headers, file_header
+                if path.endswith("telemetry.bin"):
+                    last = len(file_header) + len(frame)
+                    return 206, headers | {"content-range": f"bytes 32-{last - 1}/{last}"}, frame
+                assert path.endswith("session-0086.yaml")
+                if not self.next_yaml_available:
+                    return 404, headers, b""
+                return 200, headers, b"SessionInfo:\n CurrentSessionNum: 2\n"
+
+        link = Link()
+        updates, attempts = set(), {}
+        with tempfile.TemporaryDirectory() as directory:
+            capture = Path(directory) / capture_id
+            recorder.mirror(link, capture, updates)
+            self.assertEqual(updates, {86})
+            recorder.mirror_session_snapshots(link, capture, updates, attempts, now=1)
+            recorder.mirror_session_snapshots(link, capture, updates, attempts, now=2)
+            self.assertEqual(len(link.calls), 3)
+            link.next_yaml_available = True
+            recorder.mirror_session_snapshots(link, capture, updates, attempts, now=6)
+            self.assertEqual(updates, set())
+            self.assertIn("CurrentSessionNum: 2", (capture / "session-info/session-0086.yaml").read_text())
+
     def test_late_results_are_archived_under_the_original_capture_and_updated(self):
         capture_id = "capture-20261213-120000-000"
         artifact = {

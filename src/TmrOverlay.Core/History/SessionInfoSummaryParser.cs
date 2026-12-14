@@ -4,7 +4,9 @@ namespace TmrOverlay.Core.History;
 
 internal static class SessionInfoSummaryParser
 {
-    public static HistoricalSessionContext Parse(string? yaml)
+    public static HistoricalSessionContext Parse(string? yaml) => Parse(yaml, sessionNumber: null);
+
+    public static HistoricalSessionContext Parse(string? yaml, int? sessionNumber)
     {
         if (string.IsNullOrWhiteSpace(yaml))
         {
@@ -12,7 +14,7 @@ internal static class SessionInfoSummaryParser
         }
 
         var parsed = ParseSections(yaml);
-        var selectedSession = SelectSession(parsed);
+        var selectedSession = SelectSession(parsed, sessionNumber);
         var session = selectedSession?.Values ?? EmptyDictionary;
         var driver = SelectDriver(parsed);
         var exactDriver = SelectExactDriver(parsed);
@@ -430,8 +432,14 @@ internal static class SessionInfoSummaryParser
         }
     }
 
-    private static ParsedSession? SelectSession(ParsedSessionInfo parsed)
+    private static ParsedSession? SelectSession(ParsedSessionInfo parsed, int? sessionNumber)
     {
+        if (sessionNumber is >= 0
+            && parsed.Sessions.FirstOrDefault(session => ReadInt(session.Values, "SessionNum") == sessionNumber) is { } frameSession)
+        {
+            return frameSession;
+        }
+
         var currentSessionNum = ReadInt(parsed.SessionInfo, "CurrentSessionNum");
         if (currentSessionNum is not null)
         {

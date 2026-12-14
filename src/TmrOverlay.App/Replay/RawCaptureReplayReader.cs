@@ -445,20 +445,25 @@ internal sealed class RawCaptureSemanticReplayReader
         filter ??= RawCaptureSemanticReplayFilter.Empty;
         var lastSessionInfoUpdate = int.MinValue;
         var lastEmittedSessionInfoUpdate = int.MinValue;
+        int? lastFrameSessionNumber = null;
+        int? lastEmittedFrameSessionNumber = null;
         var currentContext = HistoricalSessionContext.Empty;
         RawCaptureSessionInfoMatch? currentSessionInfo = null;
         foreach (var frame in _reader.ReadFrames(cancellationToken))
         {
-            var sessionInfoChanged = frame.SessionInfoUpdate != lastSessionInfoUpdate;
+            var sessionNumber = FrameSessionNumber(frame);
+            var sessionInfoChanged = frame.SessionInfoUpdate != lastSessionInfoUpdate
+                || sessionNumber != lastFrameSessionNumber;
             if (sessionInfoChanged)
             {
                 currentSessionInfo = _sessionInfo.FindForUpdateWithProvenance(frame.SessionInfoUpdate);
                 if (!string.IsNullOrWhiteSpace(currentSessionInfo.Yaml))
                 {
-                    currentContext = SessionInfoSummaryParser.Parse(currentSessionInfo.Yaml);
+                    currentContext = SessionInfoSummaryParser.Parse(currentSessionInfo.Yaml, sessionNumber);
                 }
 
                 lastSessionInfoUpdate = frame.SessionInfoUpdate;
+                lastFrameSessionNumber = sessionNumber;
             }
 
             if (!MatchesFilter(frame, currentContext, filter))
@@ -466,8 +471,10 @@ internal sealed class RawCaptureSemanticReplayReader
                 continue;
             }
 
-            var shouldEmitSessionInfo = frame.SessionInfoUpdate != lastEmittedSessionInfoUpdate;
+            var shouldEmitSessionInfo = frame.SessionInfoUpdate != lastEmittedSessionInfoUpdate
+                || sessionNumber != lastEmittedFrameSessionNumber;
             lastEmittedSessionInfoUpdate = frame.SessionInfoUpdate;
+            lastEmittedFrameSessionNumber = sessionNumber;
             var sample = _sampleBuilder.Build(frame, filter.FocusCarIdx);
             yield return new RawCaptureSemanticReplayFrame(
                 Frame: frame,
@@ -475,8 +482,23 @@ internal sealed class RawCaptureSemanticReplayReader
                 Context: currentContext,
                 SessionInfoYaml: shouldEmitSessionInfo ? currentSessionInfo?.Yaml : null,
                 SessionInfoChanged: shouldEmitSessionInfo,
-                SessionInfoMatch: currentSessionInfo);
+                SessionInfoMatch: currentSessionInfo,
+                SessionNumber: sessionNumber);
         }
+    }
+
+    private int? FrameSessionNumber(TelemetryFrameEnvelope frame)
+    {
+        if (!_reader.Schema.TryGetValue("SessionNum", out var field)
+            || field.TypeName != "irInt"
+            || field.Offset < 0
+            || field.Offset > frame.Payload.Length - sizeof(int))
+        {
+            return null;
+        }
+
+        var number = BinaryPrimitives.ReadInt32LittleEndian(frame.Payload.AsSpan(field.Offset, sizeof(int)));
+        return number >= 0 ? number : null;
     }
 
     private static bool MatchesFilter(
@@ -554,7 +576,8 @@ internal sealed record RawCaptureSemanticReplayFrame(
     HistoricalSessionContext Context,
     string? SessionInfoYaml,
     bool SessionInfoChanged,
-    RawCaptureSessionInfoMatch? SessionInfoMatch);
+    RawCaptureSessionInfoMatch? SessionInfoMatch,
+    int? SessionNumber = null);
 
 internal sealed record RawCaptureSemanticReplayFilter
 {

@@ -208,3 +208,9 @@ Older replay frames without an embedded model still use browser-review fallback
 summaries built from exported `live.models`; those are useful for exercising
 routes and screenshots against real frame timing, but they are not byte-for-byte
 production overlay view-model replay.
+
+For a multi-session capture, replay prefers the raw frame's `SessionNum` when
+saved YAML contains that session entry. It reselects the entry when the raw
+session number changes, even if the YAML update number stays the same. When the
+capture lacks exact per-update YAML, the replay still reports previous or latest
+metadata provenance. Session selection does not recreate missing scoring data.

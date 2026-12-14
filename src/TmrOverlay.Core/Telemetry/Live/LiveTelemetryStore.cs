@@ -169,9 +169,9 @@ internal sealed class LiveTelemetryStore : ILiveTelemetrySource, ILiveTelemetryS
         }
     }
 
-    public void ApplySessionInfo(string sessionInfoYaml)
+    public void ApplySessionInfo(string sessionInfoYaml, int? sessionNumber = null)
     {
-        var context = SessionInfoSummaryParser.Parse(sessionInfoYaml);
+        var context = SessionInfoSummaryParser.Parse(sessionInfoYaml, sessionNumber);
         lock (_sync)
         {
             var previousGriddingSessionNum = ActiveRaceSessionNum(_context);

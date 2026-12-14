@@ -213,6 +213,30 @@ public sealed class ReplayTelemetryHostedServiceTests
             SessionTypes: new HashSet<string>(new[] { "qualifying" }, StringComparer.OrdinalIgnoreCase))));
     }
 
+    [Fact]
+    public void ReadFrames_FollowsRawSessionNumberWhenTheOnlyYamlStillPointsToQualifying()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "tmr-overlay-replay-session-switch-test", Guid.NewGuid().ToString("N"));
+        var capture = TinyRawCapture.Write(root, staleSessionInfo: true);
+        var replay = RawCaptureSemanticReplayReader.Open(capture.DirectoryPath);
+        var frames = replay.ReadFrames().ToArray();
+
+        Assert.Equal("Lone Qualify", frames[0].Context.Session.SessionType);
+        Assert.Equal("Race", frames[1].Context.Session.SessionType);
+        Assert.Equal(1, frames[1].SessionNumber);
+        Assert.Equal("latest", frames[1].SessionInfoMatch?.Source);
+        Assert.True(frames[1].SessionInfoChanged);
+        var store = new LiveTelemetryStore();
+        foreach (var frame in frames)
+        {
+            store.ApplySessionInfo(frame.SessionInfoYaml!, frame.SessionNumber);
+            store.RecordFrame(frame.Sample);
+        }
+        Assert.Equal("Race", store.Snapshot().Models.Session.SessionType);
+        Assert.Single(replay.ReadFrames(new RawCaptureSemanticReplayFilter(
+            SessionTypes: new HashSet<string>(new[] { "race" }, StringComparer.OrdinalIgnoreCase))));
+    }
+
     private static AppStorageOptions CreateStorage(string root)
     {
         return new AppStorageOptions
@@ -290,7 +314,7 @@ public sealed class ReplayTelemetryHostedServiceTests
         {
         }
 
-        public void ApplySessionInfo(string sessionInfoYaml)
+        public void ApplySessionInfo(string sessionInfoYaml, int? sessionNumber = null)
         {
             lock (_sync)
             {
@@ -309,7 +333,7 @@ public sealed class ReplayTelemetryHostedServiceTests
 
     private sealed record TinyRawCapture(string DirectoryPath)
     {
-        public static TinyRawCapture Write(string root)
+        public static TinyRawCapture Write(string root, bool staleSessionInfo = false)
         {
             var captureDirectory = Path.Combine(root, "capture-replay-service-test");
             var sessionInfoDirectory = Path.Combine(captureDirectory, "session-info");
@@ -340,7 +364,21 @@ public sealed class ReplayTelemetryHostedServiceTests
                 Path.Combine(captureDirectory, "telemetry-schema.json"),
                 JsonSerializer.Serialize(layout.Schema));
 
-            const string sessionInfoYaml = """
+            var sessionInfoYaml = staleSessionInfo
+                ? """
+SessionInfo:
+ CurrentSessionNum: 0
+ Sessions:
+ - SessionNum: 0
+   SessionName: QUALIFY
+   SessionType: Lone Qualify
+ - SessionNum: 1
+   SessionName: RACE
+   SessionType: Race
+DriverInfo:
+ DriverCarIdx: 17
+"""
+                : """
 SessionInfo:
  CurrentSessionNum: 0
  Sessions:
@@ -351,7 +389,10 @@ DriverInfo:
  DriverCarIdx: 17
 """;
             File.WriteAllText(Path.Combine(captureDirectory, "latest-session.yaml"), sessionInfoYaml);
-            File.WriteAllText(Path.Combine(sessionInfoDirectory, "session-0001.yaml"), sessionInfoYaml);
+            if (!staleSessionInfo)
+            {
+                File.WriteAllText(Path.Combine(sessionInfoDirectory, "session-0001.yaml"), sessionInfoYaml);
+            }
 
             var firstPayload = layout.Payload(payload =>
             {
@@ -389,6 +430,7 @@ DriverInfo:
             {
                 payload.WriteDouble("SessionTime", 10.016d);
                 payload.WriteInt32("SessionTick", 601);
+                payload.WriteInt32("SessionNum", staleSessionInfo ? 1 : 0);
                 payload.WriteBoolean("IsOnTrack", true);
                 payload.WriteBoolean("IsInGarage", false);
                 payload.WriteBoolean("OnPitRoad", false);
@@ -482,6 +524,7 @@ DriverInfo:
                 .AddDouble("SessionTime", "s")
                 .Add("SessionTimeOfDay", "irFloat", 1, 4, "s")
                 .AddInt32("SessionTick")
+                .AddInt32("SessionNum")
                 .AddBoolean("IsOnTrack")
                 .AddBoolean("IsInGarage")
                 .AddBoolean("OnPitRoad")

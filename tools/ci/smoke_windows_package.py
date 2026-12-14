@@ -70,7 +70,6 @@ def ready_window_thread(pid: int) -> int | None:
     user32 = ctypes.WinDLL("user32", use_last_error=True)
     enum_callback = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     user32.EnumWindows.argtypes = [enum_callback, wintypes.LPARAM]
-    user32.IsWindowVisible.argtypes = [wintypes.HWND]
     user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
     user32.GetWindowThreadProcessId.restype = wintypes.DWORD
     user32.SendMessageTimeoutW.argtypes = [
@@ -85,8 +84,8 @@ def ready_window_thread(pid: int) -> int | None:
         nonlocal thread
         owner = wintypes.DWORD()
         window_thread = user32.GetWindowThreadProcessId(window, ctypes.byref(owner))
-        if owner.value == pid and user32.IsWindowVisible(window):
-            # Require a response to WM_NULL from the app's Windows message loop.
+        if owner.value == pid:
+            # In browser mode the app's tray message window is hidden.
             if user32.SendMessageTimeoutW(window, 0, 0, 0, 0x2, 1000, None):
                 thread = window_thread
                 return False
@@ -115,7 +114,8 @@ def weather_has_replayed_temperatures(model: dict, temperatures=("23 C", "31 C")
 
 def wait_until_ready(app: subprocess.Popen, port: int, temperatures: tuple[str, str]) -> int:
     http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    endpoint = f"http://localhost:{port}/api/overlay-model/session-weather"
+    origin = f"http://localhost:{port}"
+    endpoint = f"{origin}/api/overlay-model/pit-wall?pitWallPanels=session-weather"
     deadline = time.monotonic() + 60
     last_status = "No response"
     while time.monotonic() < deadline:
@@ -123,9 +123,13 @@ def wait_until_ready(app: subprocess.Popen, port: int, temperatures: tuple[str, 
             raise RuntimeError(f"Packaged app exited during startup with code {app.returncode}")
         try:
             with http.open(endpoint, timeout=2) as response:
-                model = json.load(response)["model"]
+                workspace = json.load(response)
+            model = workspace.get("panels", {}).get("session-weather", {})
             last_status = model.get("status", "Unknown model status")
-            if weather_has_replayed_temperatures(model, temperatures):
+            if workspace.get("model", {}).get("overlayId") == "pit-wall" and weather_has_replayed_temperatures(model, temperatures):
+                with http.open(f"{origin}/overlays/pit-wall", timeout=2) as response:
+                    if b"data-pit-wall-layout" not in response.read():
+                        raise RuntimeError("Packaged Pit Wall page is missing the workspace layout")
                 thread = ready_window_thread(app.pid)
                 if thread is not None:
                     return thread
@@ -174,7 +178,7 @@ def smoke(
                                stdout=log, stderr=subprocess.STDOUT)
         try:
             thread = wait_until_ready(app, port, temperatures)
-            print(f"Packaged Windows UI responded and localhost served {', '.join(temperatures)}.")
+            print(f"Packaged Windows tray responded and Pit Wall served {', '.join(temperatures)}.")
             request_shutdown(thread)
             if app.wait(timeout=30) != 0:
                 raise RuntimeError(f"Packaged app exited with code {app.returncode}")

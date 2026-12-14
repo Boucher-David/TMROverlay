@@ -62,9 +62,11 @@ def sidecar(link, capture, relative):
     status, headers, body = link.get("/api/raw/" + relative)
     if status == 200 and matching(headers, capture.name):
         save(capture / relative, body)
+        return True
+    return False
 
 
-def mirror(link, capture):
+def mirror(link, capture, updates=None):
     capture.mkdir(parents=True, exist_ok=True)
     telemetry = capture / "telemetry.bin"
     if not telemetry.exists():
@@ -93,7 +95,23 @@ def mirror(link, capture):
         raise ValueError("Raw response would break frame continuity.")
     with telemetry.open("ab") as stream:
         stream.write(data)
+    if updates is not None:
+        updates.update(FRAME_HEADER.unpack_from(data, index)[3] for index in range(0, len(data), record_bytes))
     return last + 1, total
+
+
+def mirror_session_snapshots(link, capture, updates, attempts, now):
+    eligible = (update for update in sorted(updates, reverse=True)
+                if update >= 0 and now - attempts.get(update, -float("inf")) >= 5)
+    for index, update in enumerate(eligible):
+        if index >= 4:
+            break
+        relative = f"session-info/session-{update:04d}.yaml"
+        if (capture / relative).exists() or sidecar(link, capture, relative):
+            updates.discard(update)
+            attempts.pop(update, None)
+        else:
+            attempts[update] = now
 
 
 def snapshot_files(link, capture):
@@ -200,18 +218,30 @@ def main():
 
     def mirror_capture():
         announced = None
+        updates = set()
+        attempts = {}
+        next_metadata_poll = 0
         while not done.is_set():
             capture_id = active[0]
             if capture_id:
                 capture = output / "captures" / capture_id
                 try:
-                    size, complete = mirror(link, capture)
+                    if capture_id != announced:
+                        updates.clear()
+                        attempts.clear()
+                        next_metadata_poll = 0
+                    size, complete = mirror(link, capture, updates)
                     stats[capture_id] = {"savedBytes": size, "availableBytes": complete}
-                    if capture_id != announced and size:
-                        for name in ("capture-manifest.json", "telemetry-schema.json", "latest-session.yaml"):
-                            sidecar(link, capture, name)
-                        announced = capture_id
-                        print(f"Mirroring {capture_id}", flush=True)
+                    if size:
+                        now = monotonic()
+                        if now >= next_metadata_poll:
+                            for name in ("capture-manifest.json", "telemetry-schema.json", "latest-session.yaml"):
+                                sidecar(link, capture, name)
+                            next_metadata_poll = now + 10
+                        mirror_session_snapshots(link, capture, updates, attempts, now)
+                        if capture_id != announced:
+                            announced = capture_id
+                            print(f"Mirroring {capture_id}", flush=True)
                     if complete > size:
                         continue
                 except (OSError, ValueError, subprocess.SubprocessError) as error:

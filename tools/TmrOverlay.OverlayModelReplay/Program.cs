@@ -134,7 +134,7 @@ internal static class Program
                 var frame = semanticFrame.Frame;
                 if (semanticFrame.SessionInfoChanged && !string.IsNullOrWhiteSpace(semanticFrame.SessionInfoYaml))
                 {
-                    liveStore.ApplySessionInfo(semanticFrame.SessionInfoYaml);
+                    liveStore.ApplySessionInfo(semanticFrame.SessionInfoYaml, semanticFrame.SessionNumber);
                 }
 
                 liveStore.RecordFrame(semanticFrame.Sample);
@@ -502,6 +502,7 @@ internal static class Program
             sessionTick = frame.SessionTick,
             sessionInfoUpdate = frame.SessionInfoUpdate,
             sessionInfoMatch = ReplaySessionInfoMatchSummary.From(semanticFrame.SessionInfoMatch),
+            rawSessionNumber = semanticFrame.SessionNumber,
             sessionType = semanticFrame.Context.Session.SessionType,
             sessionName = semanticFrame.Context.Session.SessionName,
             focusCarIdx = semanticFrame.Sample.FocusCarIdx,

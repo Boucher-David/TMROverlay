@@ -28,9 +28,11 @@ def checked_fuel(interval, capacity):
     if interval is None:
         return None
     low, high = interval["lowerLiters"], interval["upperLiters"]
-    if not math.isfinite(low) or not math.isfinite(high) or not 0 <= low <= high <= capacity + 1e-6:
+    # Blind exports round an exact capacity endpoint to five or six decimal places.
+    exceeds_capacity = high > capacity and high not in (round(capacity, 5), round(capacity, 6))
+    if not math.isfinite(low) or not math.isfinite(high) or not 0 <= low <= high or exceeds_capacity:
         raise ValueError(f"Invalid interval {interval} for capacity {capacity}")
-    return low, high
+    return min(low, capacity), min(high, capacity)
 
 
 def interval_result(bounds, actual):

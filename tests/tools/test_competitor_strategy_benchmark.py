@@ -10,11 +10,20 @@ from tools.analysis.benchmark_competitor_strategy import (
     next_entry_outcome,
     observed_stint_age,
 )
-from tools.analysis.compare_competitor_forecasts import compare
+from tools.analysis.compare_competitor_forecasts import checked_fuel, compare
 from tools.analysis.benchmark_fuel_v2_observers import spotter_rows
 
 
 class CompetitorStrategyBenchmarkTests(unittest.TestCase):
+    def test_capacity_normalization_only_accepts_rounding_precision(self):
+        capacity = 73.73507691118263
+        self.assertEqual(checked_fuel(dict(lowerLiters=45.11389, upperLiters=73.73508), capacity),
+                         (45.11389, capacity))
+        self.assertEqual(checked_fuel(dict(lowerLiters=33.390947, upperLiters=89.886442), 89.88644189816355),
+                         (33.390947, 89.88644189816355))
+        with self.assertRaises(ValueError):
+            checked_fuel(dict(lowerLiters=45.11389, upperLiters=73.735081), capacity)
+
     def test_generated_observer_input_has_only_completed_visits_and_no_local_fuel(self):
         samples = spotter_rows(opponents=True)
         for _ in range(100):

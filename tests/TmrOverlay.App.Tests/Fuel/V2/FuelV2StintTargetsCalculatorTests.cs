@@ -152,6 +152,52 @@ public sealed class FuelV2StintTargetsCalculatorTests
         Assert.Equal(FuelV2WorkbenchTone.Warning, snapshot.Tone);
     }
 
+    [Theory]
+    [InlineData(58d, 26d, 0.60d, 2.8d, 14d, null)]
+    [InlineData(58d, 26d, 1.50d, 2.8d, -4d, "not worth time")]
+    [InlineData(58d, 2d, 0.60d, 2.8d, -10d, "not worth time")]
+    [InlineData(58d, 0d, 0.60d, 2.8d, -12d, "not worth time")]
+    [InlineData(12d, 26d, 0.60d, 0.5d, 14d, "unrealistic")]
+    public void WorthSavingDependsOnPaceLossAndTheTimeActuallySavedInThePits(
+        double currentFuelLiters,
+        double pitSecondsSaved,
+        double slowerPerLapSeconds,
+        double expectedFuelBudgetPerLap,
+        double expectedSecondsGained,
+        string? expectedExclusion)
+    {
+        const int lapsToFinish = 20;
+        var normalBurn = FuelV2Scalar.From(3d, "measured representative green laps",
+            FuelV2Confidence.CleanBaseline,
+            burnBucketId: FuelV2BurnBucketId.FiveLapAverage,
+            burnSource: FuelV2BurnSource.LiveFiveLapAverage,
+            sampleCount: 5,
+            strategyEligible: true);
+        var snapshot = FuelV2StintTargetsCalculator.From(
+            currentFuelLiters: currentFuelLiters,
+            referenceBurn: normalBurn,
+            targetLaps: lapsToFinish,
+            remainingLaps: lapsToFinish,
+            options: new FuelV2StintTargetsOptions(
+                ReserveFuelLiters: 2d,
+                TargetTimeContexts: new Dictionary<int, FuelV2StintTargetTimeContext>
+                {
+                    [lapsToFinish] = new(pitSecondsSaved, lapsToFinish * slowerPerLapSeconds)
+                }));
+
+        var plan = Assert.Single(snapshot.Targets, cell => cell.Role == FuelV2StintTargetRole.Plan);
+        Assert.Equal(3d, plan.ReferenceBurn?.Value);
+        Assert.Equal(expectedFuelBudgetPerLap, Assert.IsType<double>(plan.RequiredFuelPerLap.Value), precision: 9);
+        Assert.Equal(3d - expectedFuelBudgetPerLap,
+            Assert.IsType<double>(plan.SaveRequiredLitersPerLap), precision: 9);
+        Assert.Equal(expectedSecondsGained, Assert.IsType<double>(plan.StrategyDeltaSeconds), precision: 9);
+        Assert.Equal(expectedExclusion is null, plan.DisplayEligible);
+        if (expectedExclusion is not null)
+        {
+            Assert.Equal(expectedExclusion, plan.ReasonLabel);
+        }
+    }
+
     [Fact]
     public void DegradedContextCannotReportSuccessTone()
     {

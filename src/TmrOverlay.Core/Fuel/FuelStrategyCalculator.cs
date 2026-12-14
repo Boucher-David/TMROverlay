@@ -1,3 +1,4 @@
+using TmrOverlay.Core.Fuel.V2;
 using TmrOverlay.Core.History;
 using TmrOverlay.Core.Overlays;
 using TmrOverlay.Core.Telemetry.Live;
@@ -7,6 +8,7 @@ namespace TmrOverlay.Core.Fuel;
 internal static partial class FuelStrategyCalculator
 {
     private const double RealisticFuelSaveThresholdPercent = 0.05d;
+    private const double FuelComparisonTolerance = 0.000001d;
 
     public static FuelStrategySnapshot From(LiveTelemetrySnapshot live, SessionHistoryLookupResult history)
     {
@@ -39,9 +41,15 @@ internal static partial class FuelStrategyCalculator
         var fuel = inputs.FuelPit.Fuel;
         var raceProgress = inputs.RaceProgress;
         var currentFuelLiters = ValidPositive(fuel.FuelLevelLiters);
-        var maxFuelLiters = FirstValidPositive(
+        var physicalTankCapacity = FirstValidPositive(
             inputs.Context.Car.DriverCarFuelMaxLiters,
             aggregate?.Car?.DriverCarFuelMaxLiters);
+        var capacity = FuelV2EffectiveCapacityResolver.From(
+            physicalTankCapacity,
+            inputs.Context.FuelCapacityRules.DriverCarMaxFuelPercent,
+            inputs.Context.FuelCapacityRules.CarClassMaxFuelPercent,
+            currentFuelLiters);
+        var maxFuelLiters = capacity.EffectiveCapacityLiters ?? physicalTankCapacity;
         var lapTime = SelectLapTime(inputs, aggregate);
         var racePace = SelectRacePace(inputs, lapTime);
         var fuelPerLap = SelectFuelPerLap(inputs, aggregate, aggregateSource);
@@ -183,9 +191,14 @@ internal static partial class FuelStrategyCalculator
     {
         return strategy.FuelPerLapLiters is { } burn && double.IsFinite(burn) && burn > 0d
             && string.Equals(strategy.FuelPerLapSource, "measured green lap", StringComparison.OrdinalIgnoreCase)
+            && strategy.RaceLapEstimateSource is not (LiveRaceProgressProjector.FinalCrossingPendingSource
+                or LiveRaceProgressProjector.WaitingForCleanPaceSource or LiveRaceProgressProjector.HeldCleanPaceSource)
             && strategy.RaceLapsRemaining is { } remaining && double.IsFinite(remaining) && remaining >= 0d
             && strategy.AdditionalFuelNeededLiters is { } need && double.IsFinite(need) && need >= 0d;
     }
+
+    public static bool NeedsRefuel(double? additionalFuelLiters) =>
+        additionalFuelLiters is > FuelComparisonTolerance && double.IsFinite(additionalFuelLiters.Value);
 
     private static bool IsMeasuredFuelPerLap(LiveFuelSnapshot fuel)
     {
@@ -298,15 +311,22 @@ internal static partial class FuelStrategyCalculator
                 inputs.RaceProjection.EstimatedTeamLapsRemainingSource);
         }
 
+        var paceContaminated = inputs.RaceProjection.PaceTransitionActive
+            || LiveRaceControlFlags.HasFullCoursePaceTransition(inputs.Session.SessionFlags);
+        var cleanPace = inputs.RaceProjection.OverallLeaderPaceSeconds;
         var estimate = LiveRaceProgressProjector.EstimateLapsRemaining(
             inputs.Context,
             inputs.Session,
             inputs.RaceProgress.StrategyCarProgressLaps,
             inputs.RaceProgress.OverallLeaderProgressLaps,
             inputs.RaceProgress.ClassLeaderProgressLaps,
-            racePace.Value,
-            racePace.Source);
-        if (estimate.LapsRemaining is not null)
+            paceContaminated ? cleanPace : racePace.Value,
+            paceContaminated ? inputs.RaceProjection.OverallLeaderPaceSource : racePace.Source,
+            new LiveRaceLapBudgetOptions(PaceContaminated: paceContaminated,
+                CleanRacePaceSeconds: cleanPace,
+                StrategyPaceSeconds: paceContaminated ? inputs.RaceProjection.TeamPaceSeconds : inputs.RaceProgress.StrategyLapTimeSeconds,
+                StrategyPaceSource: paceContaminated ? inputs.RaceProjection.TeamPaceSource : inputs.RaceProgress.StrategyLapTimeSource));
+        if (estimate.LapsRemaining is not null || estimate.Source == LiveRaceProgressProjector.WaitingForCleanPaceSource)
         {
             return new RaceLapEstimate(estimate.LapsRemaining, estimate.Source);
         }
@@ -342,7 +362,10 @@ internal static partial class FuelStrategyCalculator
         if (raceLapsRemaining is { } remainingRaceLaps && remainingRaceLaps > 0d)
         {
             var plannedRaceLaps = (int)Math.Ceiling(remainingRaceLaps);
-            var plannedStintCount = CalculatePlannedStintCount(plannedRaceLaps, currentStintLaps, fullTankStintLaps);
+            var firstStintLimit = StintLapLimit(currentStintLaps);
+            var fullStintLimit = StintLapLimit(fullTankStintLaps);
+            var plannedStintCount = CalculatePlannedStintCount(
+                plannedRaceLaps, remainingRaceLaps, currentStintLaps, fullTankStintLaps, firstStintLimit, fullStintLimit);
             if (plannedStintCount is { } count && count > 0)
             {
                 var firstProjectedStintIsTeammate = currentFuelLiters is null;
@@ -350,7 +373,9 @@ internal static partial class FuelStrategyCalculator
                     plannedRaceLaps,
                     count,
                     teammateStintTargetLaps,
-                    firstProjectedStintIsTeammate);
+                    firstProjectedStintIsTeammate,
+                    firstStintLimit ?? fullStintLimit,
+                    fullStintLimit);
                 var requiredSavings = new List<double>();
                 var displayedLapsConsumed = 0d;
 
@@ -360,7 +385,9 @@ internal static partial class FuelStrategyCalculator
                     var availableLiters = index == 0 && currentFuelLiters is not null
                         ? currentFuelLiters.Value
                         : maxFuelLiters;
-                    var requiredSaving = CalculateRequiredSavingPerLap(targetLaps, fuelPerLapLiters.Value, availableLiters);
+                    var requiredSaving = count == 1 && currentStintLaps >= remainingRaceLaps
+                        ? 0d
+                        : CalculateRequiredSavingPerLap(targetLaps, fuelPerLapLiters.Value, availableLiters);
                     if (requiredSaving is { } saving && saving > 0d)
                     {
                         requiredSavings.Add(saving);
@@ -372,11 +399,9 @@ internal static partial class FuelStrategyCalculator
                     stints.Add(new FuelStintEstimate(
                         Number: completedStintCount + index + 1,
                         LengthLaps: displayedLength,
-                        Source: stintTargets.Count == 1
-                            ? "finish"
-                            : index == stintTargets.Count - 1
-                                ? "final"
-                                : "target",
+                        Source: targetLaps == 0 ? "pit due"
+                            : stintTargets.Count == 1 ? "finish"
+                            : index == stintTargets.Count - 1 ? "final" : "target",
                         TargetLaps: targetLaps,
                         TargetFuelPerLapLiters: availableLiters is { } availableFuel && targetLaps > 0
                             ? availableFuel / targetLaps
@@ -488,9 +513,9 @@ internal static partial class FuelStrategyCalculator
                 : $"{prefix}{stintCount} stints / {stopCount} {Pluralize("stop", stopCount)}";
         }
 
-        if (additionalFuelNeeded is { } needed && needed > 0.1d)
+        if (additionalFuelNeeded is { } needed && NeedsRefuel(needed))
         {
-            return $"+{needed:0.0} L needed";
+            return needed < 0.05d ? "<0.1 L needed" : $"+{needed:0.0} L needed";
         }
 
         return "fuel covers finish";
@@ -518,36 +543,48 @@ internal static partial class FuelStrategyCalculator
         return source.Contains("leader", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static int? CalculatePlannedStintCount(int plannedRaceLaps, double? currentStintLaps, double? fullTankStintLaps)
+    private static int? StintLapLimit(double? normalRangeLaps) =>
+        normalRangeLaps is { } laps
+            ? (int)Math.Floor(laps / (1d - RealisticFuelSaveThresholdPercent) + FuelComparisonTolerance)
+            : null;
+
+    private static int? CalculatePlannedStintCount(
+        int plannedRaceLaps,
+        double remainingRaceLaps,
+        double? currentStintLaps,
+        double? fullTankStintLaps,
+        int? firstStintLimit,
+        int? fullStintLimit)
     {
         if (plannedRaceLaps <= 0)
         {
             return 0;
         }
 
-        if (currentStintLaps is { } currentLaps && currentLaps > 0d)
+        if (currentStintLaps >= remainingRaceLaps - FuelComparisonTolerance)
         {
-            var remainingAfterCurrent = plannedRaceLaps - currentLaps;
-            if (remainingAfterCurrent <= 0d)
-            {
-                return 1;
-            }
-
-            return fullTankStintLaps is { } fullTankLaps && fullTankLaps > 0d
-                ? 1 + (int)Math.Ceiling(remainingAfterCurrent / fullTankLaps)
-                : 1;
+            return 1;
         }
 
-        return fullTankStintLaps is { } fallbackFullTankLaps && fallbackFullTankLaps > 0d
-            ? (int)Math.Ceiling(plannedRaceLaps / fallbackFullTankLaps)
-            : null;
+        if (fullTankStintLaps is not >= 1d || fullStintLimit is not > 0)
+        {
+            return null;
+        }
+
+        var includedCurrentStint = currentStintLaps.HasValue ? 1 : 0;
+        var normalStintsNeeded = (int)Math.Ceiling(
+            (plannedRaceLaps - (currentStintLaps ?? 0d)) / fullTankStintLaps.Value);
+        var feasibleStintsNeeded = (int)Math.Ceiling((plannedRaceLaps - (firstStintLimit ?? 0)) / (double)fullStintLimit.Value);
+        return includedCurrentStint + Math.Max(normalStintsNeeded, feasibleStintsNeeded);
     }
 
     private static IReadOnlyList<int> DistributeWholeLapTargets(
         int plannedRaceLaps,
         int plannedStintCount,
         int? teammateStintTargetLaps,
-        bool firstProjectedStintIsTeammate)
+        bool firstProjectedStintIsTeammate,
+        int? firstStintLimit,
+        int? fullStintLimit)
     {
         if (plannedRaceLaps <= 0 || plannedStintCount <= 0)
         {
@@ -563,6 +600,30 @@ internal static partial class FuelStrategyCalculator
         }
 
         ApplyTeammateStintTarget(targets, teammateStintTargetLaps, firstProjectedStintIsTeammate);
+        if (plannedStintCount <= 1)
+        {
+            return targets;
+        }
+
+        // Keep the balanced plan where each target fits its tank. Shift
+        // any unreachable laps to stints with room for them instead.
+        var unallocatedLaps = 0;
+        for (var index = 0; index < targets.Count; index++)
+        {
+            var limit = (index == 0 ? firstStintLimit : fullStintLimit) ?? plannedRaceLaps;
+            var overflow = Math.Max(0, targets[index] - limit);
+            targets[index] -= overflow;
+            unallocatedLaps += overflow;
+        }
+
+        for (var index = 0; index < targets.Count && unallocatedLaps > 0; index++)
+        {
+            var limit = (index == 0 ? firstStintLimit : fullStintLimit) ?? plannedRaceLaps;
+            var reassigned = Math.Min(unallocatedLaps, limit - targets[index]);
+            targets[index] += reassigned;
+            unallocatedLaps -= reassigned;
+        }
+
         return targets;
     }
 

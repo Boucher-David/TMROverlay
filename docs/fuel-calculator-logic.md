@@ -234,25 +234,28 @@ Selection order:
 
 ## Race Laps Remaining
 
-`LiveRaceProgressProjector` estimates race laps remaining in this order:
+Published remaining laps and finite fixed-lap totals keep their SDK precedence.
+With a total and usable progress, the remaining distance is the total minus the
+team/player progress. Before the live race clock is available, scheduled laps
+or scheduled seconds divided by pace may supply a planning estimate.
 
-1. If session state indicates ended, return `0`.
-2. If `SessionLapsRemainEx` is valid, use it.
-3. If `SessionLapsTotal` is valid:
-   - If team/player progress exists, return `SessionLapsTotal - progress`.
-   - Otherwise return `SessionLapsTotal`.
-4. If timed race remaining seconds and race pace exist, and the active race is not in a pre-green `SessionState`:
-   - If leader progress exists:
-     - `finishLap = ceil(leaderProgress + timeRemaining / racePaceSeconds)`
-     - `lapsRemaining = finishLap - teamOrLeaderProgress`
-   - If no leader progress exists:
-     - `lapsRemaining = ceil(timeRemaining / racePaceSeconds + 1)`
-5. If scheduled session laps can be parsed, use scheduled laps.
-6. If scheduled session time can be parsed and lap time exists:
-   - `ceil(scheduledSeconds / lapTimeSeconds)`
-7. Otherwise unavailable.
+For a running timed race, `LiveRaceProgressProjector` reads the shared lap
+budget. The estimator predicts when the leader reaches the first finish-line
+crossing at or after clock expiry. It then uses that elapsed time, the strategy
+car's position within its lap and its own pace to estimate the car's next
+scoring crossing. The displayed V1 distance includes the current partial lap.
+Laps already lost to the leader do not add to that distance. If the strategy
+car's pace is unavailable, the estimator uses the leader's pace as a fallback.
 
-Progress prefers team car progress, then player progress, then `RaceLaps`.
+At zero on the race clock or SDK Checkered, the model shows the remaining
+local distance as pending when available. A session-wide Checkered signal
+alone leaves the local car pending. A local checkered bit, or a local
+finish-line crossing after an observed leader finish, confirms zero. Session
+cooldown also resolves the session. Pending finish evidence and a degraded
+pace projection stay outside V1's measured refuel recommendation gate.
+Full-course cautions hold rolling clean pace, when available, through the
+leader's mixed restart lap. Local yellow and debris signals can disqualify a
+measured lap while normal timed forecasts continue.
 
 Positive `SessionTimeRemain` during race pre-green can be the grid countdown rather than race time remaining, so fuel strategy skips that live-clock branch for race `SessionState` values `1`, `2`, and `3`. In that phase it falls back to scheduled race laps/time until green/running telemetry exposes normal remaining-race time.
 
@@ -340,6 +343,12 @@ For each target stint:
 The overall required saving displayed by the strategy is the maximum required saving across target stints.
 
 The realistic saving threshold is currently 5 percent of selected fuel per lap.
+Balanced stint targets are bounded by the fuel actually available in the
+current tank and the effective session cap for later tanks. When one target
+exceeds that range, the planner reallocates laps to later stints with room
+or adds a stop. A current stint with no reachable full lap shows `Pit due`.
+A measured positive fuel requirement below the display increment is shown
+as `<0.1 L` or `<0.1 gal`.
 
 ## Tire Advice
 

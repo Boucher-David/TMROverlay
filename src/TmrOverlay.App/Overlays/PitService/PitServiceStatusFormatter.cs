@@ -1,4 +1,5 @@
 using System.Globalization;
+using TmrOverlay.Core.PitService;
 using TmrOverlay.Core.Telemetry.Live;
 
 namespace TmrOverlay.App.Overlays.PitService;
@@ -7,7 +8,7 @@ internal static class PitServiceStatusFormatter
 {
     public const int None = 0;
     public const int InProgress = 1;
-    public const int Complete = 2;
+    public const int Complete = PitServiceSdkStatus.Complete;
     public const int TooFarLeft = 100;
     public const int TooFarRight = 101;
     public const int TooFarForward = 102;

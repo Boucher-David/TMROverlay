@@ -535,7 +535,8 @@ internal sealed class FuelCalculatorForm : PersistentOverlayForm, IUnitSystemAwa
             return OverlayChromeTone.Waiting;
         }
 
-        if (strategy.RhythmComparison is { IsRealistic: true, AdditionalStopCount: > 0 }
+        if (FuelStrategyCalculator.NeedsRefuel(strategy.AdditionalFuelNeededLiters)
+            || strategy.RhythmComparison is { IsRealistic: true, AdditionalStopCount: > 0 }
             || strategy.RequiredFuelSavingPercent is > 0d and <= 0.05d
             || strategy.StopOptimization is { IsRealistic: true, RequiredSavingLitersPerLap: > 0d })
         {

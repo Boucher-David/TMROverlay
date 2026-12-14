@@ -11,7 +11,8 @@ internal static class LiveRaceProjectionMapper
             return progress;
         }
 
-        var useProjectionLapsRemaining = projection.EstimatedTeamLapsRemaining is not null
+        var useProjectionLapsRemaining = (projection.EstimatedTeamLapsRemaining is not null
+            || projection.EstimatedTeamLapsRemainingSource == LiveRaceProgressProjector.WaitingForCleanPaceSource)
             && !ShouldKeepProgressLapsRemaining(progress, projection);
 
         return progress with

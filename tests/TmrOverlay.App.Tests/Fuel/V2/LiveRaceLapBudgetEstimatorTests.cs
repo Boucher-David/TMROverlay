@@ -37,6 +37,53 @@ public sealed class LiveRaceLapBudgetEstimatorTests
     }
 
     [Fact]
+    public void TimedRace_LappedCarUsesItsOwnPhaseAndPaceAtTheLeaderCrossing()
+    {
+        var context = RaceContext("unlimited", "14400 sec");
+        var session = RaceSession(sessionState: 4, timeRemainingSeconds: 160d);
+        var options = new LiveRaceLapBudgetOptions(StrategyPaceSeconds: 120d, StrategyPaceSource: "rolling team pace");
+        var budget = LiveRaceLapBudgetEstimator.Estimate(context, session, 51.4d, 100.7d, null, 100d, "rolling overall leader pace", options);
+        var legacy = LiveRaceProgressProjector.EstimateLapsRemaining(
+            context, session, 51.4d, 100.7d, null, 100d, "rolling overall leader pace", options);
+
+        // Leader takes the flag 230s from now. The local car crosses at
+        // 72s, 192s and 312s; only the last is its scoring finish.
+        Assert.Equal(3, budget.PrimaryLapsRemaining);
+        Assert.Equal(2.6d, Assert.IsType<double>(budget.ScoringLapsRemaining), precision: 6);
+        Assert.Equal(2.6d, Assert.IsType<double>(legacy.LapsRemaining), precision: 6);
+        Assert.Equal(102.3d, Assert.IsType<double>(budget.EstimatedFinishLap), precision: 6);
+    }
+
+    [Fact]
+    public void TimedRace_ValidClockWithContaminatedPaceAndNoCleanWitnessWaitsForPace()
+    {
+        var budget = LiveRaceLapBudgetEstimator.Estimate(
+            RaceContext("unlimited", "14400 sec"), RaceSession(4, 160d),
+            51.4d, 100.7d, null, null, "unavailable", new LiveRaceLapBudgetOptions(PaceContaminated: true));
+
+        Assert.Equal(LiveRaceLapBudgetSource.TimedWaitingForCleanPace, budget.Source);
+        Assert.Contains(LiveRaceLapBudgetStateFlag.CleanPaceUnavailable, budget.StateFlags);
+        Assert.DoesNotContain(LiveRaceLapBudgetStateFlag.ClockMissing, budget.StateFlags);
+        Assert.Null(budget.PrimaryLapsRemaining);
+        Assert.False(budget.CanDriveFuelAdvice);
+    }
+
+    [Fact]
+    public void TimedRace_AtZeroWithNoLeaderWitnessUsesBoundedPendingStatus()
+    {
+        var context = RaceContext("unlimited", "2700 sec");
+        var session = RaceSession(4, 0d);
+        var budget = LiveRaceLapBudgetEstimator.Estimate(context, session, 5.5d, null, null, 440d, "rolling clean pace");
+        var legacy = LiveRaceProgressProjector.EstimateLapsRemaining(context, session, 5.5d, null, null, 440d, "rolling clean pace");
+
+        Assert.Equal(2, budget.PrimaryLapsRemaining);
+        Assert.Equal(1.5d, budget.ScoringLapsRemaining);
+        Assert.Contains(LiveRaceLapBudgetStateFlag.OwnCheckeredPending, budget.StateFlags);
+        Assert.Equal(LiveRaceProgressProjector.FinalCrossingPendingSource, legacy.Source);
+        Assert.False(budget.CanDriveFuelAdvice);
+    }
+
+    [Fact]
     public void TimedRace_ContaminatedPaceCanRemainVisibleWithoutLoweringActionableBudget()
     {
         var budget = LiveRaceLapBudgetEstimator.Estimate(

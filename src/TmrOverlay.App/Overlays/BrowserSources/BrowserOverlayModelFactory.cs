@@ -3376,7 +3376,9 @@ internal sealed class BrowserOverlayModelFactory
         }
 
         return new BrowserOverlayFuelStrategyEvidence(
-            AdditionalFuelNeedState: strategy.AdditionalFuelNeededLiters > 0.1d ? "measured" : "not-needed",
+            AdditionalFuelNeedState: FuelStrategyCalculator.NeedsRefuel(strategy.AdditionalFuelNeededLiters)
+                ? "measured"
+                : "not-needed",
             SuccessCopyRequiresMeasuredNeed: true);
     }
 

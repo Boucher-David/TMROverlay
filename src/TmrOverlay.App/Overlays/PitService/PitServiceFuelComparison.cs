@@ -48,7 +48,7 @@ internal sealed record PitServiceFuelComparison(double? SelectedLiters, double? 
             return new(selected, null, "recommendation-unavailable");
         }
 
-        if (strategy.AdditionalFuelNeededLiters is not > 0.1d)
+        if (strategy.AdditionalFuelNeededLiters is not { } required || !FuelStrategyCalculator.NeedsRefuel(required))
         {
             return new(selected, null, "no-refuel-needed");
         }
@@ -60,7 +60,7 @@ internal sealed record PitServiceFuelComparison(double? SelectedLiters, double? 
             return new(selected, null, strategy.PlannedStopCount is > 1 ? "multiple-stops" : "recommendation-unavailable");
         }
 
-        var required = strategy.AdditionalFuelNeededLiters.Value;
-        return new(selected, required, selected.Value >= required ? Sufficient : Shortfall);
+        return new(selected, required,
+            FuelStrategyCalculator.NeedsRefuel(required - selected.Value) ? Shortfall : Sufficient);
     }
 }

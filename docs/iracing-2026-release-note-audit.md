@@ -6,6 +6,8 @@ Reviewed 2026-07-18 against the current [iRacing release-note index](https://sup
 
 The [2027 Season 1 initial release notes](https://support.iracing.com/support/solutions/articles/31000180089-2027-season-1-initial-release-notes-2026-12-08-01-) document dynamic all-car logging and UTF-8 session info. The BMW M2 capture on build 2026.12.08.01 already contains the local and team lap counters, track progress, surface, and fuel level needed to measure completed laps. The measurement needs no new SDK fields or raw capture format changes.
 
+The representative-burn slow-lap guard uses those same crossing and clock fields. It needs no new SDK flags or capture format changes.
+
 ## Selected pit fuel review — 2026-12-13
 
 The [2027 Season 1 initial release notes](https://support.iracing.com/support/solutions/articles/31000180089-2027-season-1-initial-release-notes-2026-12-08-01-) detail no new pit-service fuel request channel. The tracked SDK corpus and refuel capture already contain PitSvFlags and PitSvFuel. The archived refuel retains its 30 L scalar after the SDK clears the request bit, so the interpreter uses the current bit before displaying or forwarding the amount. No raw capture format change is needed.

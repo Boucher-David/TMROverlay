@@ -138,6 +138,40 @@ public sealed class PitServiceStationaryServiceTrackerTests
         Assert.DoesNotContain("request-changed-during-service", observation.QualificationFlags);
     }
 
+    [Theory]
+    [InlineData(false, true, true, false, true)]
+    [InlineData(true, true, true, false, true)]
+    [InlineData(false, true, false, false, false)]
+    [InlineData(false, false, true, false, false)]
+    [InlineData(false, true, true, true, false)]
+    public void Track_OnlyACompletedStallWithMatchingTireCountersClearsTheRequest(
+        bool fuelSelected, bool completeStatus, bool allTiresChanged, bool clearedEarly, bool confirmed)
+    {
+        var tracker = new PitServiceStationaryServiceTracker();
+        var start = new DateTimeOffset(2026, 12, 13, 12, 0, 0, TimeSpan.Zero);
+        var request = Request(true, true, true, true) with { Fuel = fuelSelected };
+        var clear = ClearedRequest() with { FuelLiters = request.FuelLiters };
+        var before = Counters(10, 20, 30, 40);
+        var after = Counters(11, 21, 31, allTiresChanged ? 41 : 40);
+
+        Assert.Null(tracker.Track(Frame(start, true, true, 20d, request: request, tireCounters: before)));
+        Assert.Null(tracker.Track(Frame(start.AddSeconds(1), true, true, 20d,
+            request: clearedEarly ? clear : request, tireCounters: before)));
+        Assert.Null(tracker.Track(Frame(start.AddSeconds(3), true, false, 20d, request: clear, tireCounters: after)
+            with { RawStatus = completeStatus ? 2 : 0 }));
+        var observation = Assert.IsType<PitServiceStationaryServiceObservation>(
+            tracker.Track(Frame(start.AddSeconds(4), false, false, 20d, request: clear, tireCounters: after)));
+
+        Assert.Null(observation.PositiveFuelAddedLiters);
+        Assert.Equal(confirmed ? PitServiceRequestChangeClassifications.CompletionClear
+            : PitServiceRequestChangeClassifications.MaterialMutation, observation.RequestChangeClassification);
+        Assert.Equal(!confirmed, observation.RequestChangedDuringService);
+        var assessment = PitServiceTireChangeClassifier.Classify(observation);
+        Assert.Equal(confirmed ? PitServiceTireExecutionState.Confirmed : PitServiceTireExecutionState.Ambiguous,
+            assessment.ExecutionState);
+        Assert.Equal(confirmed, assessment.IsCleanForTireTimingLearning);
+    }
+
     [Fact]
     public void Track_DoesNotCloseOnAnUnavailableTelemetryFrame()
     {

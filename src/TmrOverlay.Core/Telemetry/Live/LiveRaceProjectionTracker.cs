@@ -4,19 +4,24 @@ namespace TmrOverlay.Core.Telemetry.Live;
 
 internal sealed class LiveRaceProjectionTracker
 {
-    private const int MinimumRollingLapCount = 3;
+    internal const int MinimumRollingLapCount = 3;
+    internal const double SlowLapOutlierMultiplier = 1.18d;
+    internal static readonly TimeSpan MaximumRollingWindow = TimeSpan.FromMinutes(20);
     private const int MaximumRollingLapCount = 8;
-    private static readonly TimeSpan MaximumRollingWindow = TimeSpan.FromMinutes(20);
 
     private readonly PaceWindow _overallLeaderPace = new("rolling overall leader pace");
     private readonly PaceWindow _referenceClassPace = new("rolling class leader pace");
     private readonly PaceWindow _teamPace = new("rolling team pace");
+    private bool _paceTransitionActive;
+    private bool _wasYellow;
 
     public void Reset()
     {
         _overallLeaderPace.Reset();
         _referenceClassPace.Reset();
         _teamPace.Reset();
+        _paceTransitionActive = false;
+        _wasYellow = false;
     }
 
     public LiveRaceProjectionModel Update(
@@ -33,9 +38,18 @@ internal sealed class LiveRaceProjectionTracker
         var timestamp = sample.CapturedAtUtc;
         var session = models.Session;
         var raceProgress = models.RaceProgress;
-        var globalExclusion = IsExcludedRaceCondition(sample);
+        var yellow = LiveRaceControlFlags.HasYellowFamily(sample.SessionFlags);
+        var globalExclusion = sample.SessionState is { } state && state != 4 || yellow;
+        if (yellow && !_wasYellow)
+        {
+            _overallLeaderPace.MarkExistingLapsExcluded();
+            _referenceClassPace.MarkExistingLapsExcluded();
+            _teamPace.MarkExistingLapsExcluded();
+        }
 
-        _overallLeaderPace.Update(
+        _wasYellow = yellow;
+
+        var acceptedLeaderLap = _overallLeaderPace.Update(
             timestamp,
             new PaceObservation(
                 sample.LeaderCarIdx,
@@ -70,25 +84,40 @@ internal sealed class LiveRaceProjectionTracker
                 sample.TeamOnPitRoad == true || sample.OnPitRoad || sample.PlayerCarInPitStall),
             globalExclusion);
 
-        return BuildProjection(context, models);
+        var running = session.SessionState == 4;
+        _paceTransitionActive = running
+            && (LiveRaceControlFlags.HasFullCourseCaution(sample.SessionFlags)
+                || (_paceTransitionActive && !acceptedLeaderLap));
+        var paceTransition = _paceTransitionActive
+            || (running && LiveRaceControlFlags.HasFullCoursePaceTransition(sample.SessionFlags));
+        return BuildProjection(context, models, paceTransition);
     }
 
-    private LiveRaceProjectionModel BuildProjection(HistoricalSessionContext context, LiveRaceModels models)
+    private LiveRaceProjectionModel BuildProjection(
+        HistoricalSessionContext context, LiveRaceModels models, bool paceTransitionActive)
     {
         var session = models.Session;
         var raceProgress = models.RaceProgress;
         var overallLeaderPace = _overallLeaderPace.Selection();
         var referenceClassPace = _referenceClassPace.Selection();
         var teamPace = _teamPace.Selection();
+        var lapBudgetPace = overallLeaderPace.Value ?? (paceTransitionActive ? null : raceProgress.RacePaceSeconds);
+        var lapBudgetPaceSource = overallLeaderPace.Value is not null
+            ? overallLeaderPace.Source
+            : raceProgress.RacePaceSource;
         var lapEstimate = LiveRaceProgressProjector.EstimateLapsRemaining(
             context,
             session,
             raceProgress.StrategyCarProgressLaps,
             raceProgress.OverallLeaderProgressLaps,
             raceProgress.ClassLeaderProgressLaps,
-            overallLeaderPace.Value,
-            overallLeaderPace.Source);
-        var finishLap = EstimateFinishLap(context, session, raceProgress, overallLeaderPace.Value, lapEstimate.LapsRemaining);
+            lapBudgetPace,
+            lapBudgetPaceSource,
+            new LiveRaceLapBudgetOptions(PaceContaminated: paceTransitionActive,
+                CleanRacePaceSeconds: overallLeaderPace.Value,
+                StrategyPaceSeconds: teamPace.Value ?? (paceTransitionActive ? null : raceProgress.StrategyLapTimeSeconds),
+                StrategyPaceSource: teamPace.Value is not null ? teamPace.Source : raceProgress.StrategyLapTimeSource));
+        var finishLap = EstimateFinishLap(context, session, raceProgress, lapBudgetPace, lapEstimate.LapsRemaining);
         var classProjections = BuildClassProjections(
             context,
             models,
@@ -123,6 +152,7 @@ internal sealed class LiveRaceProjectionTracker
             || referenceClassPace.Value is not null
             || teamPace.Value is not null
             || lapEstimate.LapsRemaining is not null
+            || paceTransitionActive
             || classProjections.Any(projection => projection.PaceSeconds is not null || projection.EstimatedLapsRemaining is not null);
         return new LiveRaceProjectionModel(
             HasData: hasData,
@@ -144,7 +174,10 @@ internal sealed class LiveRaceProjectionTracker
             EstimatedTeamLapsRemaining: lapEstimate.LapsRemaining,
             EstimatedTeamLapsRemainingSource: lapEstimate.Source,
             ClassProjections: classProjections,
-            MissingSignals: missing);
+            MissingSignals: missing)
+        {
+            PaceTransitionActive = paceTransitionActive
+        };
     }
 
     private IEnumerable<LiveClassRaceProjection> BuildClassProjections(
@@ -268,11 +301,21 @@ internal sealed class LiveRaceProjectionTracker
         double? racePaceSeconds,
         double? estimatedTeamLapsRemaining)
     {
-        if (session.SessionState is { } sessionState && sessionState >= 5)
+        var timedRace = LiveRaceLapBudgetEstimator.IsTimedRace(context, session);
+        if (session.SessionState is >= 6
+            || (session.SessionState == 5 && !timedRace)
+            || session.TimedFinish != LiveTimedRaceFinish.Unobserved)
         {
             return raceProgress.OverallLeaderProgressLaps
                 ?? raceProgress.ClassLeaderProgressLaps
                 ?? raceProgress.StrategyCarProgressLaps;
+        }
+
+        if (timedRace && (session.SessionState == 5 || session.SessionTimeRemainSeconds == 0d))
+        {
+            return raceProgress.OverallLeaderProgressLaps is { } pendingLeaderProgress
+                ? Math.Floor(pendingLeaderProgress) + 1d
+                : null;
         }
 
         if (!IsTimedOrUnlimitedSession(context, session)
@@ -293,35 +336,6 @@ internal sealed class LiveRaceProjectionTracker
         return raceProgress.StrategyCarProgressLaps is { } strategyProgress && estimatedTeamLapsRemaining is { } remaining
             ? strategyProgress + remaining
             : null;
-    }
-
-    private static bool IsExcludedRaceCondition(HistoricalTelemetrySample sample)
-    {
-        return sample.SessionState is { } state && state != 4
-            || HasYellowOrCaution(sample.SessionFlags);
-    }
-
-    private static bool HasYellowOrCaution(int? sessionFlags)
-    {
-        if (sessionFlags is not { } flags)
-        {
-            return false;
-        }
-
-        const int yellowFlag = 0x00000008;
-        const int debrisFlag = 0x00000040;
-        const int wavingYellowFlag = 0x00000100;
-        const int oneToGreenFlag = 0x00000200;
-        const int randomWavingFlag = 0x00002000;
-        const int cautionFlag = 0x00004000;
-        const int wavingCautionFlag = 0x00008000;
-        return (flags & (yellowFlag
-            | debrisFlag
-            | wavingYellowFlag
-            | oneToGreenFlag
-            | randomWavingFlag
-            | cautionFlag
-            | wavingCautionFlag)) != 0;
     }
 
     private static bool IsRacePreGreen(HistoricalSessionContext context, LiveSessionModel session)
@@ -418,23 +432,32 @@ internal sealed class LiveRaceProjectionTracker
             _samples.Clear();
         }
 
-        public void Update(DateTimeOffset timestampUtc, PaceObservation observation, bool globalExclusion)
+        public void MarkExistingLapsExcluded()
+        {
+            foreach (var (carIdx, state) in _states.ToArray())
+            {
+                _states[carIdx] = state with { LapHadExcludedCondition = true };
+            }
+        }
+
+        public bool Update(DateTimeOffset timestampUtc, PaceObservation observation, bool globalExclusion)
         {
             if (observation.CarIdx is not { } carIdx
                 || observation.LapCompleted is not { } lapCompleted
                 || observation.LapDistPct is not { } lapDistPct
                 || lapCompleted < 0)
             {
-                return;
+                return false;
             }
 
             var excludedNow = globalExclusion || observation.OnPitRoad;
+            var accepted = false;
             if (_states.TryGetValue(carIdx, out var previous))
             {
                 var completedLaps = lapCompleted - previous.LapCompleted;
                 if (completedLaps == 1 && previous.LapDistPct >= 0.70d && lapDistPct <= 0.30d)
                 {
-                    TryAddLap(
+                    accepted = TryAddLap(
                         observation.LastLapTimeSeconds,
                         observation.BestLapTimeSeconds,
                         timestampUtc,
@@ -444,7 +467,7 @@ internal sealed class LiveRaceProjectionTracker
                 {
                     _states[carIdx] = new PaceCarState(lapCompleted, lapDistPct, excludedNow);
                     Prune(timestampUtc);
-                    return;
+                    return false;
                 }
 
                 excludedNow = excludedNow
@@ -453,6 +476,7 @@ internal sealed class LiveRaceProjectionTracker
 
             _states[carIdx] = new PaceCarState(lapCompleted, lapDistPct, excludedNow);
             Prune(timestampUtc);
+            return accepted;
         }
 
         public PaceSelection Selection()
@@ -476,24 +500,25 @@ internal sealed class LiveRaceProjectionTracker
                 confidence);
         }
 
-        private void TryAddLap(double? seconds, double? bestLapSeconds, DateTimeOffset timestampUtc, bool excluded)
+        private bool TryAddLap(double? seconds, double? bestLapSeconds, DateTimeOffset timestampUtc, bool excluded)
         {
             if (excluded || LiveRaceProgressProjector.ValidLapTime(seconds) is not { } lapSeconds)
             {
-                return;
+                return false;
             }
 
             if (IsObviousNonCleanLap(lapSeconds, bestLapSeconds))
             {
-                return;
+                return false;
             }
 
             if (IsOutlier(lapSeconds))
             {
-                return;
+                return false;
             }
 
             _samples.Add(new PaceLapSample(lapSeconds, timestampUtc));
+            return true;
         }
 
         private static bool IsObviousNonCleanLap(double seconds, double? bestLapSeconds)
@@ -513,7 +538,7 @@ internal sealed class LiveRaceProjectionTracker
                 .Select(sample => sample.Seconds)
                 .OrderBy(value => value)
                 .ElementAt(_samples.Count / 2);
-            return seconds < median * 0.82d || seconds > median * 1.18d;
+            return seconds < median * 0.82d || seconds > median * SlowLapOutlierMultiplier;
         }
 
         private void Prune(DateTimeOffset timestampUtc)

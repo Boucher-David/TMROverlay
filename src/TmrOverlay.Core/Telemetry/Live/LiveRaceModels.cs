@@ -113,6 +113,8 @@ internal sealed record LiveSessionModel(
     string? CarDisplayName,
     IReadOnlyList<string> MissingSignals)
 {
+    public LiveTimedRaceFinish TimedFinish { get; init; }
+
     public static LiveSessionModel Empty { get; } = new(
         HasData: false,
         Quality: LiveModelQuality.Unavailable,
@@ -602,6 +604,8 @@ internal sealed record LiveRaceProjectionModel(
     IReadOnlyList<LiveClassRaceProjection> ClassProjections,
     IReadOnlyList<string> MissingSignals)
 {
+    public bool PaceTransitionActive { get; init; }
+
     public static LiveRaceProjectionModel Empty { get; } = new(
         HasData: false,
         Quality: LiveModelQuality.Unavailable,

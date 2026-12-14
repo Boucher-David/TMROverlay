@@ -53,6 +53,11 @@ more-lap prompts, or pit-service refuel recommendations should require a trusted
 race lap budget. When the lap budget is weak, Fuel should show constraints and
 caveats instead of confident advice.
 
+During yellow and the mixed restart lap, live V2 can retain an existing
+qualified rolling green pace for context. A timed field without that evidence
+waits for clean pace and continues to show measured fuel. The fixed lap count
+can still update from iRacing through cautions.
+
 Conservative bias:
 
 - Overestimating by one lap is acceptable for safety.
@@ -146,9 +151,21 @@ the overall leader finishes. In multiclass races, the lower-class strategy car
 must not use its own class leader to decide the race finish event, and it also
 must not blindly assume it will complete the overall winner's lap count. Being a
 lap down can reduce the strategy car's required distance by roughly one lap.
-If strategy-car progress or pace is missing, Fuel V2 may fall back to the
-overall winner's lap count as a conservative upper bound, but that must lower
-confidence because it can overstate fuel required and distort stop timing.
+The shared live estimator uses the strategy car's witnessed pace when
+available and records when it falls back to the leader's pace. The conservative
+whole-crossing count and the fractional scoring distance are separate from the
+unrounded clock projection reported by the workbench.
+
+After the clock reaches zero, the scheduled race length no longer supplies the
+estimate. SDK state 5 opens a pending finish window. A per-car checkered bit,
+or a local crossing that follows an observed leader finish, confirms the local
+finish. A global Checkered bit can qualify later local crossings. When the
+finish order remains uncertain the model carries a bounded pending value and
+withholds fuel advice. In the Dallara capture, the SDK entered state 5 before the
+leader crossed and the local car crossed about 197 seconds after that state
+transition. The 2027 Season 1 release notes from December 2026 describe changes
+to the built-in lap estimate. The finish tracker uses fields already in the
+capture corpus. [iRacing 2027 Season 1 release notes](https://support.iracing.com/support/solutions/articles/31000180089-2027-season-1-initial-release-notes-2026-12-08-01-)
 
 ### Lapped-Car Projection Policy
 
@@ -3599,6 +3616,10 @@ Pit-service evidence and diagnostics:
   into the immutable summary only after validating the retained/dropped
   counters. A shared classifier marks each result confirmed, request-only,
   mismatched, or ambiguous; repair/interrupted windows cannot train tire timing.
+  Without fuel flow, a clear at the end of a tire service needs completed SDK
+  status in the stall and matching exact corner counters on that tick. This
+  also covers a selected fuel request that never delivered fuel. An earlier
+  clear without that evidence remains a material request change.
   Format-5 adds raw `WeekendInfo.DCRuleSet` to the session scope as provenance
   only. It does not prove a sequential/parallel execution mode, so every
   current value remains `Unknown` for timing. A first read-time exact-shape profile may show `Front tires —
@@ -3800,6 +3821,14 @@ prove it is an outlier. Current fuel level can still update in grid, pit, and
 pre-green phases. Live-sector rows may also show pit/refuel current-lap evidence
 with context, but those frames must not seed clean burn-rate evidence unless they
 are explicitly promoted into a separate edge-state bucket.
+
+Completed-lap burn now screens isolated slow laps when at least three of the
+last five plausible green lap timings were recorded within the 20 minutes
+before the lap began. A lap more than 18% slower than that reference median
+stays out of the representative burn window. Its time still informs the pace
+reference, so a sustained pace change can establish a new baseline. Raw fuel,
+lap timing, and proximity remain available in telemetry and capture. Lap time
+alone cannot identify traffic, deliberate saving, or another cause.
 
 Current evidence notes:
 

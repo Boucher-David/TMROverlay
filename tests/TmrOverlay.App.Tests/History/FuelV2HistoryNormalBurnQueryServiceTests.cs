@@ -182,12 +182,64 @@ public sealed class FuelV2HistoryNormalBurnQueryServiceTests
         }
     }
 
-    private static (FuelV2HistoryStore Store, FuelV2HistoryNormalBurnQueryService Query) CreateQuery(string root)
+    [Fact]
+    public void ExactComboHistoryRetainsTheObservedRangeAndSeedsOnlyTheStrategyReader()
+    {
+        var root = TempRoot();
+        try
+        {
+            var (store, query) = CreateQuery(root, useForStrategy: true);
+            Assert.Equal(FuelV2HistoryNormalBurnSelectionStatus.Missing, query.Lookup(RaceContext()).Status);
+            var combo = Combo("race");
+            WriteAggregate(store, combo, mean: 2.75d, sampleCount: 6, minimum: 2.5d, maximum: 3d);
+
+            // Open a fresh store to exercise the on-disk range and the query boundary.
+            var (reopened, reader) = CreateQuery(root, useForStrategy: true);
+            var distribution = Assert.IsType<FuelV2HistoryAggregate>(
+                reopened.ReadExactAggregate(combo).Aggregate).AcceptedLapFuelPerLapLiters;
+            Assert.Equal(2.5d, distribution.Minimum);
+            Assert.Equal(3d, distribution.Maximum);
+
+            var workbench = reader.Lookup(RaceContext());
+            var strategy = reader.Lookup(RaceContext(), FuelV2HistoryLookupPurpose.Strategy);
+            Assert.Equal(2.75d, workbench.Burn?.Value);
+            Assert.Equal(2.75d, strategy.Burn?.Value);
+            Assert.Equal(6, strategy.Burn?.SampleCount);
+            Assert.False(workbench.CanDriveAdvice);
+            Assert.True(strategy.CanDriveAdvice);
+            Assert.Equal(FuelV2HistoryNormalBurnSelectionStatus.Missing,
+                reader.Lookup(RaceContext(trackConfig: "Short"), FuelV2HistoryLookupPurpose.Strategy).Status);
+
+            var (_, gatedReader) = CreateQuery(root);
+            Assert.Equal(FuelV2HistoryNormalBurnSelectionStatus.StrategyPromotionDisabled,
+                gatedReader.Lookup(RaceContext(), FuelV2HistoryLookupPurpose.Strategy).Status);
+            Assert.Equal(2.75d, gatedReader.Lookup(RaceContext()).Burn?.Value);
+
+            FuelV2RaceBurnEvidenceSelection Select(params double[] acceptedBurns) =>
+                FuelV2RaceBurnEvidenceSelector.From(FuelV2FuelPerLapCalculator.FromAcceptedLaps(
+                    acceptedBurns, new FuelV2FuelPerLapWindowOptions(HistoricalNormalSeed: strategy.Burn)));
+
+            Assert.Equal(FuelV2RaceBurnEvidenceSelectionState.HistoricalSeed, Select().State);
+            Assert.Equal(2.75d, Select(2.5d).Burn?.Value);
+            Assert.Equal(FuelV2RaceBurnEvidenceSelectionState.HeldConservative,
+                Select(Enumerable.Repeat(2.5d, 5).ToArray()).State);
+            Assert.Equal(2.5d, Select(Enumerable.Repeat(2.5d, 10).ToArray()).Burn?.Value);
+            Assert.Equal(3d, Select(Enumerable.Repeat(3d, 5).ToArray()).Burn?.Value);
+        }
+        finally
+        {
+            DeleteIfExists(root);
+        }
+    }
+
+    private static (FuelV2HistoryStore Store, FuelV2HistoryNormalBurnQueryService Query) CreateQuery(
+        string root,
+        bool useForStrategy = false)
     {
         var options = new FuelV2HistoryOptions
         {
             Enabled = true,
-            UseForStrategy = false,
+            UseForStrategy = useForStrategy,
             ResolvedHistoryRoot = Path.Combine(root, "history", "user", "fuel-v2")
         };
         var store = new FuelV2HistoryStore(options);
@@ -200,7 +252,9 @@ public sealed class FuelV2HistoryNormalBurnQueryServiceTests
         double? mean,
         int sampleCount = 1,
         int aggregateVersion = FuelV2HistoryDataVersions.AggregateVersion,
-        FuelV2HistoryComboIdentity? scopeCombo = null)
+        FuelV2HistoryComboIdentity? scopeCombo = null,
+        double? minimum = null,
+        double? maximum = null)
     {
         var aggregate = new FuelV2HistoryAggregate
         {
@@ -226,8 +280,8 @@ public sealed class FuelV2HistoryNormalBurnQueryServiceTests
             {
                 SampleCount = sampleCount,
                 Mean = mean,
-                Minimum = mean,
-                Maximum = mean
+                Minimum = minimum ?? mean,
+                Maximum = maximum ?? mean
             }
         };
         var directory = store.GetSessionDirectory(pathCombo);

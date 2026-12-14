@@ -427,7 +427,8 @@ internal sealed record FuelCalculatorViewModel(
 
     private static bool ShouldDisplayStint(FuelStintEstimate stint)
     {
-        return stint.LengthLaps > 0.05d
+        return stint.TargetLaps == 0
+            || stint.LengthLaps > 0.05d
             || string.Equals(stint.Source, "finish", StringComparison.OrdinalIgnoreCase);
     }
 
@@ -504,7 +505,8 @@ internal sealed record FuelCalculatorViewModel(
     {
         var segments = new List<SimpleTelemetryMetricSegmentViewModel>
         {
-            Segment("Laps", FormatStintLaps(stint), SimpleTelemetryTone.Info),
+            Segment("Laps", FormatStintLaps(stint),
+                stint.TargetLaps == 0 ? SimpleTelemetryTone.Warning : SimpleTelemetryTone.Info),
             Segment("Target", FormatStintTarget(stint, unitSystem), StintTargetTone(stint)),
             Segment("Save", FormatSaving(stint.RequiredFuelSavingLitersPerLap, known: true, unitSystem), SavingTone(stint.RequiredFuelSavingLitersPerLap, known: true))
         };
@@ -549,8 +551,13 @@ internal sealed record FuelCalculatorViewModel(
 
     private static string FormatStintLaps(FuelStintEstimate stint)
     {
+        if (stint.TargetLaps == 0)
+        {
+            return "Pit due";
+        }
+
         return stint.TargetLaps is { } targetLaps
-            ? $"{targetLaps} laps"
+            ? $"{targetLaps} {Pluralize("lap", targetLaps)}"
             : FormatLaps(stint.LengthLaps);
     }
 
@@ -576,7 +583,19 @@ internal sealed record FuelCalculatorViewModel(
 
     private static string FormatFuelNeed(double? liters, string unitSystem)
     {
-        return liters is null ? Calculating : liters is > 0.1d ? $"+{FormatFuelVolume(liters, unitSystem)}" : "Covered";
+        if (liters is not { } needed || !double.IsFinite(needed))
+        {
+            return Calculating;
+        }
+
+        if (!FuelStrategyCalculator.NeedsRefuel(needed))
+        {
+            return "Covered";
+        }
+
+        var number = FormatFuelNumber(needed, unitSystem);
+        var unit = FuelVolumeSuffix(unitSystem);
+        return number == "0.0" ? $"<0.1 {unit}" : $"+{number} {unit}";
     }
 
     private static string FormatFuelNeed(FuelStrategySnapshot strategy, string unitSystem)
@@ -634,7 +653,7 @@ internal sealed record FuelCalculatorViewModel(
             return SimpleTelemetryTone.Waiting;
         }
 
-        return strategy.AdditionalFuelNeededLiters > 0.1d
+        return FuelStrategyCalculator.NeedsRefuel(strategy.AdditionalFuelNeededLiters)
             ? SimpleTelemetryTone.Warning
             : SimpleTelemetryTone.Success;
     }
@@ -646,7 +665,7 @@ internal sealed record FuelCalculatorViewModel(
 
     private static SimpleTelemetryTone StintTone(FuelStintEstimate stint)
     {
-        return stint.RequiredFuelSavingLitersPerLap is > 0.01d
+        return stint.TargetLaps == 0 || stint.RequiredFuelSavingLitersPerLap is > 0.01d
             ? SimpleTelemetryTone.Warning
             : SimpleTelemetryTone.Info;
     }

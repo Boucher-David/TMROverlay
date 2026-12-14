@@ -45,15 +45,43 @@ internal static class FuelV2LiveSnapshotComposer
                 MinSeed: safeOptions.MinSeed,
                 QualifyingSeed: safeOptions.QualifyingSeed,
                 HistoricalNormalSeed: safeOptions.HistoricalNormalSeed));
+        var projection = models.RaceProjection;
+        var lapOptions = safeOptions.LapBudgetOptions ?? LiveRaceLapBudgetOptions.None;
+        var raceProgress = models.RaceProgress;
+        lapOptions = lapOptions with
+        {
+            StrategyPaceSeconds = lapOptions.StrategyPaceSeconds ?? raceProgress.StrategyLapTimeSeconds,
+            StrategyPaceSource = lapOptions.StrategyPaceSource ?? raceProgress.StrategyLapTimeSource
+        };
+        var racePace = raceProgress.RacePaceSeconds;
+        var racePaceSource = raceProgress.RacePaceSource;
+        if (projection.PaceTransitionActive || LiveRaceControlFlags.HasFullCoursePaceTransition(models.Session.SessionFlags))
+        {
+            // The latest SDK lap can be a pacing lap, including after green
+            // returns. Keep already-qualified rolling pace or wait for clean evidence.
+            racePace = projection.OverallLeaderPaceSeconds ?? lapOptions.CleanRacePaceSeconds;
+            racePaceSource = projection.OverallLeaderPaceSeconds is not null
+                ? projection.OverallLeaderPaceSource
+                : lapOptions.CleanRacePaceSource ?? "waiting for clean pace";
+            lapOptions = lapOptions with
+            {
+                PaceContaminated = true,
+                CleanRacePaceSeconds = racePace,
+                CleanRacePaceSource = racePaceSource,
+                StrategyPaceSeconds = projection.TeamPaceSeconds,
+                StrategyPaceSource = projection.TeamPaceSource
+            };
+        }
+
         var lapBudget = FuelV2LapBudgetStaging.Estimate(
             snapshot.Context,
             models.Session,
-            models.RaceProgress.StrategyCarProgressLaps,
-            models.RaceProgress.OverallLeaderProgressLaps,
-            models.RaceProgress.ClassLeaderProgressLaps,
-            models.RaceProgress.RacePaceSeconds,
-            models.RaceProgress.RacePaceSource,
-            safeOptions.LapBudgetOptions);
+            raceProgress.StrategyCarProgressLaps,
+            raceProgress.OverallLeaderProgressLaps,
+            raceProgress.ClassLeaderProgressLaps,
+            racePace,
+            racePaceSource,
+            lapOptions);
 
         return FuelV2SnapshotComposer.From(new FuelV2SnapshotCompositionInputs(
             LapBudget: lapBudget,

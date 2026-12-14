@@ -149,14 +149,18 @@ internal static class LiveRaceModelBuilder
         var classLeaderProgress = Progress(FocusClassLeaderLapCompleted(sample), FocusClassLeaderLapDistPct(sample));
         var strategyLapTime = SelectStrategyLapTime(context, sample);
         var racePace = SelectRacePace(sample, strategyLapTime);
+        var paceContaminated = LiveRaceControlFlags.HasFullCoursePaceTransition(sample.SessionFlags);
         var raceLapEstimate = LiveRaceProgressProjector.EstimateLapsRemaining(
             context,
             session,
             strategyProgress,
             overallLeaderProgress,
             classLeaderProgress,
-            racePace.Value,
-            racePace.Source);
+            paceContaminated ? null : racePace.Value,
+            racePace.Source,
+            new LiveRaceLapBudgetOptions(PaceContaminated: paceContaminated,
+                StrategyPaceSeconds: paceContaminated ? null : strategyLapTime.Value,
+                StrategyPaceSource: strategyLapTime.Source));
 
         if (strategyProgress is null)
         {

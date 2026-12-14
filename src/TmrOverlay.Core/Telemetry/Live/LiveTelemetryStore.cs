@@ -16,6 +16,7 @@ internal sealed class LiveTelemetryStore : ILiveTelemetrySource, ILiveTelemetryS
     private readonly TrackMapSectorTracker _trackMapSectorTracker = new();
     private readonly TrackMapRaceProgressTracker _trackMapRaceProgressTracker = new();
     private readonly LiveRaceProjectionTracker _raceProjectionTracker = new();
+    private readonly LiveTimedRaceFinishTracker _timedRaceFinishTracker = new();
     private readonly LiveIncidentPressureTracker _incidentPressureTracker = new();
     private readonly LiveFuelPerLapWindowEstimator _fuelPerLapWindowEstimator = new();
     private readonly LiveInputTraceHistory _inputTrace = new();
@@ -104,6 +105,7 @@ internal sealed class LiveTelemetryStore : ILiveTelemetrySource, ILiveTelemetryS
                 _trackMapSectorTracker.Reset();
                 _trackMapRaceProgressTracker.Reset();
                 _raceProjectionTracker.Reset();
+                _timedRaceFinishTracker.Reset();
                 _incidentPressureTracker.Reset();
                 _fuelPerLapWindowEstimator.Reset();
                 _inputTrace.Reset();
@@ -148,6 +150,7 @@ internal sealed class LiveTelemetryStore : ILiveTelemetrySource, ILiveTelemetryS
             _trackMapSectorTracker.Reset();
             _trackMapRaceProgressTracker.Reset();
             _raceProjectionTracker.Reset();
+            _timedRaceFinishTracker.Reset();
             _incidentPressureTracker.Reset();
             _fuelPerLapWindowEstimator.Reset();
             _inputTrace.Reset();
@@ -181,10 +184,11 @@ internal sealed class LiveTelemetryStore : ILiveTelemetrySource, ILiveTelemetryS
 
             _context = context;
             _trackMapSectorTracker.Reset();
-            _raceProjectionTracker.Reset();
             _incidentPressureTracker.Reset();
             if (!sameFuelBurnSession)
             {
+                _raceProjectionTracker.Reset();
+                _timedRaceFinishTracker.Reset();
                 _trackMapRaceProgressTracker.Reset();
                 _fuelPerLapWindowEstimator.Reset();
                 _inputTrace.Reset();
@@ -264,6 +268,8 @@ internal sealed class LiveTelemetryStore : ILiveTelemetrySource, ILiveTelemetryS
             var trackMap = _trackMapSectorTracker.Update(_context, sample);
             UpdateGriddingTracker(sample);
             var models = LiveRaceModelBuilder.From(_context, sample, fuel, proximity, leaderGap, trackMap, _griddedCarIdxs);
+            var timedFinish = _timedRaceFinishTracker.Update(_context, models.Session, sample);
+            models = models with { Session = models.Session with { TimedFinish = timedFinish } };
             _inputTrace.Record(sample, models.Inputs);
             if (IsRaceSession(_context))
             {

@@ -60,7 +60,7 @@ internal sealed class PitServiceStationaryServiceTracker
         private bool _sawPitStall;
         private bool _sawServiceActive;
         private bool _sawRepair;
-        private readonly List<RequestChangeEvent> _requestChanges = [];
+        private readonly List<PitServiceObservationFrame> _requestChanges = [];
         private bool _sawFuelRegression;
         private bool _sawInteriorMissingFuel;
         private bool _telemetryInterrupted;
@@ -123,10 +123,7 @@ internal sealed class PitServiceStationaryServiceTracker
 
             if (frame.Request != _last.Request)
             {
-                _requestChanges.Add(new RequestChangeEvent(
-                    Previous: _last.Request,
-                    Current: frame.Request,
-                    CapturedAtUtc: frame.CapturedAtUtc));
+                _requestChanges.Add(frame);
             }
 
             _last = frame;
@@ -245,21 +242,34 @@ internal sealed class PitServiceStationaryServiceTracker
                 return PitServiceRequestChangeClassifications.None;
             }
 
-            // iRacing commonly clears every selected service flag only after
-            // the final observed refuel sample. Keep that durable raw fact,
-            // but do not turn it into a false mid-service mutation.
-            var hasOnlyCompletionClears = _lastFuelIncreaseAtUtc is { } lastFuelIncreaseAtUtc
+            var clearsAfterFuel = _lastFuelIncreaseAtUtc is { } lastFuelIncreaseAtUtc
                 && _requestChanges.All(change => change.CapturedAtUtc >= lastFuelIncreaseAtUtc
-                    && change.Current.IsSelectionClear());
-            return hasOnlyCompletionClears
+                    && change.Request.IsSelectionClear());
+            var clearsAfterTires = _lastFuelIncreaseAtUtc is null && _requestChanges.Count == 1
+                && IsCompletedTireService(_requestChanges[0]);
+            return clearsAfterFuel || clearsAfterTires
                 ? PitServiceRequestChangeClassifications.CompletionClear
                 : PitServiceRequestChangeClassifications.MaterialMutation;
         }
 
-        private sealed record RequestChangeEvent(
-            PitServiceRequestShape Previous,
-            PitServiceRequestShape Current,
-            DateTimeOffset CapturedAtUtc);
+        private bool IsCompletedTireService(PitServiceObservationFrame cleared)
+        {
+            var request = _entry.Request;
+            if (!_sawServiceActive || _telemetryInterrupted || _sawRepair
+                || request.RequestedTireCount == 0 || request.Tearoff || request.FastRepair
+                || request.Fuel && (_entry.FuelLiters is null || _sawInteriorMissingFuel)
+                || !cleared.PlayerCarInPitStall || cleared.PitstopActive
+                || cleared.RawStatus != PitServiceSdkStatus.Complete || !cleared.Request.IsSelectionClear())
+            {
+                return false;
+            }
+
+            var shape = PitServiceTireShape.From(request);
+            // Require the exact corner changes on the clear tick, so a cancelled
+            // selection cannot be excused by counters observed later in the stop.
+            return PitServiceTireCounterDelta.From(_entry.TireCounters, cleared.TireCounters) is { } counters
+                && PitServiceTireChangeClassifier.Matches(shape, counters);
+        }
 
         private static double? Difference(double? entry, double? exit)
         {
@@ -271,6 +281,11 @@ internal sealed class PitServiceStationaryServiceTracker
             return entry is { } first && exit is { } last ? last - first : null;
         }
     }
+}
+
+internal static class PitServiceSdkStatus
+{
+    public const int Complete = 2;
 }
 
 internal sealed record PitServiceObservationFrame(
@@ -721,7 +736,7 @@ internal static class PitServiceTireChangeClassifier
         }
     }
 
-    private static bool Matches(PitServiceTireShape requested, PitServiceTireCounterDelta counters)
+    internal static bool Matches(PitServiceTireShape requested, PitServiceTireCounterDelta counters)
     {
         return IsExpectedDelta(counters.LeftFrontTiresUsed, requested.LeftFront)
             && IsExpectedDelta(counters.RightFrontTiresUsed, requested.RightFront)

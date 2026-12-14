@@ -10,12 +10,14 @@ internal sealed class LiveFuelPerLapWindowEstimator
     private const double FinishLineApproach = 0.90d;
     private const double StartLineExit = 0.10d;
     private const int MaximumSampleCount = 10;
+    private const int MaximumPaceSampleCount = 5;
     private const double MinimumFuelBurnLiters = 0.05d;
     private const double MaximumFuelBurnLitersPerLap = 40d;
     private const double MinimumLapSeconds = 20d;
     private const double MaximumLapSeconds = 1800d;
 
     private readonly Queue<LiveFuelPerLapAcceptedSample> _cleanSamples = new();
+    private readonly Queue<(double ElapsedSeconds, DateTimeOffset FinishedAtUtc)> _recentLapPace = new();
     private readonly LiveFuelPerLapWindowOptions _options;
     private LapObservation? _previous;
     private LapObservation? _lapStart;
@@ -30,6 +32,7 @@ internal sealed class LiveFuelPerLapWindowEstimator
     public void Reset()
     {
         _cleanSamples.Clear();
+        _recentLapPace.Clear();
         ResetLap();
         _edgeAnchor = null;
     }
@@ -99,7 +102,8 @@ internal sealed class LiveFuelPerLapWindowEstimator
         var elapsedSeconds = finish.SessionTimeSeconds - start.SessionTimeSeconds;
         var fuelUsedLiters = start.FuelLevelLiters - finish.FuelLevelLiters;
         if (elapsedSeconds is < MinimumLapSeconds or > MaximumLapSeconds
-            || fuelUsedLiters is < MinimumFuelBurnLiters or > MaximumFuelBurnLitersPerLap)
+            || fuelUsedLiters is < MinimumFuelBurnLiters or > MaximumFuelBurnLitersPerLap
+            || RecordPaceAndCheckForSlowOutlier(elapsedSeconds, start.CapturedAtUtc, finish.CapturedAtUtc))
         {
             return;
         }
@@ -122,6 +126,33 @@ internal sealed class LiveFuelPerLapWindowEstimator
         {
             _cleanSamples.Dequeue();
         }
+    }
+
+    private bool RecordPaceAndCheckForSlowOutlier(
+        double elapsedSeconds, DateTimeOffset startedAtUtc, DateTimeOffset finishedAtUtc)
+    {
+        while (_recentLapPace.TryPeek(out var oldest)
+            && startedAtUtc - oldest.FinishedAtUtc > LiveRaceProjectionTracker.MaximumRollingWindow)
+        {
+            _recentLapPace.Dequeue();
+        }
+
+        var tooSlow = false;
+        if (_recentLapPace.Count >= LiveRaceProjectionTracker.MinimumRollingLapCount)
+        {
+            var median = _recentLapPace.OrderBy(lap => lap.ElapsedSeconds)
+                .ElementAt(_recentLapPace.Count / 2).ElapsedSeconds;
+            tooSlow = elapsedSeconds > median * LiveRaceProjectionTracker.SlowLapOutlierMultiplier;
+        }
+
+        // Slow laps are excluded from burn, but help the pace reference adapt to a sustained change.
+        _recentLapPace.Enqueue((elapsedSeconds, finishedAtUtc));
+        if (_recentLapPace.Count > MaximumPaceSampleCount)
+        {
+            _recentLapPace.Dequeue();
+        }
+
+        return tooSlow;
     }
 
     private static LapObservation StartFinishCrossing(LapObservation previous, LapObservation current)

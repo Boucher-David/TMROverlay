@@ -16,10 +16,14 @@ internal sealed class HistoricalSessionAggregate
 
     public int SessionCount { get; set; }
 
-    // Explicit receipts for captures replayed by startup recovery. Older
-    // aggregate-only backups have no source ledger and remain readable.
+    // Receipts for contributions since capture-aware saving was introduced.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? RecoveredCaptureIds { get; set; }
+
+    // Older aggregate-only backups have no source ledger. Freeze their cutoff
+    // before new writes so a later update cannot hide an interrupted write.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? UntrackedSessionsThroughUtc { get; set; }
 
     public int BaselineSessionCount { get; set; }
 

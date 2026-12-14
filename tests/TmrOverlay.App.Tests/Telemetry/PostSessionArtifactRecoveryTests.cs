@@ -94,6 +94,48 @@ public sealed class PostSessionArtifactRecoveryTests
         }
     }
 
+    [Fact]
+    public async Task ReopeningAfterAnotherCaptureRestoresAnInterruptedHistoryWriteExactlyOnce()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"tmr-history-recovery-{Guid.NewGuid():N}");
+        try
+        {
+            var options = new SessionHistoryOptions
+            {
+                Enabled = true,
+                ResolvedUserHistoryRoot = root,
+                ResolvedBaselineHistoryRoot = Path.Combine(root, "baseline")
+            };
+            var store = new SessionHistoryStore(options);
+            var startedAt = DateTimeOffset.Parse("2026-12-13T19:45:08Z");
+            HistoricalSessionSummary Summary(string id) =>
+                new HistoricalSessionAccumulator().BuildSummary(id, startedAt, startedAt.AddMinutes(8), 0, 1);
+
+            var interrupted = Summary("capture-interrupted");
+            var historyDirectory = Path.Combine(root, "cars", interrupted.Combo.CarKey,
+                "tracks", interrupted.Combo.TrackKey, "sessions", interrupted.Combo.SessionKey);
+            await store.SaveAsync(Summary("capture-baseline"), CancellationToken.None);
+            var interruptedPath = Path.Combine(historyDirectory, "summaries", "capture-interrupted.json");
+            await SessionHistoryStore.WriteAtomicallyAsync(interruptedPath, interrupted, CancellationToken.None);
+            File.SetLastWriteTimeUtc(interruptedPath, DateTime.UtcNow.AddMinutes(-1));
+            await store.SaveAsync(Summary("capture-later"), CancellationToken.None);
+
+            await new SessionHistoryStore(options).RecoverAsync(interrupted, CancellationToken.None);
+            await new SessionHistoryStore(options).RecoverAsync(interrupted, CancellationToken.None);
+
+            var aggregate = new SessionHistoryQueryService(options).Lookup(interrupted.Combo).UserAggregate;
+            Assert.NotNull(aggregate);
+            Assert.Equal(3, aggregate.SessionCount);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
     private static AppStorageOptions CreateStorage(string root)
     {
         return new AppStorageOptions

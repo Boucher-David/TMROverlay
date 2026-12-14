@@ -47,6 +47,8 @@ internal sealed class SessionHistoryStore
             var aggregatePath = Path.Combine(sessionDirectory, "aggregate.json");
             var aggregate = await ReadAggregateAsync(aggregatePath, cancellationToken).ConfigureAwait(false);
             var summaryExists = File.Exists(summaryPath);
+            var untrackedThroughUtc = aggregate?.UntrackedSessionsThroughUtc
+                ?? aggregate?.UpdatedAtUtc ?? DateTimeOffset.MinValue;
 
             // Older backups may retain aggregate data without every individual
             // summary. An older, unlisted capture may already be in that total.
@@ -56,9 +58,9 @@ internal sealed class SessionHistoryStore
             var aggregateMayAlreadyIncludeCapture = aggregate is not null
                 && (hasRecoveryReceipt
                     || (summaryExists
-                        ? File.GetLastWriteTimeUtc(summaryPath) <= aggregate.UpdatedAtUtc.UtcDateTime
+                        ? File.GetLastWriteTimeUtc(summaryPath) <= untrackedThroughUtc.UtcDateTime
                         : recover
-                            && summary.FinishedAtUtc <= aggregate.UpdatedAtUtc
+                            && summary.FinishedAtUtc <= untrackedThroughUtc
                             && Directory.EnumerateFiles(summariesDirectory, "*.json").Count() < aggregate.SessionCount));
             if (!summaryExists)
             {
@@ -69,6 +71,7 @@ internal sealed class SessionHistoryStore
             {
                 if (recover && !summaryExists && !hasRecoveryReceipt)
                 {
+                    aggregate!.UntrackedSessionsThroughUtc = untrackedThroughUtc;
                     (aggregate!.RecoveredCaptureIds ??= []).Add(summary.SourceCaptureId);
                     await WriteAtomicallyAsync(aggregatePath, aggregate, cancellationToken).ConfigureAwait(false);
                 }
@@ -90,13 +93,10 @@ internal sealed class SessionHistoryStore
             else
             {
                 SessionHistoryAggregateBuilder.AddSummary(aggregate, summary, DateTimeOffset.UtcNow);
-            }
-
-            if (recover)
-            {
                 (aggregate.RecoveredCaptureIds ??= []).Add(summary.SourceCaptureId);
             }
 
+            aggregate.UntrackedSessionsThroughUtc = untrackedThroughUtc;
             await WriteAtomicallyAsync(aggregatePath, aggregate, cancellationToken).ConfigureAwait(false);
             await UpdateCarRadarCalibrationAsync(summary, cancellationToken).ConfigureAwait(false);
         }
@@ -128,7 +128,10 @@ internal sealed class SessionHistoryStore
             }
         }
 
-        return SessionHistoryAggregateBuilder.Rebuild(summaries, DateTimeOffset.UtcNow);
+        var aggregate = SessionHistoryAggregateBuilder.Rebuild(summaries, DateTimeOffset.UtcNow);
+        aggregate.RecoveredCaptureIds = summaries.Select(summary => summary.SourceCaptureId)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return aggregate;
     }
 
     internal static async Task WriteAtomicallyAsync<T>(string path, T document, CancellationToken cancellationToken)

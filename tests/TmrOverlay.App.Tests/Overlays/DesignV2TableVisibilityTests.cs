@@ -40,8 +40,9 @@ public sealed class DesignV2TableVisibilityTests
         Assert.True(form.DiagnosticShouldRender);
         Assert.Equal(fullWidth, form.ClientSize.Width);
         Assert.Equal(fullHeight, form.ClientSize.Height);
-        Assert.Equal(256, form.DiagnosticSurfaceWidth);
-        Assert.Equal(256, form.DiagnosticAppliedRegionWidth);
+        var expectedWidth = footer ? 358 : 256;
+        Assert.Equal(expectedWidth, form.DiagnosticSurfaceWidth);
+        Assert.Equal(expectedWidth, form.DiagnosticAppliedRegionWidth);
         Assert.False(form.Region!.IsVisible(fullWidth - 20, 16));
         Assert.Equal(StandingsOverlaySizing.ChromeOnlyHeight(header, footer), form.DiagnosticSurfaceHeight);
         Assert.Equal(header, form.DiagnosticLayout.ShowHeader);

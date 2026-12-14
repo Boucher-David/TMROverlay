@@ -27,7 +27,7 @@ test.describe('Track Map Rings and Rows browser renderer', () => {
       await expect(svg).toHaveAttribute('viewBox', '0 0 360 360');
       await expect(svg.getByText(/Class leader/)).toHaveCount(0);
       for (const marker of renderModel.markers) {
-        await expect(svg.locator('g').filter({ hasText: new RegExp('^' + marker.label + '$') }).locator('circle'))
+        await expect(svg.getByText(marker.label, { exact: true }).locator('..').locator('circle'))
           .toHaveAttribute('r', String(marker.radius));
       }
       await expect(svg.getByText('Lead lap')).toBeVisible();

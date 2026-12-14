@@ -14,7 +14,7 @@ import {
   browserOverlayPages,
   renderOverlayHtml,
   repoRoot
-} from '../../tests/browser-overlays/browserOverlayAssets.js';
+} from './overlay-assets.js';
 
 const args = parseArgs(process.argv.slice(2));
 const browserChannel = process.env.TMR_PLAYWRIGHT_CHANNEL || undefined;

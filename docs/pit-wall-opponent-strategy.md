@@ -41,7 +41,7 @@ From the repository root, generate the inputs, make a split by whole race, and r
 out="$PWD/artifacts/test-validation/competitor-forecast-simulation"
 python3 -m tools.analysis.benchmark_competitor_strategy generate "$out"
 python3 -m tools.analysis.benchmark_competitor_strategy blind "$out"
-TMR_FUEL_COMPETITOR_BENCHMARK_DIRECTORY="$out" dotnet test tests/TmrOverlay.App.Tests --filter ExportCompetitorBenchmarks
+TMR_FUEL_COMPETITOR_BENCHMARK_DIRECTORY="$out" dotnet test tests/TmrOverlay.Core.Tests --filter ExportCompetitorBenchmarks
 python3 -m tools.analysis.benchmark_competitor_strategy score "$out"
 ```
 

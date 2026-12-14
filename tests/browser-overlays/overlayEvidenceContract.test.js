@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { browserOverlayPage, repoRoot } from './browserOverlayAssets.js';
+import { browserOverlayPage, repoRoot } from '../../tools/browser-review/overlay-assets.js';
 import { startReviewServer } from './reviewServerTestHost.js';
 import {
   buildOverlayEvidenceContract,

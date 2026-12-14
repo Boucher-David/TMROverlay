@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { carRaceControlPenaltyFixture } from './browserOverlayAssets.js';
+import { carRaceControlPenaltyFixture } from '../../tools/browser-review/overlay-assets.js';
 import { startReviewServer } from './reviewServerTestHost.js';
 
 test.describe('per-car penalty evidence in overlay routes', () => {

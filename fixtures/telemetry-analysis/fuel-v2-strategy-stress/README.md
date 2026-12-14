@@ -40,7 +40,7 @@ The initial set intentionally records two evidence gaps:
 The following command runs the race forecast, pit timeline, saving, and history checks.
 
 ```powershell
-dotnet test tests/TmrOverlay.App.Tests/TmrOverlay.App.Tests.csproj --filter "FullyQualifiedName~FuelRaceForecastSweepTests|FullyQualifiedName~FuelFullCourseCautionSweepTests|FullyQualifiedName~SyntheticMidStintPitTimelineTests|FullyQualifiedName~FuelV2StintTargetsCalculatorTests|FullyQualifiedName~FuelV2SavingFeasibilityStressTests|FullyQualifiedName~FuelSavingOverlayPresentationTests|FullyQualifiedName~FuelStintPaceObservationTests|FullyQualifiedName~FuelV2HistoryNormalBurnQueryServiceTests|FullyQualifiedName~LiveTimedRaceFinishTests" --logger "console;verbosity=detailed"
+dotnet test tmrOverlay.sln --filter "FullyQualifiedName~FuelRaceForecastSweepTests|FullyQualifiedName~FuelFullCourseCautionSweepTests|FullyQualifiedName~SyntheticMidStintPitTimelineTests|FullyQualifiedName~FuelV2StintTargetsCalculatorTests|FullyQualifiedName~FuelV2SavingFeasibilityStressTests|FullyQualifiedName~FuelSavingOverlayPresentationTests|FullyQualifiedName~FuelStintPaceObservationTests|FullyQualifiedName~FuelV2HistoryNormalBurnQueryServiceTests|FullyQualifiedName~LiveTimedRaceFinishTests" --logger "console;verbosity=detailed"
 ```
 
 - **Race forecast** runs 4,096 simulated finishes with fixed lap counts and

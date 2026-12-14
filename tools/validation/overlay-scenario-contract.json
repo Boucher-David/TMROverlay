@@ -512,8 +512,8 @@
         "tests/browser-overlays/browserOverlayPlaywright.pw.spec.js:renders stream chat unavailable state without telemetry fade"
       ],
       "validatorRules": [
-        "tests/browser-overlays/browserOverlayAssets.js:missing_or_invalid_streamlabs_url",
-        "tests/browser-overlays/browserOverlayAssets.js:missing_or_invalid_twitch_channel",
+        "tools/browser-review/overlay-assets.js:missing_or_invalid_streamlabs_url",
+        "tools/browser-review/overlay-assets.js:missing_or_invalid_twitch_channel",
         "src/TmrOverlay.App/Overlays/StreamChat/StreamChatOverlayViewModel.cs:missing_or_invalid_streamlabs_url",
         "src/TmrOverlay.App/Overlays/StreamChat/StreamChatOverlayViewModel.cs:missing_or_invalid_twitch_channel"
       ],
@@ -915,7 +915,7 @@
           "tier": "tier1-ci-contract-fixtures",
           "status": "partial",
           "surfaces": ["browserReview", "localhostObs", "windowsNative"],
-          "testFiles": ["tests/TmrOverlay.App.Tests/Fuel/FuelFullCourseCautionSweepTests.cs", "tests/TmrOverlay.App.Tests/Fuel/FuelRaceForecastSweepTests.PaceGap.cs", "tests/TmrOverlay.App.Tests/Fuel/V2/FuelV2FinishStrategyCalculatorTests.cs", "tests/TmrOverlay.App.Tests/PitService/PitServiceStationaryServiceTrackerTests.cs", "tests/TmrOverlay.App.Tests/Overlays/FuelV2OverlayViewModelTests.cs", "tests/TmrOverlay.App.Tests/Overlays/OverlayAvailabilityEvaluatorTests.cs", "tests/TmrOverlay.App.Tests/Overlays/BrowserOverlayModelFactoryTests.cs", "tests/TmrOverlay.App.Tests/Overlays/OverlayInputTransparencyTests.cs", "tests/TmrOverlay.App.Tests/Telemetry/FuelV2CaptureRecorderTests.cs", "tests/TmrOverlay.App.Tests/Telemetry/LiveTelemetryStoreTests.cs", "tests/TmrOverlay.App.Tests/Replay/FuelV2WhiteRoom24HourScenarioTests.cs", "tools/TmrOverlay.OverlayModelReplay/Program.cs", "tools/TmrOverlay.OverlayModelReplay/WhiteRoomFuelV2ScenarioReplay.cs", "tools/browser-review/render-model-replay-screenshots.mjs"],
+          "testFiles": ["tests/TmrOverlay.App.Tests/Fuel/FuelFullCourseCautionSweepTests.cs", "tests/TmrOverlay.App.Tests/Fuel/FuelRaceForecastSweepTests.PaceGap.cs", "tests/TmrOverlay.Core.Tests/Fuel/V2/FuelV2FinishStrategyCalculatorTests.cs", "tests/TmrOverlay.App.Tests/PitService/PitServiceStationaryServiceTrackerTests.cs", "tests/TmrOverlay.App.Tests/Overlays/FuelV2OverlayViewModelTests.cs", "tests/TmrOverlay.App.Tests/Overlays/OverlayAvailabilityEvaluatorTests.cs", "tests/TmrOverlay.App.Tests/Overlays/BrowserOverlayModelFactoryTests.cs", "tests/TmrOverlay.App.Tests/Overlays/OverlayInputTransparencyTests.cs", "tests/TmrOverlay.App.Tests/Telemetry/FuelV2CaptureRecorderTests.cs", "tests/TmrOverlay.App.Tests/Telemetry/LiveTelemetryStoreTests.cs", "tests/TmrOverlay.App.Tests/Replay/FuelV2WhiteRoom24HourScenarioTests.cs", "tools/TmrOverlay.OverlayModelReplay/Program.cs", "tools/TmrOverlay.OverlayModelReplay/WhiteRoomFuelV2ScenarioReplay.cs", "tools/browser-review/render-model-replay-screenshots.mjs"],
           "assertions": ["timed caution and the mixed restart lap require qualified rolling green pace for lap context, with factual fuel still visible and the scheduled fixed lap count preserved", "estimated local finish and fractional distance use the overall scoring leader, with per-car pace and provisional context on a handoff or wetness transition", "a no-flow tire service can qualify an end-of-service request clear using completed SDK stall status and exact matching corner counters", "the default V1 path is not replaced by the browser-only V2 workbench", "the enabled developer gate renders only factual capacity, aligned seven-bucket fuel/range comparison, and lap-context sections when their evidence exists", "Test, Practice, Qualifying, and Race can render factual Fuel State through their existing content block", "verified Test/Practice can render the exact-history Model Readiness matrix for stopped pit-route, small/large measured refuel, and counter-confirmed tire-service collection; the optional no-stall pit-lane pass never blocks completion, and the matrix disappears when its required factual goals are complete", "a closed, verified exact current-session stationary-service or pit-route observation can update Model Readiness before sidecar finalization/import; active observations, mismatched sessions, and strategy inputs cannot", "a verified session-driver/raw-camera fallback accepts only the observed progress-only focus gap and renders exactly Fuel State, never burn, range, history, lap, plan, target, add, stint, tire, or model-readiness content", "the persisted main Visible toggle always wins over the V2 factual gate; disabled means no native show and no browser/localhost render", "the V2 eligibility gate requires a current frame, current session info, and usable current fuel before any renderer may show the overlay", "exact classified race/practice/test history can populate only the visibly modeled History comparison bucket; test provenance stays explicit and cannot drive advice", "the constructed white-room 24-hour control executes real history/composer/presenter/browser-model code but marks every row non-capture and strategy-disabled", "the gate exposes no target usage, fuel-to-add, plan, or stint rows", "stale, garage, spectator, mismatched-camera, or unavailable local context is hidden/no-render", "the enabled native path uses the DesignV2 sectioned renderer even when legacy renderers are otherwise selected", "production replay stages only prior Fuel V2 sidecars below its output root and rejects future-session evidence"],
           "gaps": ["a Windows-generated compact populated/hidden V2 fixture plus browser, localhost/OBS, and Windows-native screenshot/manifests are still required before V2 becomes a release parity gate", "the factual gate intentionally has no historical selection for strategy, target, lower-half, or service-scheduler coverage; Model Readiness is collection evidence, not a pit-route strategy consumer"]
         },
@@ -948,7 +948,7 @@
           "tier": "tier2-capture-derived-replay",
           "status": "partial",
           "surfaces": ["compactReplay", "localhostObs", "windowsNative"],
-          "testFiles": ["tests/TmrOverlay.App.Tests/Telemetry/LiveTimedRaceFinishTests.cs", "tests/TmrOverlay.App.Tests/Fuel/V2/LiveRaceLapBudgetEstimatorTests.cs", "tests/TmrOverlay.App.Tests/Fuel/FuelRaceForecastSweepTests.Endurance.cs"],
+          "testFiles": ["tests/TmrOverlay.Core.Tests/Telemetry/LiveTimedRaceFinishTests.cs", "tests/TmrOverlay.App.Tests/Fuel/V2/LiveRaceLapBudgetEstimatorTests.cs", "tests/TmrOverlay.App.Tests/Fuel/FuelRaceForecastSweepTests.Endurance.cs"],
           "captureTargets": ["Dallara P217 capture-20260522-204847-774 frames 193211 through 205220"],
           "assertions": ["a timed-race strategy car forecasts its own first scoring crossing at or after the leader's finish without adding its accumulated lap deficit", "at clock zero the model remains pending and does not use scheduled race length", "a global checkered state still needs a local finish signal", "same-session metadata refresh preserves confirmed leader crossing evidence"],
           "gaps": ["ordered capture checkpoints exercise the shared production lap model; Windows-native screenshot coverage for the final-lap transition remains pending"]
@@ -1788,7 +1788,7 @@
           "surfaces": ["browserReview", "localhostObs"],
           "testFiles": ["tests/TmrOverlay.App.Tests/Localhost/LocalhostOverlayPageRendererTests.cs", "tests/TmrOverlay.App.Tests/Localhost/LocalhostOverlayHostedServiceTests.cs", "tests/browser-overlays/pitWall.pw.spec.js"],
           "validatorRules": ["tools/validate_overlay_screenshots.py:validate_pit_wall_manifest"],
-          "assertions": ["the canonical localhost route serves the shared renderer", "the OBS view has no pin or scope controls and fits the configured source canvas"]
+          "assertions": ["the canonical localhost route serves the shared renderer", "the collector landing page and health response advertise only Pit Wall", "the OBS view has no pin or scope controls and fits the configured source canvas"]
         },
         {
           "id": "pit-wall-configurable-panels",
@@ -1806,6 +1806,7 @@
             "one model response includes the requested panels from the same telemetry snapshot",
             "multiple map modes and both Fuel variants coexist in the workspace",
             "moving, resizing, adding and removing panels work and a saved layout reloads",
+            "saved layouts ignore retired or duplicate panel IDs and recover invalid dimensions",
             "a narrow viewport stacks the panel layout and the weather metrics fit inside their rendered panel"
           ]
         },
@@ -1956,8 +1957,8 @@
             "tests/browser-overlays/browserOverlayPlaywright.pw.spec.js:renders stream chat unavailable state without telemetry fade"
           ],
           "validatorRules": [
-            "tests/browser-overlays/browserOverlayAssets.js:missing_or_invalid_streamlabs_url",
-            "tests/browser-overlays/browserOverlayAssets.js:missing_or_invalid_twitch_channel"
+            "tools/browser-review/overlay-assets.js:missing_or_invalid_streamlabs_url",
+            "tools/browser-review/overlay-assets.js:missing_or_invalid_twitch_channel"
           ],
           "assertions": [
             "invalid selected provider state renders deterministic unavailable copy on overlay surfaces",

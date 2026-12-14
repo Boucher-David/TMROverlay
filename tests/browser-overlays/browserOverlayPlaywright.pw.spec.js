@@ -10,7 +10,7 @@ import {
   renderInstallerReviewHtml,
   renderSettingsGeneralReviewHtml,
   settingsBrowserSourceSize
-} from './browserOverlayAssets.js';
+} from '../../tools/browser-review/overlay-assets.js';
 import { startReviewServer } from './reviewServerTestHost.js';
 
 test.describe('browser overlay Playwright integration', () => {

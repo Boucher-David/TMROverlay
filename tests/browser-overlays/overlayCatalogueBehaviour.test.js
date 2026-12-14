@@ -4,7 +4,7 @@ import {
   browserOverlayPages,
   carRadarRenderModelFromState,
   freshLiveSnapshot
-} from './browserOverlayAssets.js';
+} from '../../tools/browser-review/overlay-assets.js';
 import {
   renderBrowserOverlay
 } from './browserOverlayTestHost.js';

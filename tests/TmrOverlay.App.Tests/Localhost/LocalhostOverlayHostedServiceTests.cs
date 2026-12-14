@@ -45,7 +45,10 @@ public sealed class LocalhostOverlayHostedServiceTests
                 Timeout = TimeSpan.FromSeconds(5)
             };
 
-            await SendGetAsync(client, $"{options.Prefix}health", "Mozilla/5.0 Chrome/124.0.0.0 Safari/537.36");
+            using var health = await SendGetResponseAsync(client, $"{options.Prefix}health", "Mozilla/5.0 Chrome/124.0.0.0 Safari/537.36");
+            Assert.Equal(HttpStatusCode.OK, health.StatusCode);
+            using var healthBody = JsonDocument.Parse(await health.Content.ReadAsStringAsync());
+            Assert.Equal("/overlays/pit-wall", Assert.Single(healthBody.RootElement.GetProperty("routes").EnumerateArray()).GetString());
             await SendGetAsync(client, $"{options.Prefix}overlays/standings?clientKind=chrome", "Mozilla/5.0 Chrome/124.0.0.0 Safari/537.36");
             await SendGetAsync(client, $"{options.Prefix}api/overlay-model/standings?clientKind=obs", "Mozilla/5.0 OBS Studio/32.1.2");
             await SendPostJsonAsync(

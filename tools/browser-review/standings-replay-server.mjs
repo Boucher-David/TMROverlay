@@ -10,7 +10,7 @@ import {
   repoRoot,
   renderOverlayHtml,
   renderOverlayIndexHtml
-} from '../../tests/browser-overlays/browserOverlayAssets.js';
+} from './overlay-assets.js';
 
 const replayPath = resolve(process.argv[2] || process.env.TMR_STANDINGS_REPLAY_JSON || '');
 const port = Number.parseInt(process.env.TMR_STANDINGS_REPLAY_PORT || '5187', 10);

@@ -35,6 +35,11 @@ jobs:
       - name: Install browser test dependencies
         run: npm ci
 
+      - name: Check generated Pit Wall JavaScript
+        run: |
+          npm run build:web
+          git diff --exit-code -- src/TmrOverlay.App/Overlays/BrowserSources/Assets/scripts/pit-wall-contracts.js
+
       - name: Test browser review data contracts
         run: npm run test:browser
 
@@ -306,7 +311,7 @@ jobs:
       - name: Data contract snapshot tests - localhost/native
         run: dotnet test tests\TmrOverlay.App.Tests\TmrOverlay.App.Tests.csproj --configuration Release --no-restore --filter DataContracts
 
-      - name: Test native app
+      - name: Test solution
         shell: pwsh
         run: |
           $results = ".\artifacts\dotnet-test-results\native"
@@ -352,7 +357,7 @@ jobs:
           New-Item -ItemType Directory -Force $coverageArtifacts | Out-Null
 
           $dotnetCoverage = Join-Path $env:USERPROFILE ".dotnet\tools\dotnet-coverage.exe"
-          $testCommand = 'dotnet test tests\TmrOverlay.App.Tests\TmrOverlay.App.Tests.csproj --configuration Release --no-restore --logger "trx;LogFileName=coverage.trx" --results-directory artifacts\dotnet-test-results\coverage'
+          $testCommand = 'dotnet test tmrOverlay.sln --configuration Release --no-restore --logger trx --results-directory artifacts\dotnet-test-results\coverage'
           & $dotnetCoverage collect $testCommand -f cobertura -o $rawCoverage
           $coverageExitCode = $LASTEXITCODE
           if ($coverageExitCode -ne 0) {
@@ -382,7 +387,7 @@ jobs:
             "-reports:$reportPaths" `
             "-targetdir:artifacts\coverage\dotnet" `
             "-reporttypes:Html;Cobertura;MarkdownSummaryGithub" `
-            "-assemblyfilters:+TMROverlay;+TmrOverlay.*;-TmrOverlay.App.Tests" `
+            "-assemblyfilters:+TMROverlay;+TmrOverlay.*;-TmrOverlay.*.Tests" `
             "-filefilters:-*.g.cs;-*.Designer.cs"
           if ($LASTEXITCODE -ne 0) {
               exit $LASTEXITCODE

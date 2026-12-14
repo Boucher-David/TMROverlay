@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { repoRoot } from './browserOverlayAssets.js';
+import { repoRoot } from '../../tools/browser-review/overlay-assets.js';
 
 const coveragePath = resolve(repoRoot, 'tools/validation/v102-confirmed-fix-coverage.json');
 const trackerPath = resolve(repoRoot, 'docs/v1.0.2-feedback.md');

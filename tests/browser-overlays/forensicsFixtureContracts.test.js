@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { freshLiveSnapshot, renderBrowserOverlay, waitFor } from './browserOverlayTestHost.js';
-import { repoRoot } from './browserOverlayAssets.js';
+import { repoRoot } from '../../tools/browser-review/overlay-assets.js';
 import { startReviewServer } from './reviewServerTestHost.js';
 
 const fixture = JSON.parse(readFileSync(

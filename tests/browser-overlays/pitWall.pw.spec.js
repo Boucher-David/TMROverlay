@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { pitWallReviewModel } from './browserOverlayAssets.js';
+import { pitWallReviewModel } from '../../tools/browser-review/overlay-assets.js';
 import { startReviewServer } from './reviewServerTestHost.js';
 
 let server;
@@ -149,6 +149,29 @@ test('composes independent overlay panels, moves and resizes them, and restores 
   await page.setViewportSize({ width: 720, height: 900 });
   await expect(rows).toHaveCSS('grid-column-start', '1');
   await expect(rows.locator('iframe')).toBeVisible();
+});
+
+test('restores a saved layout with stale panel IDs and invalid dimensions', async ({ page }) => {
+  await page.addInitScript(() => {
+    const panels = [
+      { id: 'removed-panel', columns: 6, rows: 3 },
+      { id: 'track-map', columns: -1, rows: 'broken' },
+      { id: 'track-map', columns: 12, rows: 6 }
+    ];
+    localStorage.setItem('tmr.pit-wall.layout.v1', JSON.stringify({
+      version: 1, layoutId: 'saved:Race desk', layout: panels,
+      profiles: [{ name: 'Race desk', panels }]
+    }));
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${server.baseUrl}/overlays/pit-wall?preview=race`);
+
+  await expect(page.getByRole('combobox', { name: 'Layout', exact: true })).toHaveValue('saved:Race desk');
+  await expect(page.locator('[data-workspace-panel="removed-panel"]')).toHaveCount(0);
+  const map = page.locator('[data-workspace-panel="track-map"]');
+  await expect(map).toHaveCount(1);
+  await expect(map).toHaveCSS('grid-column-start', 'span 3');
+  await expect(page.frameLocator('iframe[title="Track Map"]').locator('.track svg')).toBeVisible();
 });
 
 test('fits all weather columns inside the Pit Wall panel after resizing', async ({ page }) => {

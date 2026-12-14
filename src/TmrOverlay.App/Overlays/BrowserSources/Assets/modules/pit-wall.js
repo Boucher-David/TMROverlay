@@ -1,3 +1,4 @@
+{{PIT_WALL_CONTRACTS}}
 {{PIT_WALL_LAYOUT}}
 {{PIT_WALL_SETUP}}
 {{PIT_WALL_DIAGNOSTICS}}
@@ -152,7 +153,7 @@ TmrBrowserOverlay.register({
       headers: pitWallWorkspace ? pitWallRequestHeaders : undefined
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const payload = await response.json();
+    const payload = readPitWallBatch(await response.json());
     updatePitWallDiagnostics(payload, performance.now() - started);
     pitWallWorkspace?.updateModels(payload);
     pitWallModel = payload.model?.pitWall;

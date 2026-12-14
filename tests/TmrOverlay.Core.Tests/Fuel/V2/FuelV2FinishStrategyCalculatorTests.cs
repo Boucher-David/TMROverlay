@@ -2,7 +2,7 @@ using TmrOverlay.Core.Fuel.V2;
 using TmrOverlay.Core.PitService;
 using Xunit;
 
-namespace TmrOverlay.App.Tests.Fuel.V2;
+namespace TmrOverlay.Core.Tests.Fuel.V2;
 
 public sealed class FuelV2FinishStrategyCalculatorTests
 {

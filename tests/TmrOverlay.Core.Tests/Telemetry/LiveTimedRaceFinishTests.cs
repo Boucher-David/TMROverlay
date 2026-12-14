@@ -4,7 +4,7 @@ using TmrOverlay.Core.History;
 using TmrOverlay.Core.Telemetry.Live;
 using Xunit;
 
-namespace TmrOverlay.App.Tests.Telemetry;
+namespace TmrOverlay.Core.Tests.Telemetry;
 
 public sealed class LiveTimedRaceFinishTests
 {

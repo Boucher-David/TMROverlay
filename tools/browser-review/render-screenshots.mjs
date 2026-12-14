@@ -16,7 +16,7 @@ import {
   browserOverlayPages,
   overlayGeometry,
   renderOverlayHtml
-} from '../../tests/browser-overlays/browserOverlayAssets.js';
+} from './overlay-assets.js';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const browserChannel = process.env.TMR_PLAYWRIGHT_CHANNEL || undefined;

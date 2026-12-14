@@ -432,7 +432,7 @@ internal sealed class LocalhostOverlayHostedService : IHostedService
                     {
                         ok = true,
                         service = "tmr-localhost-overlays",
-                        routes = BrowserOverlayPageRenderer.Routes,
+                        routes = BrowserOverlayPageRenderer.PublicRoutes,
                         generatedAtUtc = DateTimeOffset.UtcNow
                     }, cancellationToken).ConfigureAwait(false);
                     statusCode = (int)HttpStatusCode.OK;

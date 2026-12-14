@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
-import { repoRoot } from './browserOverlayAssets.js';
+import { repoRoot } from '../../tools/browser-review/overlay-assets.js';
 
 export async function startReviewServer({ environment = {} } = {}) {
   const port = await reservePort();

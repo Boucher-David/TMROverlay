@@ -1,6 +1,6 @@
 # TmrOverlay
 
-TmrOverlay is an iRacing companion with a Windows tray collector and a browser-based Pit Wall. It reads live telemetry for race timing, maps, strategy, and OBS overlays.
+TmrOverlay is an iRacing companion with a Windows tray collector and a browser-based Pit Wall. It reads live telemetry for race timing, maps, and strategy. The workspace also has an OBS view.
 
 The production app is Windows-only because it talks to iRacing through the SDK. The browser review UI is the primary local parity surface for localhost/OBS behavior and generated review screenshots; the tracked macOS harness is deprecated secondary native-shell scaffolding for cases that still need it.
 
@@ -17,15 +17,13 @@ Current releases focus on:
 - reliable Windows install/update flow
 - clear settings and support surfaces
 - standings, relative, radar, flags, track map, fuel, and race-state overlays
-- local OBS/localhost routes
+- local Pit Wall workspace and OBS view
 - diagnostic capture and support bundles that help validate behavior from real sessions
 
 ## Features
 
 - **Legacy Desktop Workspace:** optional WinForms settings for standalone overlays, content/header/footer controls, OBS size hints, and Windows support workflows.
 - **Native overlays:** Standings, Relative, Track Map, Fuel Calculator, Flags, Session / Weather, Pit Service, Input / Car State, local in-car Radar, Gap To Leader, and Stream Chat.
-- **Localhost overlays:** OBS routes for capture workflows, including Standings, Relative, Fuel, Session / Weather, Pit Service, Inputs, Radar, Gap To Leader, Track Map, Stream Chat, and Garage Cover.
-- **Garage Cover:** a localhost privacy cover for OBS that hides garage/setup details with a user-imported image or a fail-closed fallback.
 - **Telemetry model:** normalized live snapshot models for timing, relative, spatial/radar, weather, fuel/pit, race events, inputs, race projection, and track-map state.
 - **Local history:** compact per-car/track/session summaries for fuel and stint context without making raw telemetry the normal data path.
 - **Diagnostics:** support bundles, rolling logs, performance snapshots, model parity evidence, live overlay diagnostics, and opt-in raw capture for deeper investigation.
@@ -101,13 +99,14 @@ The Windows app is the production runtime:
 
 - `src/TmrOverlay.App/` contains the WinForms app, tray shell, overlays, telemetry collector, diagnostics, release update service, and localhost server.
 - `src/TmrOverlay.Core/` contains platform-neutral settings, overlay metadata, live telemetry models, history models, post-race analysis models, and fuel logic.
-- `tests/TmrOverlay.App.Tests/` contains xUnit tests for non-UI behavior.
+- `tests/TmrOverlay.Core.Tests/` contains portable xUnit tests for model calculations and replay. Run `dotnet test tests/TmrOverlay.Core.Tests` on macOS or Windows with the .NET 8 SDK.
+- `tests/TmrOverlay.App.Tests/` contains xUnit tests for the Windows app and its integration with the shared models.
 - `.github/workflows/windows-dotnet.yml` is the Windows CI and release-packaging gate.
 
 Terminology going forward:
 
 - **Browser** means the local review UI you open directly in a browser, such as `/review/app` or `/review/overlays/<overlay-id>`.
-- **Localhost** means the OBS source URL a user can add to OBS, such as `/overlays/<overlay-id>`.
+- **Localhost** means pages served by the Windows collector, including the Pit Wall and its OBS view.
 - **Native** means the Windows application and Windows overlay windows.
 
 The browser review server is the preferred non-Windows overlay development loop:
@@ -151,18 +150,11 @@ For a combined local browser-review plus localhost capture, use `npm run screens
 
 On Windows, also run the full .NET restore/build/test gate before relying on local changes. On non-Windows machines, the C# scanner is only a fallback; CI must still prove the real WinForms build.
 
-## Localhost OBS Sources
+## Pit Wall in a browser or OBS
 
-The localhost overlay server is enabled by default for local OBS/capture workflows. It listens on the configured local port and serves overlay pages such as:
+Open `http://localhost:8765/overlays/pit-wall` on the Windows PC. For OBS, use `http://localhost:8765/overlays/pit-wall?view=obs` at 1280 × 720. Use the configured port if it differs from `8765`. The Windows collector supplies the normalized iRacing data for both views. [Pit Wall guide](docs/pit-wall-overlay.md)
 
-- `/overlays/standings`
-- `/overlays/relative`
-- `/overlays/fuel-calculator`
-- `/overlays/track-map`
-- `/overlays/stream-chat`
-- `/overlays/garage-cover`
-
-The localhost pages consume normalized app snapshots from localhost. They do not talk to iRacing directly. Overlay Bridge, a future trusted peer/client data-sharing boundary, is intentionally separate from these local OBS routes.
+The TypeScript for the Pit Wall batch and saved layout lives under `src/TmrOverlay.Web/pit-wall`. Run `npm run build:web` after editing it and include the generated JavaScript with the change. The Windows package serves that JavaScript directly.
 
 For local design and functionality review without Windows/iRacing, run:
 

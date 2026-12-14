@@ -148,35 +148,14 @@ function createPitWallLayout(toolbar, board, catalogue, dimensions, onChange) {
     return (catalogue.layouts[id] || catalogue.layouts.timing).map(defaultSize);
   }
 
-  function sanitizeLayout(items) {
-    if (!Array.isArray(items)) return null;
-    const seen = new Set();
-    return items.filter(item => {
-      if (!panels.has(item?.id) || seen.has(item.id)) return false;
-      seen.add(item.id);
-      return true;
-    }).map(item => {
-      const base = defaultSize(item.id);
-      return {
-        id: item.id,
-        columns: bounded(item.columns, 3, dimensions.workspaceColumns, base.columns),
-        rows: bounded(item.rows, dimensions.workspaceMinimumRows, dimensions.workspaceMaximumRows, base.rows)
-      };
-    });
-  }
-
   function restore() {
     try {
-      const state = JSON.parse(localStorage.getItem(storageKey));
-      if (state?.version !== catalogue.version) return;
-      for (const profile of (Array.isArray(state.profiles) ? state.profiles : []).slice(0, 24)) {
-        const name = typeof profile?.name === 'string' ? profile.name.trim().slice(0, 48) : '';
-        const saved = sanitizeLayout(profile?.panels);
-        if (name && saved) profiles.set(`saved:${name}`, { name, panels: saved });
-      }
+      const state = readPitWallStoredLayout(localStorage.getItem(storageKey), catalogue.version, panels, dimensions);
+      if (!state) return;
+      for (const profile of state.profiles) profiles.set(`saved:${profile.name}`, profile);
       if (profiles.has(state.layoutId) || Object.hasOwn(catalogue.layouts, state.layoutId)) {
         layoutId = state.layoutId;
-        layout = sanitizeLayout(state.layout) || presetLayout(layoutId);
+        layout = state.layout || presetLayout(layoutId);
       }
     } catch {
       // The workspace remains usable with an ephemeral layout when storage is unavailable.
@@ -370,11 +349,7 @@ function createPitWallLayout(toolbar, board, catalogue, dimensions, onChange) {
   }
 
   function setSize(item, columns, rows) {
-    item.columns = bounded(columns, 3, dimensions.workspaceColumns, item.columns);
-    item.rows = bounded(rows, sizeLimits.minRows, sizeLimits.maxRows, item.rows);
-  }
-
-  function bounded(value, min, max, fallback) {
-    return Number.isInteger(value) ? Math.min(max, Math.max(min, value)) : fallback;
+    item.columns = clampPitWallSize(columns, 3, dimensions.workspaceColumns, item.columns);
+    item.rows = clampPitWallSize(rows, sizeLimits.minRows, sizeLimits.maxRows, item.rows);
   }
 }

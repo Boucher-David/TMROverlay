@@ -139,6 +139,8 @@ export function renderOverlayIndexHtml(port = 8765) {
     .map((page) => `<a href="${page.route}">${page.title}</a>`)
   ].join('\n');
   return assetText('templates/index.html')
+    .replaceAll('{{INDEX_TITLE}}', 'TMR Browser Review')
+    .replace('{{INDEX_DESCRIPTION}}', 'Review Pit Wall and individual panel renderers on localhost port {{PORT}}.')
     .replace('{{PORT}}', String(port))
     .replace('{{LINKS}}', links)
     .replace('{{INDEX_CSS}}', assetText('styles/index.css'));
@@ -393,6 +395,7 @@ export function renderOverlayHtml(name) {
     .replace('{{GEOMETRY_JSON}}', overlayGeometryJson())
     .replace('{{MODULE_SCRIPT}}', assetText(`modules/${page.module}.js`))
     .replace('{{PIT_WALL_PANELS}}', () => assetText('contracts/pit-wall-panels.json'))
+    .replace('{{PIT_WALL_CONTRACTS}}', () => assetText('scripts/pit-wall-contracts.js'))
     .replace('{{PIT_WALL_LAYOUT}}', () => assetText('scripts/pit-wall-layout.js'))
     .replace('{{PIT_WALL_SETUP}}', () => assetText('scripts/pit-wall-setup.js'))
     .replace('{{PIT_WALL_DIAGNOSTICS}}', () => assetText('scripts/pit-wall-diagnostics.js'))

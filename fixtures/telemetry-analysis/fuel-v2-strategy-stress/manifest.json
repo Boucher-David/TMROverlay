@@ -77,7 +77,7 @@
       "expected": {
         "selector": "HistoricalSeed 13.50 remains selected; Last 13.4234 is retained as the observed candidate.",
         "safety": "No reduced fuel target, stop deletion, or lower-half advice from one lower live span.",
-        "testRefs": ["tests/TmrOverlay.App.Tests/Fuel/V2/FuelV2RaceBurnEvidenceSelectorTests.cs:Selector_UsesExactHistoryAtRaceStartAndDoesNotLetOneLiveLapReplaceIt"]
+        "testRefs": ["tests/TmrOverlay.Core.Tests/Fuel/V2/FuelV2RaceBurnEvidenceSelectorTests.cs:Selector_UsesExactHistoryAtRaceStartAndDoesNotLetOneLiveLapReplaceIt"]
       }
     },
     {
@@ -108,7 +108,7 @@
       "expected": {
         "selector": "5L lower candidate is HeldConservative on History 13.50; the full 10L average 13.04 becomes LiveConfirmed.",
         "visual": "Show the held candidate/provenance only in a diagnostic/workbench state, never as a final driving instruction.",
-        "testRefs": ["tests/TmrOverlay.App.Tests/Fuel/V2/FuelV2RaceBurnEvidenceSelectorTests.cs:Selector_HoldsAConservativeHistoryBaselineUntilTenCleanLiveLapsSupportALowerBurn"]
+        "testRefs": ["tests/TmrOverlay.Core.Tests/Fuel/V2/FuelV2RaceBurnEvidenceSelectorTests.cs:Selector_HoldsAConservativeHistoryBaselineUntilTenCleanLiveLapsSupportALowerBurn"]
       }
     },
     {
@@ -123,7 +123,7 @@
       "coverage": { "core": "implemented-equivalent" },
       "expected": {
         "selector": "LiveConfirmed 5L 13.84 immediately replaces History because it raises required fuel.",
-        "testRefs": ["tests/TmrOverlay.App.Tests/Fuel/V2/FuelV2RaceBurnEvidenceSelectorTests.cs:Selector_PromotesAHigherFiveLapLiveBurnImmediatelyBecauseItCannotReduceFuelSafety"]
+        "testRefs": ["tests/TmrOverlay.Core.Tests/Fuel/V2/FuelV2RaceBurnEvidenceSelectorTests.cs:Selector_PromotesAHigherFiveLapLiveBurnImmediatelyBecauseItCannotReduceFuelSafety"]
       }
     },
     {
@@ -137,7 +137,7 @@
       "coverage": { "core": "implemented-equivalent" },
       "expected": {
         "selector": "LiveProvisional; it can seed a workbench/outlook but cannot drive advice.",
-        "testRefs": ["tests/TmrOverlay.App.Tests/Fuel/V2/FuelV2RaceBurnEvidenceSelectorTests.cs:Selector_UsesALiveLapProvisionallyWhenNoHistoryExistsButDoesNotClaimAdviceReadiness"]
+        "testRefs": ["tests/TmrOverlay.Core.Tests/Fuel/V2/FuelV2RaceBurnEvidenceSelectorTests.cs:Selector_UsesALiveLapProvisionallyWhenNoHistoryExistsButDoesNotClaimAdviceReadiness"]
       }
     },
     {
@@ -291,7 +291,7 @@
       "coverage": { "core": "implemented-equivalent" },
       "expected": {
         "route": "BoxToPitExit is Observed only; CurrentToPitEntry and PitEntryToBox are unavailable, so route projection stays Partial and cannot drive checkpoints.",
-        "testRefs": ["tests/TmrOverlay.App.Tests/Fuel/V2/FuelV2PitRouteFuelProjectionTests.cs:Projection_DoesNotTreatAMissingBoxSpecificSegmentAsZero"]
+        "testRefs": ["tests/TmrOverlay.Core.Tests/Fuel/V2/FuelV2PitRouteFuelProjectionTests.cs:Projection_DoesNotTreatAMissingBoxSpecificSegmentAsZero"]
       }
     },
     {
@@ -319,7 +319,7 @@
       "expected": {
         "routeA": "Available; CurrentToBox is 1.15 L and BoxToPitExit is 0.14 L, consumed once by the ordered checkpoint chain.",
         "routeB": "Partial; route A values cannot be reused for another box identity.",
-        "testRefs": ["tests/TmrOverlay.App.Tests/Fuel/V2/FuelV2PitRouteFuelProjectionTests.cs:Projection_KeepsCurrentToEntryEntryToBoxAndBoxToExitDistinctBeforeFeedingCheckpoints", "tests/TmrOverlay.App.Tests/Fuel/V2/FuelV2PitRouteFuelProjectionTests.cs:Projection_RejectsABoxSpecificEstimateFromAnotherAssignedPitBox"]
+        "testRefs": ["tests/TmrOverlay.Core.Tests/Fuel/V2/FuelV2PitRouteFuelProjectionTests.cs:Projection_KeepsCurrentToEntryEntryToBoxAndBoxToExitDistinctBeforeFeedingCheckpoints", "tests/TmrOverlay.Core.Tests/Fuel/V2/FuelV2PitRouteFuelProjectionTests.cs:Projection_RejectsABoxSpecificEstimateFromAnotherAssignedPitBox"]
       }
     },
     {

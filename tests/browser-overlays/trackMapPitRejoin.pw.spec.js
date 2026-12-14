@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { trackMapPitRejoinFixture } from './browserOverlayAssets.js';
+import { trackMapPitRejoinFixture } from '../../tools/browser-review/overlay-assets.js';
 import { startReviewServer } from './reviewServerTestHost.js';
 
 test.describe('track map pit rejoin', () => {

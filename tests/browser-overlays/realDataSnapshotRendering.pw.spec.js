@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { renderOverlayHtml } from './browserOverlayTestHost.js';
-import { repoRoot } from './browserOverlayAssets.js';
+import { repoRoot } from '../../tools/browser-review/overlay-assets.js';
 
 const snapshotRoot = resolve(repoRoot, 'fixtures/telemetry-analysis/overlay-real-data-snapshots');
 const snapshots = Object.freeze({

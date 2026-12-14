@@ -6,7 +6,7 @@ import {
   repoRoot,
   renderAppValidatorReviewHtml,
   sdkChromeOptions
-} from './browserOverlayAssets.js';
+} from '../../tools/browser-review/overlay-assets.js';
 
 const snapshotSettings = JSON.parse(readFileSync(
   resolve(repoRoot, 'fixtures/data-contracts/v0.19.0/settings/settings.json'),

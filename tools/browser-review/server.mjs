@@ -19,7 +19,7 @@ import {
   settingsBrowserSourceSize,
   carRaceControlPenaltyFixture,
   sdkChromeOptions
-} from '../../tests/browser-overlays/browserOverlayAssets.js';
+} from './overlay-assets.js';
 import { renderBridgeWorkbenchHtml } from './bridge-workbench/render.mjs';
 import { renderBridgeBrowserSimulationHtml } from './bridge-browser-simulation/render.mjs';
 

@@ -12,7 +12,7 @@ The Windows collector opens **Pit Wall** in the default browser on startup. Doub
 
 ## Layout and setup
 
-Select **Timing**, **Race analysis**, **Track maps**, or **Blank** from Layout.
+Select **Timing**, **Race analysis**, **Track maps**, **Competitor strategy**, or **Blank** from Layout.
 Choose **Edit layout** to add a panel, then use its Move and Resize controls.
 Drag either control with a mouse, or focus it and use the arrow keys. Save a
 named layout for the local browser. The narrow layout stacks the same panels.
@@ -23,6 +23,8 @@ Inputs, Radar, and Flags. The timing, watched car, pit summary, and observed
 events sections can also be moved or removed. Camera-focused panels follow the
 simulator's camera. Watched-car and pit summary continue to follow the pin.
 Fuel and driver-only panels report when their required source is unavailable.
+
+**Competitor strategy** shows observed stint laps, class position and gap, and pit visits across the field. Choose a competitor to inspect lap pace, pit travel and stall time, and any timing gaps. The history follows the entry across camera changes. [Competitor strategy evidence](pit-wall-opponent-strategy.md)
 
 **Setup** on the Windows browser saves the unit system and controls raw
 telemetry recording and LAN debugging. **Legacy Desktop Workspace** in the

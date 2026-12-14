@@ -146,7 +146,7 @@ internal static class OverlayBehaviorDescriptorCatalog
             ScalePolicy: OverlayScalePolicy.VisualScale,
             SessionPolicy: OverlaySessionPolicy.AllSessions,
             ObsReadinessPolicy: OverlayObsReadinessPolicy.RouteAndModelExpected,
-            EvidenceFields: ["timing", "teamCarIdx", "cameraCarIdx", "localCar", "sessionKey"]),
+            EvidenceFields: ["timing", "teamCarIdx", "cameraCarIdx", "localCar", "sessionKey", "competitorStrategy"]),
         new(
             Id: "garage-cover",
             BodyKind: "garage-cover",

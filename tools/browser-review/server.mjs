@@ -939,7 +939,8 @@ function reviewApiResponse(path, searchParams = new URLSearchParams()) {
     const replayResponse = productionModelReplayResponse(overlayId, searchParams, panel?.id);
     if (overlayId === 'pit-wall') {
       const variant = fixtureVariant(searchParams) || (previewMode === 'off' ? 'waiting' : 'current');
-      const model = replayResponse?.model || pitWallReviewModel(variant);
+      const model = replayResponse?.model || pitWallReviewModel(variant,
+        Number(searchParams.get('competitorCar') ?? 10), Number(searchParams.get('competitorPage') ?? 0));
       const requested = new Set((searchParams.get('pitWallPanels') || '').split(','));
       const panels = {};
       for (const item of pitWallPanels) {
@@ -1015,7 +1016,7 @@ function productionModelReplayResponse(overlayId, searchParams, panelId = overla
       ? searchParams.get('frameIndex')
       : null;
   if (requestedFrameValue === null) {
-    return rows[0].response;
+    return replayResponseForSelection(rows[0], searchParams);
   }
 
   const requestedFrame = Number(requestedFrameValue);
@@ -1032,7 +1033,29 @@ function productionModelReplayResponse(overlayId, searchParams, panelId = overla
   // chrome logic, opacity synthesis, or evidence wrapper. This response was
   // produced by the C# live store plus BrowserOverlayModelFactory and must be
   // rendered byte-for-byte as its browser model contract.
-  return selected.response;
+  return replayResponseForSelection(selected, searchParams);
+}
+
+function replayResponseForSelection(row, searchParams) {
+  const response = row.response;
+  const pitWall = response.model.pitWall;
+  const strategy = pitWall?.competitorStrategy;
+  if (!strategy || !row.competitorReplay || !searchParams.has('competitorCar')) return response;
+
+  const { pageSize, entries } = row.competitorReplay;
+  const entry = entries.find(item => item.carIdx === Number(searchParams.get('competitorCar')));
+  if (!entry || !Number.isInteger(pageSize) || pageSize <= 0) return response;
+  const requestedPage = Number(searchParams.get('competitorPage') ?? 0);
+  const pages = Math.max(1, Math.ceil(entry.events.length / pageSize));
+  const page = Number.isInteger(requestedPage) ? Math.max(0, Math.min(requestedPage, pages - 1)) : 0;
+  const end = entry.events.length - page * pageSize;
+  const timeline = {
+    carIdx: entry.carIdx, page, pages, observedGreenSeconds: entry.observedGreenSeconds,
+    observedCautionSeconds: entry.observedCautionSeconds, pitSeenSinceSeconds: entry.pitSeenSinceSeconds,
+    events: entry.events.slice(Math.max(0, end - pageSize), end).reverse()
+  };
+  return { ...response, model: { ...response.model, pitWall: { ...pitWall,
+    competitorStrategy: { ...strategy, timeline } } } };
 }
 
 function startAssetPolling() {

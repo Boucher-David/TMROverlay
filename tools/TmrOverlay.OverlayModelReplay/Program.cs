@@ -540,6 +540,9 @@ internal static class Program
             bodyKind = built ? response.Model.BodyKind : null,
             rowCount = built ? response.Model.Rows.Count : (int?)null,
             metricCount = built ? response.Model.Metrics.Count : (int?)null,
+            competitorReplay = built && response.Model.PitWall?.CompetitorStrategy is not null
+                ? new { pageSize = PitWallCompetitorStrategy.EventsPerPage, entries = snapshot.CompetitorStints.Entries }
+                : null,
             response = built ? response : null
         };
         writer.WriteLine(JsonSerializer.Serialize(row, JsonOptions));

@@ -67,7 +67,8 @@ internal static class BrowserOverlayPageRenderer
                 BrowserOverlayAssets.Contract(PitWallBrowserSource.PanelCatalogueAsset), StringComparison.Ordinal)
                 .Replace("{{PIT_WALL_LAYOUT}}", BrowserOverlayAssets.Script("pit-wall-layout.js"), StringComparison.Ordinal)
                 .Replace("{{PIT_WALL_SETUP}}", BrowserOverlayAssets.Script("pit-wall-setup.js"), StringComparison.Ordinal)
-                .Replace("{{PIT_WALL_DIAGNOSTICS}}", BrowserOverlayAssets.Script("pit-wall-diagnostics.js"), StringComparison.Ordinal);
+                .Replace("{{PIT_WALL_DIAGNOSTICS}}", BrowserOverlayAssets.Script("pit-wall-diagnostics.js"), StringComparison.Ordinal)
+                .Replace("{{PIT_WALL_COMPETITORS}}", BrowserOverlayAssets.Script("pit-wall-competitors.js"), StringComparison.Ordinal);
         }
 
         return BrowserOverlayAssets.Template("overlay.html")

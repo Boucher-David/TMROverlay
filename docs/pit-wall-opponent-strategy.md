@@ -1,6 +1,6 @@
 # Competitor strategy in Pit Wall
 
-Pit Wall can reconstruct where a competitor gained or lost time across a race and estimate when they might stop. Competitor fuel, tires, repairs, and stop motives require evidence beyond public timing. The existing Fuel Calculator and Fuel V2 estimates continue to use qualified local or team-car data.
+The **Competitor strategy** Pit Wall layout shows observed stints, lap times, class gaps, and pit visits. Choose an entry independently of the simulator camera, then use Older and Newer to page through its history. The collector owns the history, so it survives reloads and layout changes. Replay reconstructs the history from the saved telemetry prefix and exports the entry timelines for browsing on the Mac. Competitor fuel, tires, repairs, and stop motives require evidence beyond public timing.
 
 ## What the captures establish
 
@@ -19,9 +19,11 @@ Three independent analyses used the spectator captures and synthetic examples wi
 
 ## Present the evidence in Pit Wall
 
-Start with an optional competitor strategy panel. The field table shows class position or gap, current stint, observed visits, and pit status. Selecting an entry opens a race-clock timeline with lap pace and gaps, pit visits and dwell, and missing portions of the recording. Show the latest observations and the evidence behind them. Race analysis can explain the position or time gained over a cycle without attributing it to a service type.
+The optional panel can be added to any layout. The field table shows class position and gap, observed stint time, complete pit visits, and pit status. The timeline records lap pace, qualified class gap, lane and stall time, checkered observations, and coverage gaps. A driven pass through pit road with no observed stall preserves the stint. Entry-only and exit-only observations keep their missing boundary visible. A car with interrupted timing is shown as unavailable until fresh telemetry returns. A race restart opens a new history even if the SDK reuses the session number. The collector retains up to 4,096 timeline events per entry per session.
 
 After validation, add the probability of entering pit road within a common horizon such as the next two race minutes. Show availability and the cohort or evidence behind each estimate. The detail view can show a likely window, the probability of staying out through that window, and a separate conditional fuel-limit range where justified. Keep the original pre-stop forecast alongside the observed outcome for post-race review.
+
+The 2027 Season 1 schema check covered Paul Ricard and Daytona. The existing variable-length car arrays supply the lap, progress, pit-road, surface, and last-lap signals used here. The newly observed pace-control fields are outside this feature. [iRacing 2027 Season 1 release notes](https://support.iracing.com/support/solutions/articles/31000180089-2027-season-1-initial-release-notes-2026-12-08-01-) · [SDK availability corpus](../fixtures/telemetry-analysis/sdk-field-availability-corpus.json)
 
 ## Validate before showing predictions
 

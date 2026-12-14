@@ -29,7 +29,7 @@ Suggested squash body:
 - Open Pit Wall as the default Windows startup surface. Arrange and save race panels in the browser, manage capture and LAN debugging in Setup, and retain remaining Windows controls in the optional desktop workspace.
 - Add a private LAN debug stream with raw iRacing frames, interpreted overlay models, performance, and errors. Preserve raw session context for replay and record post-session processing evidence.
 - Improve standings, relative, gap history, session clocks, track maps, radar, and pit-service displays using live capture and deterministic playback evidence. Add rings and rows map options, pit rejoin, and an opt-in SteamVR Flags pilot.
-- Bring forward opt-in Fuel V2 strategy development with simulation coverage for mixed race lengths, cautions, multiclass pace, different fuel services, and spotter context. Record the separate spectator strategy proposal for competitor timing and observed stints.
+- Bring forward opt-in Fuel V2 strategy development with simulation coverage for mixed race lengths, cautions, multiclass pace, different fuel services, and spotter context. Add a competitor strategy layout with observed lap pace, stint history, class gaps, and pit visits.
 - Retain the local Overlay Bridge workbenches and release gates for paired team telemetry. Preserve prior settings, history, and raw-capture formats and keep portable Windows and MSI upgrade checks in CI.
 ```
 

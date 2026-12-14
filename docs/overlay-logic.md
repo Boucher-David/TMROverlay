@@ -41,6 +41,10 @@ countdown so the pre-green grid and parade time is outside that value.
 
 The collector retains up to nine seconds of ordered throttle, brake, clutch, and ABS samples from the local car. A render or LAN request reads the same history for the current telemetry sequence. The trace uses elapsed positions on a fixed time axis and leaves breaks for missing input intervals. Windows and the browser aim for a 33 ms refresh. The browser preserves the backing canvas and both renderers reuse the static grid. Screenshot fixtures continue to support the legacy evenly spaced representation.
 
+## Pit Wall competitor strategy
+
+The shared live telemetry store accumulates public lap and pit observations per entry. The browser workspace shows the field and pages through the selected entry's history via the existing Pit Wall model route. A coverage gap breaks continuity. Time in a pit stall is reported separately from time on pit road, and the current display uses observed timing. Browser review, localhost, and Windows Pit Wall use the same browser renderer. [Competitor strategy behavior](pit-wall-opponent-strategy.md)
+
 ## Pit Wall tire strategy
 
 A prominent cell above timing identifies the current tire assessment and its evidence. A verified net stop recommendation gets the strongest accent. The strategy clears with stale or unavailable session telemetry. [Tire strategy logic](wet-to-dry-crossover-proposal.md)

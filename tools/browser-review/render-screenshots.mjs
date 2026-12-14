@@ -308,7 +308,7 @@ try {
 function pitWallReplayRoutes() {
   const query = new URLSearchParams({ preview: 'race', fixture: 'production-model-replay' });
   if (args.frame !== null) query.set('frame', args.frame);
-  return ['timing', 'race-analysis', 'track-maps'].map(layout => {
+  return ['timing', 'race-analysis', 'track-maps', 'competitor-strategy'].map(layout => {
     query.set('layout', layout);
     return overlayRoute(webOverlayScreenshotPath('localhost-overlays', 'pit-wall', `live-${layout}`),
       `/overlays/pit-wall?${query}`, {
@@ -374,11 +374,12 @@ function screenshotRoutes(surface) {
         { surface: 'localhost', prefix: 'localhost-overlays', route: '/overlays/pit-wall' }
       ];
       for (const target of cases.filter(item => surface === 'all' || surface === item.surface)) {
-        for (const slug of ['default', 'spectator', 'delayed', 'waiting', 'tire-decision', 'analysis-layout']) {
-          const previewMode = slug === 'waiting' ? 'off' : 'race';
+        for (const slug of ['default', 'spectator', 'delayed', 'waiting', 'tire-decision', 'analysis-layout', 'competitors', 'competitors-waiting']) {
+          const previewMode = slug.endsWith('waiting') ? 'off' : 'race';
           const query = new URLSearchParams({ preview: previewMode });
           if (slug !== 'default') query.set('fixture', slug);
           if (slug === 'analysis-layout') query.set('layout', 'race-analysis');
+          else if (slug.startsWith('competitors')) query.set('layout', 'competitor-strategy');
           else if (target.surface === 'localhost') query.set('view', 'obs');
           routes.push(overlayRoute(
             webOverlayScreenshotPath(target.prefix, overlayId, slug),
@@ -881,6 +882,8 @@ async function readPitWallEvidence(page) {
     const { x, y, width, height } = board.getBoundingClientRect();
     const strategy = find('tires');
     const strategyBounds = strategy.getBoundingClientRect();
+    const competitor = workspace.querySelector('[data-workspace-panel="competitor-strategy"]');
+    const competitorBounds = competitor.getBoundingClientRect();
     return {
       status: text(find('status')),
       layout: find('layout').querySelector('[data-layout-choice]')?.value || 'passive',
@@ -914,7 +917,14 @@ async function readPitWallEvidence(page) {
       tireStopRecommended: strategy.dataset.action === 'true',
       tireDecision: text(find('tire-decision')),
       tireEvidence: text(find('tire-evidence')),
-      tireDecisionBounds: { x: strategyBounds.x, y: strategyBounds.y, width: strategyBounds.width, height: strategyBounds.height }
+      tireDecisionBounds: { x: strategyBounds.x, y: strategyBounds.y, width: strategyBounds.width, height: strategyBounds.height },
+      competitor: {
+        visible: !competitor.hidden && !board.hidden,
+        status: text(competitor.querySelector('[data-competitor-status]')),
+        fieldRows: competitor.querySelector('[data-competitor-field]').rows.length,
+        timeline: text(competitor.querySelector('[data-competitor-timeline]')),
+        bounds: { x: competitorBounds.x, y: competitorBounds.y, width: competitorBounds.width, height: competitorBounds.height }
+      }
     };
   });
 }

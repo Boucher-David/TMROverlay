@@ -356,6 +356,15 @@ internal sealed class LocalhostOverlayHostedService : IHostedService
                     : _browserModelFactory.TryBuildPitWallPanel(panelId, overlayModelId, modelSnapshot, modelSettings, now, out modelResponse);
                 if (built)
                 {
+                    if (modelResponse.Model.PitWall is { CompetitorStrategy: not null } pitWall
+                        && int.TryParse(context.Request.QueryString["competitorCar"], out var competitorCar))
+                    {
+                        _ = int.TryParse(context.Request.QueryString["competitorPage"], out var historyPage);
+                        modelResponse = modelResponse with { Model = modelResponse.Model with { PitWall = pitWall with
+                        {
+                            CompetitorStrategy = PitWallCompetitorStrategy.From(modelSnapshot.CompetitorStints, competitorCar, historyPage)
+                        } } };
+                    }
                     object response = modelResponse;
                     var workspaceClient = overlayPage.Id == PitWallBrowserSource.Id
                         ? PitWallClientId(context.Request) : null;

@@ -1,6 +1,7 @@
 {{PIT_WALL_LAYOUT}}
 {{PIT_WALL_SETUP}}
 {{PIT_WALL_DIAGNOSTICS}}
+{{PIT_WALL_COMPETITORS}}
 
 const pitWallGeometry = geometry.pitWall;
 const pitWallQuery = new URLSearchParams(window.location.search);
@@ -78,12 +79,36 @@ contentEl.innerHTML = `
       <section class="pit-wall-panel pit-wall-events" data-workspace-panel="events">
         <h2>Observed events</h2><ol data-pit-wall-events></ol>
       </section>
+      <section class="pit-wall-panel pit-wall-competitors" data-workspace-panel="competitor-strategy" hidden>
+        <div class="pit-wall-panel-heading">
+          <h2>Competitor strategy</h2><span data-competitor-status>Waiting for competitor timing</span>
+          <label class="pit-wall-pin">Competitor car<select disabled></select></label>
+        </div>
+        <div class="pit-wall-competitor-body" data-competitor-body hidden>
+          <div class="pit-wall-table-scroll" tabindex="0" aria-label="Competitor field">
+            <table><thead><tr><th>Car / driver</th><th>Class</th><th>Pos</th><th>Gap</th><th>Stint observed</th><th>Pit visits</th><th>Status</th></tr></thead>
+            <tbody data-competitor-field></tbody></table>
+          </div>
+          <div class="pit-wall-panel-heading">
+            <h3>Entry history</h3><span data-competitor-detail></span>
+            <div class="pit-wall-controls">
+              <button type="button" data-competitor-newer>Newer</button><span data-competitor-page></span>
+              <button type="button" data-competitor-older>Older</button>
+            </div>
+          </div>
+          <div class="pit-wall-table-scroll" tabindex="0" aria-label="Competitor timeline">
+            <table><thead><tr><th>Session clock</th><th>Event</th><th>Lap</th><th>Lap / lane time</th><th>Stall time</th><th>Class pos</th><th>Class gap</th></tr></thead>
+            <tbody data-competitor-timeline></tbody></table>
+          </div>
+        </div>
+      </section>
     </div>
   </main>`;
 
 const pitWallFind = (name) => contentEl.querySelector(`[data-pit-wall-${name}]`);
 const pitWallPinControl = pitWallFind('pin');
 const pitWallScopeControls = contentEl.querySelectorAll('[data-scope]');
+const pitWallCompetitors = createPitWallCompetitorPanel(contentEl.querySelector('.pit-wall-competitors'));
 const pitWallWorkspace = pitWallPassive ? null : createPitWallLayout(
   pitWallFind('layout'), pitWallFind('board'), {{PIT_WALL_PANELS}}, pitWallGeometry, renderPitWall
 );
@@ -121,6 +146,7 @@ TmrBrowserOverlay.register({
     const panels = pitWallWorkspace?.panelIds() || [];
     const query = new URLSearchParams();
     if (panels.length) query.set('pitWallPanels', panels.join(','));
+    pitWallCompetitors.addQuery(query);
     const response = await fetch(apiPath(`/api/overlay-model/pit-wall?${query}`), {
       cache: 'no-store', signal: AbortSignal.timeout(4000),
       headers: pitWallWorkspace ? pitWallRequestHeaders : undefined
@@ -157,6 +183,7 @@ function renderPitWall(offlineStatus) {
   pitWallFind('board').hidden = !model?.session && !pitWallWorkspace?.isCustom();
   pitWallFind('empty').hidden = Boolean(model?.session);
   renderPitWallTireDecision(model?.session ? model.tireCrossover : null);
+  pitWallCompetitors.render(model?.competitorStrategy, model?.timing ?? [], model?.sessionKey);
   if (!model?.session) {
     pitWallFind('session').textContent = '';
     pitWallFind('race').textContent = '';

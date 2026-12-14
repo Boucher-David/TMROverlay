@@ -9,6 +9,7 @@ internal static class LiveRaceControlFlags
     public const int Disqualify = 0x00020000;
     public const int Furled = 0x00080000;
     public const int Repair = 0x00100000;
+    public const int Checkered = 0x00000001;
 
     private const int OneToGreen = 0x00000200;
     private const int FullCourseCautionMask = 0x00004000 | 0x00008000;

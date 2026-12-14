@@ -3,7 +3,8 @@ function createPitWallLayout(toolbar, board, catalogue, dimensions, onChange) {
   const panels = new Map(catalogue.panels.map(panel => [panel.id, panel]));
   const builtIn = new Map([...board.querySelectorAll('[data-workspace-panel]')].map(card => [card.dataset.workspacePanel, card]));
   const cards = new Map(builtIn);
-  const presetNames = { timing: 'Timing', 'race-analysis': 'Race analysis', 'track-maps': 'Track maps', empty: 'Blank' };
+  const presetNames = { timing: 'Timing', 'race-analysis': 'Race analysis', 'track-maps': 'Track maps',
+    'competitor-strategy': 'Competitor strategy', empty: 'Blank' };
   const profiles = new Map();
   let layoutId = 'timing';
   let layout = presetLayout(layoutId);

@@ -167,7 +167,7 @@ test('fits all weather columns inside the Pit Wall panel after resizing', async 
   await expect(lastClockCell).toBeInViewport({ ratio: 0.99 });
 
   await page.setViewportSize({ width: 380, height: 900 });
-  await lastClockCell.scrollIntoViewIfNeeded();
+  await page.locator('iframe[title="Session / Weather"]').scrollIntoViewIfNeeded();
   await expect(lastClockCell).toBeInViewport({ ratio: 0.99 });
 });
 
@@ -222,4 +222,26 @@ test('collector setup shows current units and capture controls and applies chang
   await setup.getByLabel('Save raw telemetry').check();
   await expect(setup.getByLabel('Save raw telemetry')).toBeChecked();
   await expect(setup.getByLabel('LAN telemetry debugging')).toBeDisabled();
+});
+
+test('competitor strategy shows observed laps and visits and retains the selected entry', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`${server.baseUrl}/overlays/pit-wall?preview=race&fixture=competitors&layout=competitor-strategy`);
+  const field = page.getByLabel('Competitor field');
+  const timeline = page.getByLabel('Competitor timeline');
+  const car = page.getByLabel('Competitor car');
+  await expect(page.locator('[data-competitor-status]')).toHaveText('3 / 4 entries reporting');
+  await expect(field.getByRole('row').filter({ hasText: 'Noor Evans' })).toContainText('1 complete');
+  await expect(timeline).toContainText('65.0 s');
+  await expect(timeline).toContainText('36.0 s');
+  await expect(timeline).toContainText('Lap · caution');
+  await expect(timeline).not.toContainText('refuel');
+  await page.getByRole('button', { name: 'Older' }).click();
+  await expect(timeline).toContainText('Pit exit · entry unseen');
+  await page.getByRole('button', { name: 'Newer' }).click();
+  await expect(timeline).toContainText('65.0 s');
+  await car.selectOption('32');
+  await expect(timeline).toContainText('Timing gap');
+  await expect(car).toHaveValue('32');
+  await expect(field.getByRole('row').filter({ hasText: 'Luca Romano' })).toContainText('Timing unavailable');
 });

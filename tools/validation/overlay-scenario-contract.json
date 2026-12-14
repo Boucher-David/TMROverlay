@@ -1819,6 +1819,17 @@
           "assertions": ["setup persists units, offers raw capture and locally authorized LAN debugging, and rejects cross-origin mutations"]
         },
         {
+          "id": "pit-wall-observed-competitor-strategy",
+          "family": "browser-workspace",
+          "tier": "tier1-ci-contract-fixtures",
+          "status": "covered",
+          "surfaces": ["browserReview", "localhostObs"],
+          "artifacts": ["browser-overlays/pit-wall/competitors.png", "browser-overlays/pit-wall/competitors-waiting.png", "localhost-overlays/pit-wall/competitors.png", "localhost-overlays/pit-wall/competitors-waiting.png"],
+          "testFiles": ["tests/TmrOverlay.App.Tests/Telemetry/CompetitorStintTrackerTests.cs", "tests/browser-overlays/pitWall.pw.spec.js"],
+          "validatorRules": ["tools/validate_overlay_screenshots.py:validate_pit_wall_manifest"],
+          "assertions": ["pit travel and stall time are separate", "partial pit visits and timing outages stay identifiable", "competitor history is shared across camera changes and is isolated by race epoch", "the selectable history fits the browser workspace and clears when timing is unavailable"]
+        },
+        {
           "id": "pit-wall-lan-render-evidence",
           "family": "browser-workspace",
           "tier": "tier1-ci-contract-fixtures",

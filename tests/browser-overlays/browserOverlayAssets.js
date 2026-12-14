@@ -395,7 +395,8 @@ export function renderOverlayHtml(name) {
     .replace('{{PIT_WALL_PANELS}}', () => assetText('contracts/pit-wall-panels.json'))
     .replace('{{PIT_WALL_LAYOUT}}', () => assetText('scripts/pit-wall-layout.js'))
     .replace('{{PIT_WALL_SETUP}}', () => assetText('scripts/pit-wall-setup.js'))
-    .replace('{{PIT_WALL_DIAGNOSTICS}}', () => assetText('scripts/pit-wall-diagnostics.js'));
+    .replace('{{PIT_WALL_DIAGNOSTICS}}', () => assetText('scripts/pit-wall-diagnostics.js'))
+    .replace('{{PIT_WALL_COMPETITORS}}', () => assetText('scripts/pit-wall-competitors.js'));
 
   return assetText('templates/overlay.html')
     .replaceAll('{{TITLE}}', page.title)
@@ -1558,9 +1559,9 @@ function defaultDisplayModel(page, live, settings) {
   return withBrowserRootOpacity(model, page.page.id, settings);
 }
 
-export function pitWallReviewModel(variant = 'current') {
+export function pitWallReviewModel(variant = 'current', competitorCar = 10, competitorPage = 0) {
   const delayed = variant === 'delayed';
-  const waiting = variant === 'waiting';
+  const waiting = variant === 'waiting' || variant === 'competitors-waiting';
   const hasTiming = !delayed && !waiting;
   const status = delayed ? 'Timing delayed' : waiting ? 'Waiting for iRacing' : 'Timing current';
   const timing = hasTiming ? [
@@ -1581,6 +1582,7 @@ export function pitWallReviewModel(variant = 'current') {
       teamCarNumber: hasTiming ? '46' : null,
       teamDriverName: hasTiming ? 'Noor Evans' : null,
       timing,
+      ...(variant === 'competitors' ? { competitorStrategy: pitWallCompetitorFixture(timing, competitorCar, competitorPage) } : {}),
       ...(variant === 'tire-decision' ? { tireCrossover: {
         status: 'Wet stop favored now', evidence: 'observed_pace', surfaceTrend: 'wetting',
         wetMinusSlickSeconds: -3.5, netSecondsSaved: 9, actionRecommended: true,
@@ -1592,6 +1594,26 @@ export function pitWallReviewModel(variant = 'current') {
       } : null
     }
   };
+}
+
+function pitWallCompetitorFixture(timing, requestedCar, requestedPage) {
+  const carIdx = timing.find(row => row.carIdx === requestedCar)?.carIdx ?? 10;
+  const pages = carIdx === 10 ? 2 : 1;
+  const page = Math.max(0, Math.min(pages - 1, requestedPage || 0));
+  const laps = [24, 23, 22, 21].map((lap, i) => ({ kind: 'lap', lap, sessionSeconds: 2100 - i * 79.8,
+    classPosition: 2, lapSeconds: 79.8 + i / 10, caution: i === 2 }));
+  const visit = { kind: 'pit-visit', lap: 20, sessionSeconds: 1775, entrySeconds: 1710, laneSeconds: 65,
+    stallSeconds: 36, classPosition: 2 };
+  const gap = { kind: 'coverage-gap', lap: 23, sessionSeconds: 2005, classPosition: 3 };
+  const field = timing.map(row => ({ carIdx: row.carIdx, current: row.carIdx !== 32,
+    onPitRoad: row.carIdx === 32 ? null : row.onPitRoad, observedStintLaps: row.carIdx === 10 ? 4 : 0,
+    stintSeconds: row.carIdx === 10 ? 345 : null, observedEntries: row.carIdx === 10 || row.carIdx === 5 ? 1 : 0,
+    completeVisits: row.carIdx === 10 ? 1 : 0, coverageGaps: row.carIdx === 32 ? 1 : 0 }));
+  return { epoch: 1, sessionSeconds: 2120, field,
+    timeline: { carIdx, page, pages, observedGreenSeconds: carIdx === 10 ? 270 : 0,
+      observedCautionSeconds: carIdx === 10 ? 75 : 0, pitSeenSinceSeconds: carIdx === 5 ? 2108 : null,
+      events: carIdx === 10 ? page === 0 ? [...laps, visit] : [{ ...visit, kind: 'pit-exit-only', sessionSeconds: 410,
+        entrySeconds: null, laneSeconds: null, stallSeconds: null, lap: 4 }] : carIdx === 32 ? [gap] : [] } };
 }
 
 function withBrowserRootOpacity(model, overlayId, settings = {}) {

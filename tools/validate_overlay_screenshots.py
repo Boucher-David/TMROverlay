@@ -390,7 +390,8 @@ BROWSER_ONLY_OVERLAY_IDS = {
 }
 
 BROWSER_WORKSPACE_OVERLAY_IDS = {"pit-wall"}
-PIT_WALL_SCREENSHOT_VARIANTS = ("spectator", "delayed", "waiting", "tire-decision", "analysis-layout")
+PIT_WALL_SCREENSHOT_VARIANTS = ("spectator", "delayed", "waiting", "tire-decision", "analysis-layout",
+                                "competitors", "competitors-waiting")
 
 BROWSER_FULL_CANVAS_COMPARISON_OVERLAYS: set[str] = set()
 
@@ -2624,6 +2625,23 @@ def validate_pit_wall_manifest(path: str, screenshot: dict[str, object], failure
         return
     passive = path.startswith("localhost-overlays/")
     variant = screenshot.get("fixtureVariant")
+    if variant in {"competitors", "competitors-waiting"}:
+        competitor = typed_dict(evidence.get("competitor"))
+        waiting = variant == "competitors-waiting"
+        require_equal(path, "Pit Wall competitor layout", evidence.get("layout"), "competitor-strategy", failures)
+        require_equal(path, "Pit Wall competitor panel visibility", competitor.get("visible"), True, failures)
+        require_equal(path, "Pit Wall competitor field rows", competitor.get("fieldRows"), 0 if waiting else 4, failures)
+        require_equal(path, "Pit Wall competitor status", competitor.get("status"),
+                      "Waiting for competitor timing" if waiting else "3 / 4 entries reporting", failures)
+        timeline = str(competitor.get("timeline", ""))
+        if waiting and timeline:
+            failures.append(f"{path}: unavailable competitor panel exposed history")
+        if not waiting and not all(value in timeline for value in ("Lap · caution", "Pit visit", "65.0 s", "36.0 s")):
+            failures.append(f"{path}: competitor panel lacks observed lap and pit history")
+        bounds = typed_dict(competitor.get("bounds"))
+        if numeric(bounds.get("width")) <= 0 or numeric(bounds.get("height")) <= 0:
+            failures.append(f"{path}: competitor panel has empty bounds")
+        return
     if variant == "analysis-layout":
         require_equal(path, "Pit Wall analysis preset", evidence.get("layout"), "race-analysis", failures)
         panels = {item.get("id"): item for item in evidence_list(evidence, "panels") if isinstance(item, dict)}

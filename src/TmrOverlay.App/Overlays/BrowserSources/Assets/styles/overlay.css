@@ -1659,12 +1659,23 @@
 
     .pit-wall-pin select { min-width: 0; max-width: 100%; }
     .pit-wall-table-scroll { overflow: auto; }
-    .pit-wall-timing table { width: 100%; border-collapse: collapse; }
-    .pit-wall-timing th, .pit-wall-timing td { padding: .5rem .375rem; text-align: left; white-space: nowrap; }
-    .pit-wall-timing th { color: var(--tmr-text-muted); font-size: .8rem; font-weight: 700; }
-    .pit-wall-timing tbody tr { border-top: 1px solid var(--tmr-border); font-size: .875rem; }
-    .pit-wall-timing tbody tr[data-pinned="true"] { color: var(--tmr-cyan); background: var(--tmr-surface); }
+    .pit-wall-table-scroll table { width: 100%; border-collapse: collapse; }
+    .pit-wall-table-scroll th, .pit-wall-table-scroll td { padding: .5rem .375rem; text-align: left; white-space: nowrap; }
+    .pit-wall-table-scroll th { color: var(--tmr-text-muted); font-size: .8rem; font-weight: 700; }
+    .pit-wall-table-scroll tbody tr { border-top: 1px solid var(--tmr-border); font-size: .875rem; }
+    .pit-wall-table-scroll tbody tr[data-pinned="true"] { color: var(--tmr-cyan); background: var(--tmr-surface); }
     .pit-wall-car { font-weight: 750; }
+
+    .pit-wall-competitors:not([hidden]) { display: flex; flex-direction: column; }
+    .pit-wall-competitors .pit-wall-panel-heading { flex-wrap: wrap; }
+    .pit-wall-competitor-body:not([hidden]) {
+      display: grid;
+      grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
+      gap: var(--pit-wall-gap);
+      flex: 1;
+      min-height: 0;
+    }
+    .pit-wall-competitor-body h3 { margin: 0; font-size: inherit; }
 
     .pit-wall-facts { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .35rem .75rem; }
     .pit-wall-facts dt { color: var(--tmr-text-muted); }

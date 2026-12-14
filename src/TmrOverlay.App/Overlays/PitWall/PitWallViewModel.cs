@@ -58,7 +58,8 @@ internal static class PitWallViewModel
             rows,
             localCar)
         {
-            TireCrossover = snapshot.TireCrossover
+            TireCrossover = snapshot.TireCrossover,
+            CompetitorStrategy = PitWallCompetitorStrategy.From(snapshot.CompetitorStints, models.Reference.FocusCarIdx)
         };
     }
 
@@ -112,6 +113,7 @@ internal sealed record PitWallModel(
     PitWallLocalCar? LocalCar)
 {
     public TireCrossoverReport? TireCrossover { get; init; }
+    public PitWallCompetitorStrategy? CompetitorStrategy { get; init; }
 }
 
 internal sealed record PitWallSession(

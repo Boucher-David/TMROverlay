@@ -5,6 +5,7 @@
     { "id": "watched-car", "title": "Watched car", "columns": 4, "rows": 5 },
     { "id": "pit-summary", "title": "Pit service summary", "columns": 4, "rows": 4 },
     { "id": "events", "title": "Observed events", "columns": 12, "rows": 4 },
+    { "id": "competitor-strategy", "title": "Competitor strategy", "columns": 12, "rows": 12 },
     { "id": "standings", "title": "Standings", "overlayId": "standings", "columns": 6, "rows": 10 },
     { "id": "relative", "title": "Relative", "overlayId": "relative", "context": "Camera focus", "columns": 4, "rows": 6 },
     { "id": "gap-to-leader", "title": "Gap to Leader", "overlayId": "gap-to-leader", "context": "Camera focus", "columns": 6, "rows": 7 },
@@ -23,6 +24,7 @@
     "timing": ["timing", "watched-car", "pit-summary", "events"],
     "race-analysis": ["gap-to-leader", "track-map", "session-weather", "fuel-strategy", "fuel-calculator"],
     "track-maps": ["track-map", "track-rings", "track-rows", "relative", "flags"],
+    "competitor-strategy": ["competitor-strategy"],
     "empty": []
   }
 }

@@ -22,11 +22,13 @@ internal sealed class LiveTelemetryStore : ILiveTelemetrySource, ILiveTelemetryS
     private readonly LiveInputTraceHistory _inputTrace = new();
     private readonly LiveSdkLapHistory _sdkLapHistory = new();
     private readonly LiveTeamDriverChangeTracker _teamDriverChanges = new();
+    private readonly CompetitorStintTracker _competitorStints = new();
     private readonly TirePaceHistory _tirePaceHistory;
     private readonly TireCrossoverTracker _tireCrossover;
     private readonly List<TirePaceLap> _earlierTireLaps = [];
     private readonly List<TireCrossoverEvent> _earlierTireDecisions = [];
     private HistoricalSessionContext _context = HistoricalSessionContext.Empty;
+    private IReadOnlySet<int> _nonCompetitorCarIdxs = new HashSet<int>();
     private LiveTelemetrySnapshot _snapshot = LiveTelemetrySnapshot.Empty;
     private LiveTelemetrySnapshot? _lastActiveSnapshot;
     private LiveTelemetrySnapshot? _inputTraceSnapshot;
@@ -111,6 +113,7 @@ internal sealed class LiveTelemetryStore : ILiveTelemetrySource, ILiveTelemetryS
                 _inputTrace.Reset();
                 _sdkLapHistory.Reset();
                 _teamDriverChanges.Reset();
+                _competitorStints.Reset();
                 _tireCrossover.Reset();
                 _earlierTireLaps.Clear();
                 _earlierTireDecisions.Clear();
@@ -136,6 +139,7 @@ internal sealed class LiveTelemetryStore : ILiveTelemetrySource, ILiveTelemetryS
                     : _snapshot.FuelPerLapWindow,
                 RecentFocusLapTimes = sourceChanged ? [] : _snapshot.RecentFocusLapTimes,
                 TeamDriverChanges = sourceChanged ? null : _snapshot.TeamDriverChanges,
+                CompetitorStints = sourceChanged ? CompetitorStintSnapshot.Empty : _snapshot.CompetitorStints,
                 TireCrossover = sourceChanged ? null : _snapshot.TireCrossover
             };
         }
@@ -156,6 +160,7 @@ internal sealed class LiveTelemetryStore : ILiveTelemetrySource, ILiveTelemetryS
             _inputTrace.Reset();
             _sdkLapHistory.Reset();
             _teamDriverChanges.Reset();
+            _competitorStints.Reset();
             _tireCrossover.Reset();
             _earlierTireLaps.Clear();
             _earlierTireDecisions.Clear();
@@ -183,6 +188,7 @@ internal sealed class LiveTelemetryStore : ILiveTelemetrySource, ILiveTelemetryS
             }
 
             _context = context;
+            _nonCompetitorCarIdxs = LiveCompetitionFilters.NonCompetitorCarIdxs(context);
             _trackMapSectorTracker.Reset();
             _incidentPressureTracker.Reset();
             if (!sameFuelBurnSession)
@@ -194,6 +200,7 @@ internal sealed class LiveTelemetryStore : ILiveTelemetrySource, ILiveTelemetryS
                 _inputTrace.Reset();
                 _sdkLapHistory.Reset();
                 _teamDriverChanges.Reset();
+                _competitorStints.Reset();
                 var evidence = _tireCrossover.Evidence();
                 _earlierTireLaps.AddRange(evidence.Laps);
                 _earlierTireDecisions.AddRange(evidence.Decisions);
@@ -215,6 +222,7 @@ internal sealed class LiveTelemetryStore : ILiveTelemetrySource, ILiveTelemetryS
                     : LiveFuelPerLapWindow.Empty,
                 RecentFocusLapTimes = sameFuelBurnSession ? _snapshot.RecentFocusLapTimes : [],
                 TeamDriverChanges = sameFuelBurnSession ? _snapshot.TeamDriverChanges : null,
+                CompetitorStints = sameFuelBurnSession ? _snapshot.CompetitorStints : CompetitorStintSnapshot.Empty,
                 TireCrossover = sameFuelBurnSession ? _snapshot.TireCrossover : null
             };
         }
@@ -312,6 +320,11 @@ internal sealed class LiveTelemetryStore : ILiveTelemetrySource, ILiveTelemetryS
                 TeamDriverChanges = _snapshot.HasSessionInfoForCurrentCollection
                     ? _teamDriverChanges.Observe(_context, sample.CapturedAtUtc)
                     : null,
+                CompetitorStints = _snapshot.HasSessionInfoForCurrentCollection
+                    ? _competitorStints.Observe(sample, ContainsRace(_context.Session.SessionType
+                        ?? _context.Session.SessionName ?? _context.Session.EventType),
+                        models.Timing.OverallRows, _nonCompetitorCarIdxs)
+                    : CompetitorStintSnapshot.Empty,
                 TireCrossover = _tireCrossover.Observe(_context, sample, models)
             };
             _lastActiveSnapshot = _snapshot;

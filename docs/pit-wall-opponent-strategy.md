@@ -88,6 +88,13 @@ Independent spotter reviewers assessed the public input pack. It already represe
 
 Each family uses 128 seeded groups by default. Variants share a session clock and historical car data within each group. The target stint begins after a simulated routine fill that matches its historical range and runs long enough to reach the scenario fuel state. The trace advances fractional laps and consumes fuel by pace and flag phase, with separate pit transit, stationary service, and fuel delivery. Fixtures supply caution release clocks and a simplified traffic pace so each effect can be isolated. A synchronized multi-car field and live SDK availability checks are follow-on coverage.
 
+| Task | Where to work |
+| --- | --- |
+| Describe a race situation | [Scenario definitions](../tools/analysis/competitor_scenario_cases.py) own the variants, checkpoint times, and explicitly timed public announcements. A driver change can publish a new stint countdown once the stop is complete. |
+| Change how the car moves or uses fuel | [Trace simulator](../tools/analysis/competitor_scenario_trace.py) advances the clock, fuel, lap progress, and pit service. |
+| Decide what the spectator can see | [Observation builder](../tools/analysis/competitor_scenario_observations.py) projects evidence through each checkpoint and writes separate private outcomes for scoring. Add a before-and-after test when publishing a new signal. |
+| Check results | [Scenario runner](../tools/analysis/run_competitor_scenarios.py) writes the blind inputs and checks matched observations. The [forecast comparison](../tools/analysis/compare_competitor_forecasts.py) scores prediction accuracy. |
+
 All controlled rows are held out. Fit the existing models on the earlier ordinary simulation training races and keep the controls out of training. The controlled scorer reports Brier scores by family and variant, range availability and coverage, and identical-observation checks. The optional `raceContext` describes what the richer hypothetical feed exposes. Current forecasts use the existing inputs and leave that new context available for future experiments. The season release documents changes to car array length and session text encoding. This suite constructs simulator observations directly at the forecasting boundary. [iRacing season release notes](https://support.iracing.com/support/solutions/articles/31000180089-2027-season-1-initial-release-notes-2026-12-08-01-)
 
 ```bash

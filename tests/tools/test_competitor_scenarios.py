@@ -5,7 +5,8 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from tools.analysis.benchmark_competitor_strategy import next_entry_outcome
-from tools.analysis.competitor_scenario_cases import SCENARIOS, scenario_rows
+from tools.analysis.competitor_scenario_cases import SCENARIOS, ContextUpdate, FeedGap, World
+from tools.analysis.competitor_scenario_observations import public_checkpoint, scenario_rows, visible_context
 from tools.analysis.competitor_scenario_trace import START, Phase, PitVisit, Trace
 from tools.analysis.run_competitor_scenarios import generate
 
@@ -90,6 +91,28 @@ class CompetitorScenarioTests(unittest.TestCase):
         self.assertGreater(3700 + earlier.anchor, 0)
         self.assertEqual(earlier.at(earlier.anchor).fuel, 78)
         self.assertAlmostEqual(earlier.at(START).fuel, trace.at(START).fuel)
+
+    def test_public_context_publishes_updates_only_at_their_observation_time(self):
+        trace = Trace(90, 42, (Phase(START, 96, 3),))
+        world = World("control", trace, {"traffic": "present"}, countdowns={"driverStintSecondsRemaining": 135},
+                      context_updates=(ContextUpdate(80, values={"traffic": "clear"},
+                                                     countdowns={"driverStintSecondsRemaining": 3600}),))
+        self.assertEqual(visible_context(world, 79.5), {"traffic": "present", "driverStintSecondsRemaining": 55.5,
+                                                       "onPitRoad": False})
+        self.assertEqual(visible_context(world, 80), {"traffic": "clear", "driverStintSecondsRemaining": 3600,
+                                                     "onPitRoad": False})
+        self.assertEqual(visible_context(world, 82)["driverStintSecondsRemaining"], 3598)
+
+    def test_future_feed_gap_is_published_only_after_it_starts(self):
+        trace = Trace(90, 42, (Phase(START, 96, 3),))
+        world = World("control", trace, gap=FeedGap(-145, 0))
+        before = public_checkpoint(world, -145, "test-race", 1800, [])["input"]
+        after = public_checkpoint(world, -140, "test-race", 1800, [])["input"]
+        self.assertTrue(before["continuousProgress"])
+        self.assertFalse(after["continuousProgress"])
+        self.assertEqual(before["progress"], after["progress"])
+        self.assertEqual(visible_context(world, -145), {"onPitRoad": False})
+        self.assertEqual(visible_context(world, -140), {"interruptedCoverage": True})
 
     def test_all_families_have_blind_rows_without_future_visits_or_outcomes(self):
         with TemporaryDirectory() as folder:

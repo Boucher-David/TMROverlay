@@ -8,7 +8,7 @@ from pathlib import Path
 
 from tools.analysis.benchmark_competitor_strategy import HORIZONS, blind_id, blind_observation, next_entry_outcome, pairs, score
 from tools.analysis.compare_competitor_forecasts import compare, load_predictions
-from tools.analysis.competitor_scenario_cases import scenario_rows
+from tools.analysis.competitor_scenario_observations import scenario_rows
 
 
 def generate(directory, seeds):

@@ -1,8 +1,8 @@
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
-using System.Net.Http.Json;
 using System.Net.Sockets;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using TmrOverlay.App.Diagnostics;
@@ -139,14 +139,16 @@ public sealed class LanTelemetryShareTests
             var report = new PitWallBrowserReport(generatedAt, sequence, 1280, 900, 1.5, null, "class", 3,
                 render, render, null, 0, null,
                 [new PitWallPanelReport("track-rings", generatedAt, false, 300, 260, 200, 200, render, 1, "TypeError")]);
+            var reportJson = JsonSerializer.Serialize(report, new JsonSerializerOptions(JsonSerializerDefaults.Web));
             using var crossOrigin = new HttpRequestMessage(HttpMethod.Post, "/api/pit-wall/diagnostics")
             {
-                Content = JsonContent.Create(report)
+                Content = new StringContent(reportJson, Encoding.UTF8, "application/json")
             };
             crossOrigin.Headers.Add("Origin", "http://example.invalid");
             using var rejected = await workspace.SendAsync(crossOrigin);
             Assert.Equal(HttpStatusCode.Forbidden, rejected.StatusCode);
-            using var posted = await workspace.PostAsJsonAsync("/api/pit-wall/diagnostics", report);
+            using var reportContent = new StringContent(reportJson, Encoding.UTF8, "application/json");
+            using var posted = await workspace.PostAsync("/api/pit-wall/diagnostics", reportContent);
             Assert.Equal(HttpStatusCode.OK, posted.StatusCode);
 
             using var json = JsonDocument.Parse(await client.GetStringAsync("/api/live"));

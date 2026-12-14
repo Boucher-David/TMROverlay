@@ -159,7 +159,9 @@ The current implementation is intentionally narrow:
 - new session summaries include `collectionModelVersion`
 - `HistoryMaintenanceService` runs in the background at startup when session history is enabled
 - legacy summaries missing version metadata are normalized and backed up
-- `aggregate.json` is rebuilt from all compatible summaries in each car/track/session folder
+- Maintenance rebuilds `aggregate.json` from compatible summaries when they
+  cover the available history. It preserves totals from a legacy aggregate
+  that accounts for more sessions than the retained sources can reconstruct.
 - corrupt, unsupported, or future-version summaries are skipped and recorded in the maintenance manifest
 - `SessionHistoryQueryService` rejects incompatible aggregate versions instead of feeding them to overlays
 - `aggregateVersion = 4` keeps the track/session scope of version 3 and adds
@@ -167,9 +169,10 @@ The current implementation is intentionally narrow:
   `untrackedSessionsThroughUtc` for the fixed cutoff of any retained legacy
   totals. The app reads version 3 directly and writes version 4 on the next
   aggregate write. A complete rebuild records the source IDs of the rebuilt
-  summaries. Once recovery preserves an older total with missing source
-  summaries, startup maintenance keeps that total until its contributions can
-  be accounted for. The summary, collection model, and analysis versions are unchanged.
+  summaries. Once maintenance or recovery carries an older total forward, the
+  cutoff preserves that total across later restarts. Summary migration keeps
+  the file's original write time so it cannot look like a newly saved capture.
+  The summary, collection model, and analysis versions are unchanged.
 - car radar body-size calibration is stored separately at `history/user/cars/{carKey}/radar-calibration.json`, versioned by `carRadarCalibrationAggregateVersion`
 - diagnostics bundles include `history/user/.maintenance/manifest.json` when present
 - Fuel V2 diagnostics can now promote compact derived evidence into

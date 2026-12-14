@@ -519,14 +519,16 @@ public sealed class DataContractSnapshotCompatibilityTests
             contract.OverlayOptionDefaults["stream-chat"][OverlayOptionKeys.StreamChatShowEmotes]);
     }
 
-    [Fact]
-    public async Task V0190HistorySnapshot_RunsThroughCurrentMaintenanceAndQuery()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task V0190HistorySnapshot_RunsThroughCurrentMaintenanceAndQuery(bool includeAggregate)
     {
         var root = TempRoot("tmr-data-contract-history");
         try
         {
             var storage = CreateStorage(root);
-            MaterializeHistorySamples(storage.UserHistoryRoot);
+            MaterializeHistorySamples(storage.UserHistoryRoot, includeAggregate);
             var options = new SessionHistoryOptions
             {
                 Enabled = true,
@@ -546,7 +548,7 @@ public sealed class DataContractSnapshotCompatibilityTests
             Assert.Equal(1, manifest.SummaryFilesCompatible);
             Assert.Equal(0, manifest.SummaryFilesMigrated);
             Assert.Equal(0, manifest.SummaryFilesSkipped);
-            Assert.Equal(2, manifest.AggregateFilesRebuilt);
+            Assert.Equal(includeAggregate ? 1 : 2, manifest.AggregateFilesRebuilt);
 
             var combo = SnapshotCombo();
             var aggregatePath = Path.Combine(
@@ -563,11 +565,11 @@ public sealed class DataContractSnapshotCompatibilityTests
                 JsonOptions);
             Assert.NotNull(aggregate);
             Assert.Equal(HistoricalDataVersions.AggregateVersion, aggregate.AggregateVersion);
-            Assert.Equal(1, aggregate.SessionCount);
-            Assert.Equal(1, aggregate.BaselineSessionCount);
-            Assert.Equal(3d, aggregate.FuelPerLapLiters.Mean!.Value);
-            Assert.Equal(18d, aggregate.LocalDriverStintLaps.Mean!.Value);
-            Assert.Equal(18d, aggregate.TeammateDriverStintLaps.Mean!.Value);
+            Assert.Equal(includeAggregate ? 999 : 1, aggregate.SessionCount);
+            Assert.Equal(includeAggregate ? 999 : 1, aggregate.BaselineSessionCount);
+            Assert.Equal(includeAggregate ? null : 3d, aggregate.FuelPerLapLiters.Mean);
+            Assert.Equal(includeAggregate ? null : 18d, aggregate.LocalDriverStintLaps.Mean);
+            Assert.Equal(includeAggregate ? null : 18d, aggregate.TeammateDriverStintLaps.Mean);
 
             var radarPath = Path.Combine(storage.UserHistoryRoot, "cars", combo.CarKey, "radar-calibration.json");
             var radar = JsonSerializer.Deserialize<HistoricalCarRadarCalibrationAggregate>(
@@ -581,7 +583,7 @@ public sealed class DataContractSnapshotCompatibilityTests
             var query = new SessionHistoryQueryService(options).Lookup(combo);
             Assert.True(query.HasAnyData);
             Assert.NotNull(query.PreferredAggregate);
-            Assert.Equal(3d, query.PreferredAggregate.FuelPerLapLiters.Mean!.Value);
+            Assert.Equal(includeAggregate ? null : 3d, query.PreferredAggregate.FuelPerLapLiters.Mean);
         }
         finally
         {
@@ -758,7 +760,7 @@ public sealed class DataContractSnapshotCompatibilityTests
         }
     }
 
-    private static void MaterializeHistorySamples(string userHistoryRoot)
+    private static void MaterializeHistorySamples(string userHistoryRoot, bool includeAggregate)
     {
         var summaryPath = SnapshotPath("history", "samples", "session-summary.json");
         var summary = JsonSerializer.Deserialize<HistoricalSessionSummary>(
@@ -779,10 +781,13 @@ public sealed class DataContractSnapshotCompatibilityTests
             summaryPath,
             Path.Combine(summariesDirectory, $"{SessionHistoryPath.Slug(summary.SourceCaptureId)}.json"),
             overwrite: true);
-        File.Copy(
-            SnapshotPath("history", "samples", "aggregate.json"),
-            Path.Combine(sessionDirectory, "aggregate.json"),
-            overwrite: true);
+        if (includeAggregate)
+        {
+            File.Copy(
+                SnapshotPath("history", "samples", "aggregate.json"),
+                Path.Combine(sessionDirectory, "aggregate.json"),
+                overwrite: true);
+        }
 
         var radarPath = Path.Combine(userHistoryRoot, "cars", summary.Combo.CarKey, "radar-calibration.json");
         Directory.CreateDirectory(Path.GetDirectoryName(radarPath)!);

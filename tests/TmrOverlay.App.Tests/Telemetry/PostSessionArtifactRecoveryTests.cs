@@ -14,9 +14,12 @@ namespace TmrOverlay.App.Tests.Telemetry;
 public sealed class PostSessionArtifactRecoveryTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SavedCaptureSummaryRestoresTheAppHistoryAndAnalysisExactlyOnce(bool legacyAggregateOnly)
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(3, false)]
+    [InlineData(3, true)]
+    public async Task SavedCaptureSummaryRestoresTheAppHistoryAndAnalysisExactlyOnce(
+        int legacySessionCount, bool retainedLegacySummary)
     {
         var root = Path.Combine(Path.GetTempPath(), $"tmr-post-session-recovery-{Guid.NewGuid():N}");
         try
@@ -52,7 +55,9 @@ public sealed class PostSessionArtifactRecoveryTests
             var started = DateTimeOffset.Parse("2026-12-13T19:45:08Z");
             var summary = accumulator.BuildSummary(captureId, started, started.AddMinutes(8), 0, 1);
             PostSessionEvidence.Save(directory, PostSessionEvidence.SessionSummary, summary, NullLogger.Instance);
-            if (legacyAggregateOnly)
+            string? retainedSummaryPath = null;
+            var retainedSummaryWriteTime = started.AddHours(1).UtcDateTime;
+            if (legacySessionCount > 0)
             {
                 var directoryInHistory = Path.Combine(storage.UserHistoryRoot, "cars", summary.Combo.CarKey,
                     "tracks", summary.Combo.TrackKey, "sessions", summary.Combo.SessionKey);
@@ -60,14 +65,25 @@ public sealed class PostSessionArtifactRecoveryTests
                 var aggregate = new HistoricalSessionAggregate
                 {
                     AggregateVersion = HistoricalDataVersions.AggregateVersionWithoutCaptureReceipts,
-                    SessionCount = 3,
+                    SessionCount = legacySessionCount,
                     BaselineSessionCount = 1,
                     UpdatedAtUtc = started.AddDays(1)
                 };
                 aggregate.FuelPerLapLiters.Add(1.5d);
                 File.WriteAllText(Path.Combine(directoryInHistory, "aggregate.json"),
                     JsonSerializer.Serialize(aggregate, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
-                Assert.Equal(3, new SessionHistoryQueryService(historyOptions).Lookup(summary.Combo).UserAggregate?.SessionCount);
+                Assert.Equal(legacySessionCount, new SessionHistoryQueryService(historyOptions)
+                    .Lookup(summary.Combo).UserAggregate?.SessionCount);
+                if (retainedLegacySummary)
+                {
+                    var document = JsonSerializer.SerializeToNode(summary, new JsonSerializerOptions(JsonSerializerDefaults.Web))!.AsObject();
+                    document.Remove("collectionModelVersion");
+                    var summaries = Path.Combine(directoryInHistory, "summaries");
+                    Directory.CreateDirectory(summaries);
+                    retainedSummaryPath = Path.Combine(summaries, $"{captureId}.json");
+                    File.WriteAllText(retainedSummaryPath, document.ToJsonString());
+                    File.SetLastWriteTimeUtc(retainedSummaryPath, retainedSummaryWriteTime);
+                }
             }
 
             for (var restart = 0; restart < 2; restart++)
@@ -85,8 +101,13 @@ public sealed class PostSessionArtifactRecoveryTests
                 var restored = new SessionHistoryQueryService(historyOptions).Lookup(summary.Combo).UserAggregate;
                 Assert.NotNull(restored);
                 Assert.Equal(HistoricalDataVersions.AggregateVersion, restored.AggregateVersion);
-                Assert.Equal(legacyAggregateOnly ? 3 : 1, restored.SessionCount);
-                Assert.Equal(legacyAggregateOnly ? 1 : 0, restored.FuelPerLapLiters.SampleCount);
+                Assert.Equal(Math.Max(legacySessionCount, 1), restored.SessionCount);
+                Assert.Equal(legacySessionCount > 0 ? 1 : 0, restored.FuelPerLapLiters.SampleCount);
+                Assert.Equal(legacySessionCount > 0 ? 1.5d : null, restored.FuelPerLapLiters.Mean);
+                if (retainedSummaryPath is not null)
+                {
+                    Assert.Equal(retainedSummaryWriteTime, File.GetLastWriteTimeUtc(retainedSummaryPath));
+                }
                 Assert.Single(analysis.LoadRecent(), item => item.SourceId == captureId);
             }
 

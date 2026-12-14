@@ -29,6 +29,10 @@ telemetry recording and LAN debugging. **Legacy Desktop Workspace** in the
 tray opens the compatibility interface for Windows settings and desktop
 overlays. Starting Pit Wall does not instantiate that workspace.
 
+With LAN debugging enabled, the bridge captures the exact models served to Pit
+Wall and browser reports with panel visibility, dimensions, errors, and render
+timing. [LAN evidence and performance metrics](live-debug-link.md)
+
 The workspace requests its active panel models together from the same telemetry
 snapshot. Browser review can also compose production replay models under
 `fixture=production-model-replay`, with per-panel files under

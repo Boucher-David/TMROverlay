@@ -18,6 +18,18 @@ const sourceManifestPath = join(sourceRoot, 'manifest.json');
 
 const appItems = [
   {
+    source: 'browser-overlays/pit-wall/default.png',
+    output: 'app/00-pit-wall.png',
+    title: 'Pit Wall',
+    description: 'Browser startup workspace with multiclass timing, watched-car context, pit service, and recent events.'
+  },
+  {
+    source: 'browser-overlays/pit-wall/analysis-layout.png',
+    output: 'app/00-pit-wall-race-analysis.png',
+    title: 'Pit Wall Race Analysis',
+    description: 'Configurable race layout with gap history, track map, weather, and fuel panels.'
+  },
+  {
     source: 'settings/app/general.png',
     output: 'app/01-settings-general.png',
     title: 'Settings - General',
@@ -262,7 +274,7 @@ function mediaReadme(items) {
 
   return `# TmrOverlay V1 Overlay Showcase
 
-This folder is a shareable media packet for teammates and product review. It uses curated, feature-rich browser-review states, including real-derived scenarios when available, but it is separate from screenshot validation artifacts and should not be treated as browser/native/localhost parity proof.
+This packet shows Pit Wall, standalone overlays, and the legacy desktop settings for teammates and product review. It uses browser-review scenarios, including real-derived examples where available. Browser, localhost, and Windows parity evidence is collected in the separate screenshot validation suite.
 
 Source screenshots come from the deterministic browser-review screenshot suite. Refresh this packet after regenerating and validating browser-review screenshots:
 

@@ -2634,6 +2634,12 @@ def validate_pit_wall_manifest(path: str, screenshot: dict[str, object], failure
             bounds = typed_dict(panel.get("bounds"))
             if numeric(bounds.get("width")) <= 0 or numeric(bounds.get("height")) <= 0:
                 failures.append(f"{path}: Pit Wall panel {key} has empty bounds")
+        weather = panels.get("session-weather", {})
+        if (numeric(weather.get("metricSegments")) < 3
+                or numeric(weather.get("lastMetricRight")) <= 0
+                or numeric(weather.get("lastMetricRight")) > min(numeric(weather.get("frameWidth")),
+                                                                   numeric(weather.get("overlayWidth"))) + 1):
+            failures.append(f"{path}: Pit Wall weather metrics exceed their visible panel")
         return
     delayed = variant == "delayed"
     waiting = variant == "waiting"

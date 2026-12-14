@@ -2,6 +2,8 @@ namespace TmrOverlay.App.Localhost;
 
 internal sealed class LocalhostOverlayState
 {
+    public PitWallCapture PitWall { get; } = new();
+
     private static readonly TimeSpan RecentRequestWindow = TimeSpan.FromSeconds(10);
     private const int MaximumRecentRequestSamples = 25;
 

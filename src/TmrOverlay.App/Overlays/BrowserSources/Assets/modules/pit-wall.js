@@ -1,5 +1,6 @@
 {{PIT_WALL_LAYOUT}}
 {{PIT_WALL_SETUP}}
+{{PIT_WALL_DIAGNOSTICS}}
 
 const pitWallGeometry = geometry.pitWall;
 const pitWallQuery = new URLSearchParams(window.location.search);
@@ -116,23 +117,34 @@ TmrBrowserOverlay.register({
     poll();
   },
   async beforeRefresh() {
+    const started = performance.now();
     const panels = pitWallWorkspace?.panelIds() || [];
     const query = new URLSearchParams();
     if (panels.length) query.set('pitWallPanels', panels.join(','));
     const response = await fetch(apiPath(`/api/overlay-model/pit-wall?${query}`), {
-      cache: 'no-store', signal: AbortSignal.timeout(4000)
+      cache: 'no-store', signal: AbortSignal.timeout(4000),
+      headers: pitWallWorkspace ? pitWallRequestHeaders : undefined
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const payload = await response.json();
-    pitWallWorkspace?.updateModels(payload.panels);
+    updatePitWallDiagnostics(payload, performance.now() - started);
+    pitWallWorkspace?.updateModels(payload);
     pitWallModel = payload.model?.pitWall;
     postBrowserSourceEvent(pitWallModel ? 'model-render' : 'model-null', payload.model);
   },
-  render: renderPitWall,
-  renderOffline() {
+  render() {
+    const started = performance.now();
+    renderPitWall();
+    if (pitWallServedBatch) recordPitWallTiming(pitWallRenderTiming, performance.now() - started);
+    reportPitWallBrowserPerformance(pitWallWorkspace, pitWallPin ?? pitWallModel?.teamCarIdx, pitWallScope, pitWallFind('rows').rows.length);
+  },
+  renderOffline(error) {
     pitWallWorkspace?.updateModels(null);
     pitWallModel = null;
     renderPitWall('Connection lost');
+    pitWallErrors++;
+    pitWallLastError = pitWallErrorName(error?.name);
+    reportPitWallBrowserPerformance(pitWallWorkspace, pitWallPin, pitWallScope, 0);
   }
 });
 

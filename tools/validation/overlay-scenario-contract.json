@@ -1806,7 +1806,7 @@
             "one model response includes the requested panels from the same telemetry snapshot",
             "multiple map modes and both Fuel variants coexist in the workspace",
             "moving, resizing, adding and removing panels work and a saved layout reloads",
-            "a narrow viewport stacks the panel layout"
+            "a narrow viewport stacks the panel layout and the weather metrics fit inside their rendered panel"
           ]
         },
         {
@@ -1817,6 +1817,15 @@
           "surfaces": ["browserReview", "localhostObs"],
           "testFiles": ["tests/browser-overlays/pitWall.pw.spec.js", "tests/TmrOverlay.App.Tests/Localhost/LocalhostOverlayHostedServiceTests.cs:PitWallSetupPersistsUnitsAndRejectsCrossOriginChanges"],
           "assertions": ["setup persists units, offers raw capture and locally authorized LAN debugging, and rejects cross-origin mutations"]
+        },
+        {
+          "id": "pit-wall-lan-render-evidence",
+          "family": "browser-workspace",
+          "tier": "tier1-ci-contract-fixtures",
+          "status": "covered",
+          "surfaces": ["browserReview", "localhostObs"],
+          "testFiles": ["tests/browser-overlays/pitWall.pw.spec.js", "tests/TmrOverlay.App.Tests/Diagnostics/LanTelemetryShareTests.cs"],
+          "assertions": ["authorized LAN clients receive raw telemetry alongside the workspace models actually served to the browser and their SDK sequence", "panel bounds, browser render timing and errors remain associated with the workspace model generation time", "foreign browser origins cannot publish Pit Wall diagnostics"]
         },
         {
           "id": "pit-wall-windows-endurance-replay",

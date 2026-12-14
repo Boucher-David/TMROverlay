@@ -887,10 +887,19 @@ async function readPitWallEvidence(page) {
       panels: [...board.querySelectorAll('[data-workspace-panel]:not([hidden])')].map(card => {
         const rect = card.getBoundingClientRect();
         const frame = card.querySelector('iframe');
+        const overlay = frame?.contentDocument?.querySelector('.overlay');
+        const overlayBounds = overlay?.getBoundingClientRect();
+        const frameBounds = frame?.getBoundingClientRect();
+        const metricBounds = [...(overlay?.querySelectorAll('.value-segment') || [])]
+          .map(cell => cell.getBoundingClientRect());
         return {
           id: card.dataset.workspacePanel, live: card.dataset.overlayVisible === 'true',
           status: text(card.querySelector('[data-panel-status]')),
           content: text(frame?.contentDocument?.querySelector('#content')).slice(0, 240),
+          metricSegments: metricBounds.length,
+          lastMetricRight: metricBounds.length ? Math.max(...metricBounds.map(cell => cell.right)) : null,
+          overlayWidth: overlayBounds?.width ?? null,
+          frameWidth: frameBounds?.width ?? null,
           bounds: { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
         };
       }),

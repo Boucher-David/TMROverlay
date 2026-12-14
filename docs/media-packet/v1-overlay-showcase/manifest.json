@@ -1,10 +1,156 @@
 {
   "contract": "tmr-overlay-media-packet/v1",
-  "source": "artifacts/browser-review-screenshots/manifest.json",
-  "sourceSurface": "browser-review",
+  "source": "artifacts/test-validation/pit-wall-capture-final/manifest.json",
+  "sourceSurface": "all",
   "unitSystem": "Metric",
-  "itemCount": 29,
+  "itemCount": 31,
   "items": [
+    {
+      "title": "Pit Wall",
+      "description": "Browser startup workspace with multiclass timing, watched-car context, pit service, and recent events.",
+      "path": "app/00-pit-wall.png",
+      "source": "browser-overlays/pit-wall/default.png",
+      "width": 1280,
+      "height": 720,
+      "bytes": 92426,
+      "status": "Timing current",
+      "bodyKind": "pit-wall",
+      "curation": null,
+      "scenarioEvidence": {
+        "contract": "screenshot-scenario-evidence/v1",
+        "surface": "browser-review-overlay",
+        "renderer": "browser-overlay-assets",
+        "sourceContract": "src/TmrOverlay.App/Overlays/BrowserSources/BrowserOverlayModelFactory.cs",
+        "moduleAsset": "src/TmrOverlay.App/Overlays/BrowserSources/Assets/modules/pit-wall.js",
+        "overlayId": "pit-wall",
+        "tab": null,
+        "region": null,
+        "previewMode": "race",
+        "unitSystem": "Metric",
+        "routeAlias": null,
+        "fixtureVariant": null,
+        "captureMode": "cropped-overlay-element",
+        "cropBounds": null,
+        "configuredOverlaySize": null,
+        "minScale": null,
+        "scaleTransform": null,
+        "comparisonMode": null,
+        "comparisonLimit": null,
+        "compositingMode": null,
+        "captureBackdrop": null,
+        "fixture": "browser-review-preview-fixture",
+        "urlPath": "/review/overlays/pit-wall?preview=race",
+        "selector": ".overlay",
+        "settingsContract": {
+          "unitSystem": "Metric",
+          "unitToggleLifecycle": "browser-review-renders-model-values-without-native-form-lifecycle"
+        },
+        "provenance": null,
+        "v102Evidence": [],
+        "sourceFiles": [
+          {
+            "path": "src/TmrOverlay.App/Overlays/BrowserSources/BrowserOverlayModelFactory.cs",
+            "exists": true,
+            "bytes": 197477,
+            "sha256": "71369ec702943358cf82e52c21997710a3c8f44810192c50d19e24b900ed2d60"
+          },
+          {
+            "path": "src/TmrOverlay.App/Overlays/BrowserSources/Assets/modules/pit-wall.js",
+            "exists": true,
+            "bytes": 18205,
+            "sha256": "8cd86b57f2d28620570c274a1d2c56e6634e2a8ac8fbead788fd7f2792fd26c9"
+          }
+        ],
+        "modelSummary": {
+          "title": "Pit Wall",
+          "status": "Timing current",
+          "source": "iRacing session telemetry",
+          "bodyKind": "pit-wall",
+          "shouldRender": true,
+          "rowCount": 0,
+          "metricCount": 0,
+          "flagCount": 0,
+          "carRadarCarCount": 0,
+          "trackMapMarkerCount": 0
+        },
+        "modelHash": "5cfdf690dccf12c89437234fdc37935a7ba5d7805a464d5bf129b0d0b9f64c0b",
+        "sourceHash": "1c1695446b0e3a45e3f7bbbeb9108063159911fef276bb9b951eb1d90bd2f813",
+        "scenarioHash": "2296d53e2d318f6723bc3eebde4158d58336184763774ed79e15431ea1181fda"
+      }
+    },
+    {
+      "title": "Pit Wall Race Analysis",
+      "description": "Configurable race layout with gap history, track map, weather, and fuel panels.",
+      "path": "app/00-pit-wall-race-analysis.png",
+      "source": "browser-overlays/pit-wall/analysis-layout.png",
+      "width": 1280,
+      "height": 1280,
+      "bytes": 182811,
+      "status": "Timing current",
+      "bodyKind": "pit-wall",
+      "curation": null,
+      "scenarioEvidence": {
+        "contract": "screenshot-scenario-evidence/v1",
+        "surface": "browser-review-overlay",
+        "renderer": "browser-overlay-assets",
+        "sourceContract": "src/TmrOverlay.App/Overlays/BrowserSources/BrowserOverlayModelFactory.cs",
+        "moduleAsset": "src/TmrOverlay.App/Overlays/BrowserSources/Assets/modules/pit-wall.js",
+        "overlayId": "pit-wall",
+        "tab": null,
+        "region": null,
+        "previewMode": "race",
+        "unitSystem": "Metric",
+        "routeAlias": null,
+        "fixtureVariant": "analysis-layout",
+        "captureMode": "cropped-overlay-element",
+        "cropBounds": null,
+        "configuredOverlaySize": null,
+        "minScale": null,
+        "scaleTransform": null,
+        "comparisonMode": null,
+        "comparisonLimit": null,
+        "compositingMode": null,
+        "captureBackdrop": null,
+        "fixture": "browser-review-preview-fixture",
+        "urlPath": "/review/overlays/pit-wall?preview=race&fixture=analysis-layout&layout=race-analysis",
+        "selector": ".overlay",
+        "settingsContract": {
+          "unitSystem": "Metric",
+          "unitToggleLifecycle": "browser-review-renders-model-values-without-native-form-lifecycle"
+        },
+        "provenance": null,
+        "v102Evidence": [],
+        "sourceFiles": [
+          {
+            "path": "src/TmrOverlay.App/Overlays/BrowserSources/BrowserOverlayModelFactory.cs",
+            "exists": true,
+            "bytes": 197477,
+            "sha256": "71369ec702943358cf82e52c21997710a3c8f44810192c50d19e24b900ed2d60"
+          },
+          {
+            "path": "src/TmrOverlay.App/Overlays/BrowserSources/Assets/modules/pit-wall.js",
+            "exists": true,
+            "bytes": 18205,
+            "sha256": "8cd86b57f2d28620570c274a1d2c56e6634e2a8ac8fbead788fd7f2792fd26c9"
+          }
+        ],
+        "modelSummary": {
+          "title": "Pit Wall",
+          "status": "Timing current",
+          "source": "iRacing session telemetry",
+          "bodyKind": "pit-wall",
+          "shouldRender": true,
+          "rowCount": 0,
+          "metricCount": 0,
+          "flagCount": 0,
+          "carRadarCarCount": 0,
+          "trackMapMarkerCount": 0
+        },
+        "modelHash": "5cfdf690dccf12c89437234fdc37935a7ba5d7805a464d5bf129b0d0b9f64c0b",
+        "sourceHash": "1c1695446b0e3a45e3f7bbbeb9108063159911fef276bb9b951eb1d90bd2f813",
+        "scenarioHash": "22c26c73b2d3d3248b97fe9a64c7527eaa4b659686e52686aefabe3c6433f20c"
+      }
+    },
     {
       "title": "Settings - General",
       "description": "Shared units, update status, and deterministic preview controls.",
@@ -12,7 +158,7 @@
       "source": "settings/app/general.png",
       "width": 1152,
       "height": 608,
-      "bytes": 116381,
+      "bytes": 117034,
       "status": null,
       "bodyKind": null,
       "curation": null,
@@ -58,14 +204,14 @@
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/Assets/templates/settings-general.html",
             "exists": true,
-            "bytes": 82444,
-            "sha256": "f6e532e3ba83adb16c80f4e00cae41fac8720c5670ad602010e99f85509c626a"
+            "bytes": 86237,
+            "sha256": "17e7d21103a7c53a8dac60b9913886329bf5bf2db1a3d40a9e75e158db524cf0"
           }
         ],
         "modelSummary": null,
         "modelHash": null,
-        "sourceHash": "e0ae6821455ff2b65f2afc7aa899b85b5cba261cf171c71a9bf86c57eb167a7c",
-        "scenarioHash": "702fda2d193a6c8928209095c56a539df2bd95c1a84dba434f8e76d19afabdc0"
+        "sourceHash": "36b412f532c9f1de56d0ee5d923434b455340ed0d48ee379c93c4bf719ffb105",
+        "scenarioHash": "b061acb8f9f6363b704a10dfcf96f712de587f8d424c2bc93061fe655099b3bd"
       }
     },
     {
@@ -75,7 +221,7 @@
       "source": "settings/standings/general.png",
       "width": 1152,
       "height": 608,
-      "bytes": 117918,
+      "bytes": 118922,
       "status": null,
       "bodyKind": null,
       "curation": null,
@@ -123,14 +269,14 @@
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/Assets/templates/settings-general.html",
             "exists": true,
-            "bytes": 82444,
-            "sha256": "f6e532e3ba83adb16c80f4e00cae41fac8720c5670ad602010e99f85509c626a"
+            "bytes": 86237,
+            "sha256": "17e7d21103a7c53a8dac60b9913886329bf5bf2db1a3d40a9e75e158db524cf0"
           }
         ],
         "modelSummary": null,
         "modelHash": null,
-        "sourceHash": "e0ae6821455ff2b65f2afc7aa899b85b5cba261cf171c71a9bf86c57eb167a7c",
-        "scenarioHash": "cbd01517f5d6963494215138679c4b76ac5341d4548889824a8a51f92ca34e06"
+        "sourceHash": "36b412f532c9f1de56d0ee5d923434b455340ed0d48ee379c93c4bf719ffb105",
+        "scenarioHash": "e95c11cfb2d803ef0ea6c39b548151f33913988055c1ca477b92c563f7a88a62"
       }
     },
     {
@@ -140,7 +286,7 @@
       "source": "settings/relative/general.png",
       "width": 1152,
       "height": 608,
-      "bytes": 111861,
+      "bytes": 113114,
       "status": null,
       "bodyKind": null,
       "curation": null,
@@ -189,14 +335,14 @@
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/Assets/templates/settings-general.html",
             "exists": true,
-            "bytes": 82444,
-            "sha256": "f6e532e3ba83adb16c80f4e00cae41fac8720c5670ad602010e99f85509c626a"
+            "bytes": 86237,
+            "sha256": "17e7d21103a7c53a8dac60b9913886329bf5bf2db1a3d40a9e75e158db524cf0"
           }
         ],
         "modelSummary": null,
         "modelHash": null,
-        "sourceHash": "e0ae6821455ff2b65f2afc7aa899b85b5cba261cf171c71a9bf86c57eb167a7c",
-        "scenarioHash": "d377565fb5bad857416d7e17e986f4fba7e7e645e2e46d74c5da515334e4a45e"
+        "sourceHash": "36b412f532c9f1de56d0ee5d923434b455340ed0d48ee379c93c4bf719ffb105",
+        "scenarioHash": "ba0211e9e2db1231fb4aebc152493b013461b7698e2e2c4dbc0d012b2dc9d24b"
       }
     },
     {
@@ -206,7 +352,7 @@
       "source": "settings/gap-to-leader/general.png",
       "width": 1152,
       "height": 608,
-      "bytes": 111966,
+      "bytes": 113103,
       "status": null,
       "bodyKind": null,
       "curation": null,
@@ -256,14 +402,14 @@
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/Assets/templates/settings-general.html",
             "exists": true,
-            "bytes": 82444,
-            "sha256": "f6e532e3ba83adb16c80f4e00cae41fac8720c5670ad602010e99f85509c626a"
+            "bytes": 86237,
+            "sha256": "17e7d21103a7c53a8dac60b9913886329bf5bf2db1a3d40a9e75e158db524cf0"
           }
         ],
         "modelSummary": null,
         "modelHash": null,
-        "sourceHash": "e0ae6821455ff2b65f2afc7aa899b85b5cba261cf171c71a9bf86c57eb167a7c",
-        "scenarioHash": "5ad466b915a8431da9cbd9fff7ff1cd1abec51139b6af9479fc1741868d7f5f4"
+        "sourceHash": "36b412f532c9f1de56d0ee5d923434b455340ed0d48ee379c93c4bf719ffb105",
+        "scenarioHash": "be172f65ef1efbe323edaeec714cd913967ecfc52ab4b9da67686366c61a5cc5"
       }
     },
     {
@@ -273,7 +419,7 @@
       "source": "settings/track-map/general.png",
       "width": 1152,
       "height": 608,
-      "bytes": 105045,
+      "bytes": 109947,
       "status": null,
       "bodyKind": null,
       "curation": null,
@@ -316,14 +462,14 @@
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/Assets/templates/settings-general.html",
             "exists": true,
-            "bytes": 82444,
-            "sha256": "f6e532e3ba83adb16c80f4e00cae41fac8720c5670ad602010e99f85509c626a"
+            "bytes": 86237,
+            "sha256": "17e7d21103a7c53a8dac60b9913886329bf5bf2db1a3d40a9e75e158db524cf0"
           }
         ],
         "modelSummary": null,
         "modelHash": null,
-        "sourceHash": "e0ae6821455ff2b65f2afc7aa899b85b5cba261cf171c71a9bf86c57eb167a7c",
-        "scenarioHash": "afd29d15f4f476093fd451ae1d313dfa915949ca1a3cab3a49b106e78dee02bb"
+        "sourceHash": "36b412f532c9f1de56d0ee5d923434b455340ed0d48ee379c93c4bf719ffb105",
+        "scenarioHash": "109c0d43459be6ef7b979ad7c98e0a08dba1562343eeb5bb44813f00c780822b"
       }
     },
     {
@@ -333,7 +479,7 @@
       "source": "settings/stream-chat/general.png",
       "width": 1152,
       "height": 608,
-      "bytes": 108920,
+      "bytes": 109592,
       "status": null,
       "bodyKind": null,
       "curation": null,
@@ -375,14 +521,14 @@
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/Assets/templates/settings-general.html",
             "exists": true,
-            "bytes": 82444,
-            "sha256": "f6e532e3ba83adb16c80f4e00cae41fac8720c5670ad602010e99f85509c626a"
+            "bytes": 86237,
+            "sha256": "17e7d21103a7c53a8dac60b9913886329bf5bf2db1a3d40a9e75e158db524cf0"
           }
         ],
         "modelSummary": null,
         "modelHash": null,
-        "sourceHash": "e0ae6821455ff2b65f2afc7aa899b85b5cba261cf171c71a9bf86c57eb167a7c",
-        "scenarioHash": "84a9d5cb2a8cf8f365c6db9990d837f0d385d4a0c852ecd10b77ee4f56af09b0"
+        "sourceHash": "36b412f532c9f1de56d0ee5d923434b455340ed0d48ee379c93c4bf719ffb105",
+        "scenarioHash": "a737e92bb324e63defdde4544eb2a52f6176cafccb08d9bc49ce03163e1bb503"
       }
     },
     {
@@ -392,7 +538,7 @@
       "source": "settings/garage-cover/general.png",
       "width": 1152,
       "height": 608,
-      "bytes": 111052,
+      "bytes": 111822,
       "status": null,
       "bodyKind": null,
       "curation": null,
@@ -435,14 +581,14 @@
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/Assets/templates/settings-general.html",
             "exists": true,
-            "bytes": 82444,
-            "sha256": "f6e532e3ba83adb16c80f4e00cae41fac8720c5670ad602010e99f85509c626a"
+            "bytes": 86237,
+            "sha256": "17e7d21103a7c53a8dac60b9913886329bf5bf2db1a3d40a9e75e158db524cf0"
           }
         ],
         "modelSummary": null,
         "modelHash": null,
-        "sourceHash": "e0ae6821455ff2b65f2afc7aa899b85b5cba261cf171c71a9bf86c57eb167a7c",
-        "scenarioHash": "0503ff84da637d49ece22a0e38b7b59472f70bcf725815fa22ec6046c3892905"
+        "sourceHash": "36b412f532c9f1de56d0ee5d923434b455340ed0d48ee379c93c4bf719ffb105",
+        "scenarioHash": "5d70730520c54e2cf1612eb070f802809f38546ad305166be163736283406e5b"
       }
     },
     {
@@ -452,7 +598,7 @@
       "source": "settings/fuel-calculator/general.png",
       "width": 1152,
       "height": 608,
-      "bytes": 109010,
+      "bytes": 110151,
       "status": null,
       "bodyKind": null,
       "curation": null,
@@ -496,14 +642,14 @@
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/Assets/templates/settings-general.html",
             "exists": true,
-            "bytes": 82444,
-            "sha256": "f6e532e3ba83adb16c80f4e00cae41fac8720c5670ad602010e99f85509c626a"
+            "bytes": 86237,
+            "sha256": "17e7d21103a7c53a8dac60b9913886329bf5bf2db1a3d40a9e75e158db524cf0"
           }
         ],
         "modelSummary": null,
         "modelHash": null,
-        "sourceHash": "e0ae6821455ff2b65f2afc7aa899b85b5cba261cf171c71a9bf86c57eb167a7c",
-        "scenarioHash": "a61cb46f495821d2b11f5e0a53de9e86223aaa09dbda61890bbd2dbb0a7457d0"
+        "sourceHash": "36b412f532c9f1de56d0ee5d923434b455340ed0d48ee379c93c4bf719ffb105",
+        "scenarioHash": "bb8095a06f122801feb7a0a5fdbf2e0dba6b14a8f09cebe77d215e6098a82c0f"
       }
     },
     {
@@ -513,7 +659,7 @@
       "source": "settings/input-state/general.png",
       "width": 1152,
       "height": 608,
-      "bytes": 106924,
+      "bytes": 107697,
       "status": null,
       "bodyKind": null,
       "curation": null,
@@ -556,14 +702,14 @@
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/Assets/templates/settings-general.html",
             "exists": true,
-            "bytes": 82444,
-            "sha256": "f6e532e3ba83adb16c80f4e00cae41fac8720c5670ad602010e99f85509c626a"
+            "bytes": 86237,
+            "sha256": "17e7d21103a7c53a8dac60b9913886329bf5bf2db1a3d40a9e75e158db524cf0"
           }
         ],
         "modelSummary": null,
         "modelHash": null,
-        "sourceHash": "e0ae6821455ff2b65f2afc7aa899b85b5cba261cf171c71a9bf86c57eb167a7c",
-        "scenarioHash": "e5c1c114adc22d93eded8b37c8d59adc0866b4b0574217d6566416fbec74744f"
+        "sourceHash": "36b412f532c9f1de56d0ee5d923434b455340ed0d48ee379c93c4bf719ffb105",
+        "scenarioHash": "cfe52088d601490097f485c45c70540ca7eb2c35adc0e2aafc4e9cbd06162d99"
       }
     },
     {
@@ -573,7 +719,7 @@
       "source": "settings/car-radar/general.png",
       "width": 1152,
       "height": 608,
-      "bytes": 113816,
+      "bytes": 115216,
       "status": null,
       "bodyKind": null,
       "curation": null,
@@ -615,14 +761,14 @@
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/Assets/templates/settings-general.html",
             "exists": true,
-            "bytes": 82444,
-            "sha256": "f6e532e3ba83adb16c80f4e00cae41fac8720c5670ad602010e99f85509c626a"
+            "bytes": 86237,
+            "sha256": "17e7d21103a7c53a8dac60b9913886329bf5bf2db1a3d40a9e75e158db524cf0"
           }
         ],
         "modelSummary": null,
         "modelHash": null,
-        "sourceHash": "e0ae6821455ff2b65f2afc7aa899b85b5cba261cf171c71a9bf86c57eb167a7c",
-        "scenarioHash": "00974b1ef52a72ea399e556bc6a7258600fa1a73159fc6f9df7df5ec993f3ce5"
+        "sourceHash": "36b412f532c9f1de56d0ee5d923434b455340ed0d48ee379c93c4bf719ffb105",
+        "scenarioHash": "3aa96657894c6642dc903e8147885d183e8f2f7e5e06a11ed94d69bfc5a4b7f2"
       }
     },
     {
@@ -632,7 +778,7 @@
       "source": "settings/flags/general.png",
       "width": 1152,
       "height": 608,
-      "bytes": 103184,
+      "bytes": 103985,
       "status": null,
       "bodyKind": null,
       "curation": null,
@@ -675,14 +821,14 @@
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/Assets/templates/settings-general.html",
             "exists": true,
-            "bytes": 82444,
-            "sha256": "f6e532e3ba83adb16c80f4e00cae41fac8720c5670ad602010e99f85509c626a"
+            "bytes": 86237,
+            "sha256": "17e7d21103a7c53a8dac60b9913886329bf5bf2db1a3d40a9e75e158db524cf0"
           }
         ],
         "modelSummary": null,
         "modelHash": null,
-        "sourceHash": "e0ae6821455ff2b65f2afc7aa899b85b5cba261cf171c71a9bf86c57eb167a7c",
-        "scenarioHash": "c167e0973ea6254d0131a5da7a5bb140e598ce82ce713c29a5339cff91352f74"
+        "sourceHash": "36b412f532c9f1de56d0ee5d923434b455340ed0d48ee379c93c4bf719ffb105",
+        "scenarioHash": "5a0a0200bdb85749e5fa5c4769ff45fca10a84e54a9ec3f50faec7b093fabd02"
       }
     },
     {
@@ -692,7 +838,7 @@
       "source": "settings/session-weather/general.png",
       "width": 1152,
       "height": 608,
-      "bytes": 110407,
+      "bytes": 111678,
       "status": null,
       "bodyKind": null,
       "curation": null,
@@ -736,14 +882,14 @@
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/Assets/templates/settings-general.html",
             "exists": true,
-            "bytes": 82444,
-            "sha256": "f6e532e3ba83adb16c80f4e00cae41fac8720c5670ad602010e99f85509c626a"
+            "bytes": 86237,
+            "sha256": "17e7d21103a7c53a8dac60b9913886329bf5bf2db1a3d40a9e75e158db524cf0"
           }
         ],
         "modelSummary": null,
         "modelHash": null,
-        "sourceHash": "e0ae6821455ff2b65f2afc7aa899b85b5cba261cf171c71a9bf86c57eb167a7c",
-        "scenarioHash": "759af5a9771616e7bda6dfbae34cc8aae5b10400a265c0b24e9812df101b2bea"
+        "sourceHash": "36b412f532c9f1de56d0ee5d923434b455340ed0d48ee379c93c4bf719ffb105",
+        "scenarioHash": "cb2f1187675ad701f484e428c42edbf79f62abcbf36b04790c1b7dcfab2a89e5"
       }
     },
     {
@@ -753,7 +899,7 @@
       "source": "settings/pit-service/general.png",
       "width": 1152,
       "height": 608,
-      "bytes": 107979,
+      "bytes": 109129,
       "status": null,
       "bodyKind": null,
       "curation": null,
@@ -798,14 +944,14 @@
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/Assets/templates/settings-general.html",
             "exists": true,
-            "bytes": 82444,
-            "sha256": "f6e532e3ba83adb16c80f4e00cae41fac8720c5670ad602010e99f85509c626a"
+            "bytes": 86237,
+            "sha256": "17e7d21103a7c53a8dac60b9913886329bf5bf2db1a3d40a9e75e158db524cf0"
           }
         ],
         "modelSummary": null,
         "modelHash": null,
-        "sourceHash": "e0ae6821455ff2b65f2afc7aa899b85b5cba261cf171c71a9bf86c57eb167a7c",
-        "scenarioHash": "16141d61b2e427e4d69954b7df8642ce878695422cf0e6ce5191d0a8d483990a"
+        "sourceHash": "36b412f532c9f1de56d0ee5d923434b455340ed0d48ee379c93c4bf719ffb105",
+        "scenarioHash": "406cbf89ca4052fe4c97308d3ba495b5c05b99d29ae9b64bc2051e601295cd3a"
       }
     },
     {
@@ -815,7 +961,7 @@
       "source": "settings/support/diagnostics.png",
       "width": 1152,
       "height": 608,
-      "bytes": 127747,
+      "bytes": 137819,
       "status": null,
       "bodyKind": null,
       "curation": null,
@@ -864,14 +1010,14 @@
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/Assets/templates/settings-general.html",
             "exists": true,
-            "bytes": 82444,
-            "sha256": "f6e532e3ba83adb16c80f4e00cae41fac8720c5670ad602010e99f85509c626a"
+            "bytes": 86237,
+            "sha256": "17e7d21103a7c53a8dac60b9913886329bf5bf2db1a3d40a9e75e158db524cf0"
           }
         ],
         "modelSummary": null,
         "modelHash": null,
-        "sourceHash": "e0ae6821455ff2b65f2afc7aa899b85b5cba261cf171c71a9bf86c57eb167a7c",
-        "scenarioHash": "cb3897d8764e6f1edd5aafbb6e81fb2c6bab22cea558f44c9c0ecec4cec4f460"
+        "sourceHash": "36b412f532c9f1de56d0ee5d923434b455340ed0d48ee379c93c4bf719ffb105",
+        "scenarioHash": "60ca8111950f1fd3d463ca4887e70e949b177c6eac8a6cfc3662659fa3d56cd1"
       }
     },
     {
@@ -881,7 +1027,7 @@
       "source": "settings/overlay-bridge/general.png",
       "width": 1152,
       "height": 608,
-      "bytes": 114186,
+      "bytes": 114795,
       "status": null,
       "bodyKind": null,
       "curation": null,
@@ -920,14 +1066,14 @@
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/Assets/templates/settings-general.html",
             "exists": true,
-            "bytes": 82444,
-            "sha256": "f6e532e3ba83adb16c80f4e00cae41fac8720c5670ad602010e99f85509c626a"
+            "bytes": 86237,
+            "sha256": "17e7d21103a7c53a8dac60b9913886329bf5bf2db1a3d40a9e75e158db524cf0"
           }
         ],
         "modelSummary": null,
         "modelHash": null,
-        "sourceHash": "e0ae6821455ff2b65f2afc7aa899b85b5cba261cf171c71a9bf86c57eb167a7c",
-        "scenarioHash": "f7d32028d4b7968ce8074ec0f386d052a002c86d16dafe47b1877a01845a441b"
+        "sourceHash": "36b412f532c9f1de56d0ee5d923434b455340ed0d48ee379c93c4bf719ffb105",
+        "scenarioHash": "9527ae698e58717b5d5f842c6bb56f704e010fd51dd645ecfb6b0b06435c3c34"
       }
     },
     {
@@ -937,7 +1083,7 @@
       "source": "browser-overlays/standings/race.png",
       "width": 677,
       "height": 313,
-      "bytes": 28950,
+      "bytes": 28716,
       "status": "scoring | race preview",
       "bodyKind": "table",
       "curation": null,
@@ -990,8 +1136,8 @@
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/BrowserOverlayModelFactory.cs",
             "exists": true,
-            "bytes": 180246,
-            "sha256": "69efaf83a99e52fe1dd967a3cb2256e412b457f83f27cc8cfc358cfbd622b6a6"
+            "bytes": 197477,
+            "sha256": "71369ec702943358cf82e52c21997710a3c8f44810192c50d19e24b900ed2d60"
           },
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/Assets/modules/standings.js",
@@ -1012,9 +1158,9 @@
           "carRadarCarCount": 0,
           "trackMapMarkerCount": 0
         },
-        "modelHash": "0bcce51db450dc649f66ebf041a0ae427776200be18071eb692fb227947e5f83",
-        "sourceHash": "5edc63b0f1e655313b3cea129f3765d06310e7dfc870663b879e7c8d6ec03069",
-        "scenarioHash": "782e75dc21f02edb28f7dfad3044fb6aacd1e4a563d8e57a75d12f4aed9558cf"
+        "modelHash": "4eaef13e1ca7347149dc5b79596b735bb70bb9146a1bc58c0b7e77884842eeb0",
+        "sourceHash": "9cdab066e14d0cde80a15435dfb4693faf1180f90521a059b8710ee9546aacba",
+        "scenarioHash": "3399ed31ede9794163d52d5858fba3aa3ea129ad7def16a3c0040021e3664693"
       }
     },
     {
@@ -1024,7 +1170,7 @@
       "source": "browser-overlays/relative/race.png",
       "width": 392,
       "height": 308,
-      "bytes": 13867,
+      "bytes": 13838,
       "status": "5 - 2/4 cars | race preview",
       "bodyKind": "table",
       "curation": null,
@@ -1078,8 +1224,8 @@
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/BrowserOverlayModelFactory.cs",
             "exists": true,
-            "bytes": 180246,
-            "sha256": "69efaf83a99e52fe1dd967a3cb2256e412b457f83f27cc8cfc358cfbd622b6a6"
+            "bytes": 197477,
+            "sha256": "71369ec702943358cf82e52c21997710a3c8f44810192c50d19e24b900ed2d60"
           },
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/Assets/modules/relative.js",
@@ -1100,9 +1246,9 @@
           "carRadarCarCount": 0,
           "trackMapMarkerCount": 0
         },
-        "modelHash": "d5d2e6d1e6612bbcf8c8228671768a815b675615889519810b45ff389cb4c102",
-        "sourceHash": "a5c8c1f1c67a41b5027d8a65569c9255440da0c84508e578215efa04e8bd4ca2",
-        "scenarioHash": "af594ab487217863af54fcc5d751584c3ae8cdc01d449591443cdb245ceda9ed"
+        "modelHash": "10ef22733c9e0097e8c1b0263aa9c87f76935796955fb31c086b4ac5e1175517",
+        "sourceHash": "35f98a352687bd18f21e43d43183615ea036a2eb73294c26a0afdbee916f8c45",
+        "scenarioHash": "a466f31d9ba68a39522b04150850983586259b0e465ef180a386c474eea72b7b"
       }
     },
     {
@@ -1161,8 +1307,8 @@
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/BrowserOverlayModelFactory.cs",
             "exists": true,
-            "bytes": 180246,
-            "sha256": "69efaf83a99e52fe1dd967a3cb2256e412b457f83f27cc8cfc358cfbd622b6a6"
+            "bytes": 197477,
+            "sha256": "71369ec702943358cf82e52c21997710a3c8f44810192c50d19e24b900ed2d60"
           },
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/Assets/modules/fuel-calculator.js",
@@ -1183,9 +1329,9 @@
           "carRadarCarCount": 0,
           "trackMapMarkerCount": 0
         },
-        "modelHash": "940c85268971987beaaddfb2497a64ccd61941b20c3a58cf90372a7dd8bc71e3",
-        "sourceHash": "3cf09a6e37958b6d2f840550aaa9723751bae8dbaccf0748745d58fbecc7a446",
-        "scenarioHash": "8e281f805bb8d175e65d90f300e0b4ffe34bfa50799c84ce2cb4adf2903d11b4"
+        "modelHash": "91612ff4d76187eead580cd6b764aa998943a5ff4c3933535b1c15fc6a741de4",
+        "sourceHash": "9007b26590a2ff417fa16c9a23562e1b710235ca71f9bb95ffcfcb2d2b16fac3",
+        "scenarioHash": "edc4931788de3ad7021c9942b28f5cf6042ef3ea055073c4d0b92222bd81f664"
       }
     },
     {
@@ -1195,7 +1341,7 @@
       "source": "browser-overlays/gap-to-leader/race.png",
       "width": 654,
       "height": 336,
-      "bytes": 24533,
+      "bytes": 24325,
       "status": "live | race gap",
       "bodyKind": "graph",
       "curation": null,
@@ -1250,8 +1396,8 @@
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/BrowserOverlayModelFactory.cs",
             "exists": true,
-            "bytes": 180246,
-            "sha256": "69efaf83a99e52fe1dd967a3cb2256e412b457f83f27cc8cfc358cfbd622b6a6"
+            "bytes": 197477,
+            "sha256": "71369ec702943358cf82e52c21997710a3c8f44810192c50d19e24b900ed2d60"
           },
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/Assets/modules/gap-to-leader.js",
@@ -1272,9 +1418,9 @@
           "carRadarCarCount": 0,
           "trackMapMarkerCount": 0
         },
-        "modelHash": "2abeea537846e8bbc2bdd28d5608a6aac7f2e86b73491f713d5dd5c4fefa7b61",
-        "sourceHash": "ae3c9e0419f4a48e67b40fdb75e9832075fe09c22983fdca8203ccdd1d0d55b9",
-        "scenarioHash": "73c232096af26fccfa36d173f49ab99f80467050d58fe1259298896ac9cadc29"
+        "modelHash": "567af83cfab0080258821d68c99e3436c1eca13c76da47d7b18bc6121be5f33e",
+        "sourceHash": "782a59a3605acde6ebd80906f671a9f957cc7f9052b89b9a3c4fd6dc06bdb305",
+        "scenarioHash": "74197be4b05e860a132972b414b422ce2a1145faae2c37b390bbb51fc49dd236"
       }
     },
     {
@@ -1340,14 +1486,14 @@
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/BrowserOverlayModelFactory.cs",
             "exists": true,
-            "bytes": 180246,
-            "sha256": "69efaf83a99e52fe1dd967a3cb2256e412b457f83f27cc8cfc358cfbd622b6a6"
+            "bytes": 197477,
+            "sha256": "71369ec702943358cf82e52c21997710a3c8f44810192c50d19e24b900ed2d60"
           },
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/Assets/modules/track-map.js",
             "exists": true,
-            "bytes": 6768,
-            "sha256": "958db02df7661043e6bb25da5192727bde8fd557d0885c83b93213b7b59111ef"
+            "bytes": 9455,
+            "sha256": "e8a44137dc386344220b1e3d47c08edb90daec42b386b3f007828d80d58b5a36"
           }
         ],
         "modelSummary": {
@@ -1362,9 +1508,9 @@
           "carRadarCarCount": 0,
           "trackMapMarkerCount": 4
         },
-        "modelHash": "d85961f680edfec79fdeda43f403ac95f28f72935d3bc6d87711f76065560d16",
-        "sourceHash": "13a77c9bb788289b6afbcaf6352d7d2eea4027f189937e58f5cd6c283b1288cd",
-        "scenarioHash": "987ab8684a8d2761acb3d6ec6d3d411334018ff6fb33dec5e6d6d0c47a158dc6"
+        "modelHash": "7fd7923fc5f4cc5d51c209becb5b9a1d45df5b0737e91eeb5a8a1a540aeb0dab",
+        "sourceHash": "41a35d9c97e9e7c6c276367492b7eac4fa47417aed37ff064115bce97dc8c380",
+        "scenarioHash": "4d44261fa37c28a76cee74b046f66e4276d2eda829dd4e7b4e4a517864267a0e"
       }
     },
     {
@@ -1430,14 +1576,14 @@
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/BrowserOverlayModelFactory.cs",
             "exists": true,
-            "bytes": 180246,
-            "sha256": "69efaf83a99e52fe1dd967a3cb2256e412b457f83f27cc8cfc358cfbd622b6a6"
+            "bytes": 197477,
+            "sha256": "71369ec702943358cf82e52c21997710a3c8f44810192c50d19e24b900ed2d60"
           },
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/Assets/modules/track-map.js",
             "exists": true,
-            "bytes": 6768,
-            "sha256": "958db02df7661043e6bb25da5192727bde8fd557d0885c83b93213b7b59111ef"
+            "bytes": 9455,
+            "sha256": "e8a44137dc386344220b1e3d47c08edb90daec42b386b3f007828d80d58b5a36"
           }
         ],
         "modelSummary": {
@@ -1452,9 +1598,9 @@
           "carRadarCarCount": 0,
           "trackMapMarkerCount": 4
         },
-        "modelHash": "8e68544747b84126610227928ba3301e729934e60951c74fb1dd67f2ddb3bb83",
-        "sourceHash": "13a77c9bb788289b6afbcaf6352d7d2eea4027f189937e58f5cd6c283b1288cd",
-        "scenarioHash": "dd362c86873aa19ba8c7bfa2a3c6dcbd1c7fdeca93dc0fd29ece764acb2c387b"
+        "modelHash": "411c8469cdb74644933d43cc7d7993bcbd1b03a223b68da071e14038463ce66d",
+        "sourceHash": "41a35d9c97e9e7c6c276367492b7eac4fa47417aed37ff064115bce97dc8c380",
+        "scenarioHash": "1c40a97a0ad79c20bc3fa66a287ad42737c899316b23b1d817d1300f65942dba"
       }
     },
     {
@@ -1513,8 +1659,8 @@
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/BrowserOverlayModelFactory.cs",
             "exists": true,
-            "bytes": 180246,
-            "sha256": "69efaf83a99e52fe1dd967a3cb2256e412b457f83f27cc8cfc358cfbd622b6a6"
+            "bytes": 197477,
+            "sha256": "71369ec702943358cf82e52c21997710a3c8f44810192c50d19e24b900ed2d60"
           },
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/Assets/modules/session-weather.js",
@@ -1535,9 +1681,9 @@
           "carRadarCarCount": 0,
           "trackMapMarkerCount": 0
         },
-        "modelHash": "bca19892543253cf9811ef4e10a960e8de349c616d88daf3dc41262474c3115c",
-        "sourceHash": "48906a756ce2620c70b2d22dfca1c385073235c08e3544d5822484e79d1fc5ad",
-        "scenarioHash": "eac2c094a13026a4b58ac588fff886db6a5d7cb1161e889afd8f67dd5a539b75"
+        "modelHash": "7593c877728ecc33c2f181471d7c4ee9dcc8955002cb530a47222bc6101bbf65",
+        "sourceHash": "944a8eb624c40d82196a169e0891c38dd06c417a9e8d8f414b0dbeaab1e1fdb5",
+        "scenarioHash": "a0964a54e5a340229be3ae08438a08efb3f86b14cf7ebf59745d93c7fc88b7ca"
       }
     },
     {
@@ -1597,8 +1743,8 @@
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/BrowserOverlayModelFactory.cs",
             "exists": true,
-            "bytes": 180246,
-            "sha256": "69efaf83a99e52fe1dd967a3cb2256e412b457f83f27cc8cfc358cfbd622b6a6"
+            "bytes": 197477,
+            "sha256": "71369ec702943358cf82e52c21997710a3c8f44810192c50d19e24b900ed2d60"
           },
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/Assets/modules/pit-service.js",
@@ -1619,9 +1765,9 @@
           "carRadarCarCount": 0,
           "trackMapMarkerCount": 0
         },
-        "modelHash": "adf6a752de76e61a6da5daaa37237ef07a5ab90b15ba3fb606594c817e7a193a",
-        "sourceHash": "857ec9503de56e3670ca9ec26db9271b286305f7d5853b25c4783c613e12781d",
-        "scenarioHash": "19cff9f2997a816686d8f7039ddd2d4dca90dd9ecf6fbb848e9b4679e2aa3dc5"
+        "modelHash": "ba1ac93a4ae1f61fd5df90966c411ede1b9a02865ad990e189b6e78c8e060516",
+        "sourceHash": "3e06d263fe92d4e449b6fd2d559c918106f2d9757e9f3b12f4bf8b0902c85b96",
+        "scenarioHash": "e7e2db90edaec7cd48f5df54c3c34ea0c0e8dc2c79573a89261e6c5d6411939b"
       }
     },
     {
@@ -1681,8 +1827,8 @@
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/BrowserOverlayModelFactory.cs",
             "exists": true,
-            "bytes": 180246,
-            "sha256": "69efaf83a99e52fe1dd967a3cb2256e412b457f83f27cc8cfc358cfbd622b6a6"
+            "bytes": 197477,
+            "sha256": "71369ec702943358cf82e52c21997710a3c8f44810192c50d19e24b900ed2d60"
           },
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/Assets/modules/pit-service.js",
@@ -1703,9 +1849,9 @@
           "carRadarCarCount": 0,
           "trackMapMarkerCount": 0
         },
-        "modelHash": "d471c987a7b3562eea276b1fcc9f40e75d56eff81c4c80513c158aba9aa6d197",
-        "sourceHash": "857ec9503de56e3670ca9ec26db9271b286305f7d5853b25c4783c613e12781d",
-        "scenarioHash": "714ba9c2fa82ad2b2af3e659fd9c3ea25b52feec21c1c5f67f909fe1e1bf0b4d"
+        "modelHash": "7dc38e71dc5f6f8c8fa669311342f84796956c85ccf249ba061b51f9258a82ac",
+        "sourceHash": "3e06d263fe92d4e449b6fd2d559c918106f2d9757e9f3b12f4bf8b0902c85b96",
+        "scenarioHash": "d4a0cbad3d8d192ac63c9c90780af24097462166ce66b9beafaf47c8ec46f47f"
       }
     },
     {
@@ -1763,14 +1909,14 @@
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/BrowserOverlayModelFactory.cs",
             "exists": true,
-            "bytes": 180246,
-            "sha256": "69efaf83a99e52fe1dd967a3cb2256e412b457f83f27cc8cfc358cfbd622b6a6"
+            "bytes": 197477,
+            "sha256": "71369ec702943358cf82e52c21997710a3c8f44810192c50d19e24b900ed2d60"
           },
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/Assets/modules/input-state.js",
             "exists": true,
-            "bytes": 18442,
-            "sha256": "b49204d9ac67e2d92fc704aa0476dd46aa32ea97e9ca63a539802ec3c3acbb5c"
+            "bytes": 19639,
+            "sha256": "04708158236e131690c132ce16f333662dc9e8c2755e1b089c75d01e34c887ca"
           }
         ],
         "modelSummary": {
@@ -1785,9 +1931,9 @@
           "carRadarCarCount": 0,
           "trackMapMarkerCount": 0
         },
-        "modelHash": "e1742f90d65d3e8560e584726cf5a9807f7562e2fd09f92cb565068537764514",
-        "sourceHash": "9bbcc54499e00867f9cd758bf9ccdcb196166ffd717dd47cc1ea9e641db339fa",
-        "scenarioHash": "086f03cf4efdfb1c23dfca58020a5627599156c204a96f509a2cf23cceecaf2c"
+        "modelHash": "340fb97f1da7ce7b388b67ec73c5741e88fe1025f05f41c36851f953accbe0ba",
+        "sourceHash": "4554687b1e82631f7e809d2f6b2e5e4ed4b445c969958244c0735faafe47ea38",
+        "scenarioHash": "c7e8add9fb6b61abf708fd10257f32a328a4fc9636345e09183f253215220fe7"
       }
     },
     {
@@ -1852,8 +1998,8 @@
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/BrowserOverlayModelFactory.cs",
             "exists": true,
-            "bytes": 180246,
-            "sha256": "69efaf83a99e52fe1dd967a3cb2256e412b457f83f27cc8cfc358cfbd622b6a6"
+            "bytes": 197477,
+            "sha256": "71369ec702943358cf82e52c21997710a3c8f44810192c50d19e24b900ed2d60"
           },
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/Assets/modules/car-radar.js",
@@ -1875,8 +2021,8 @@
           "trackMapMarkerCount": 0
         },
         "modelHash": "5e7e9776dd8b8d6c58f38487eb1f7cf1383a43013f7f2d49b651cd419573f5ae",
-        "sourceHash": "7f9ffd990497f3eee0caae54aaa0bc75ca617e7c9f786f8c8e9a8a76e0b3f91e",
-        "scenarioHash": "9401ade8945089232a7a225b5c4e0c48c68b81ca75478f882a79025999e10f85"
+        "sourceHash": "d78d401c96eba3ec2290a4c68eed1a786ec601629295ab2a39d569223cda5457",
+        "scenarioHash": "feee8b8eb3f23959d2a954891c89186822a1c9440381d8816c427d9f1e756d93"
       }
     },
     {
@@ -1942,8 +2088,8 @@
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/BrowserOverlayModelFactory.cs",
             "exists": true,
-            "bytes": 180246,
-            "sha256": "69efaf83a99e52fe1dd967a3cb2256e412b457f83f27cc8cfc358cfbd622b6a6"
+            "bytes": 197477,
+            "sha256": "71369ec702943358cf82e52c21997710a3c8f44810192c50d19e24b900ed2d60"
           },
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/Assets/modules/flags.js",
@@ -1965,8 +2111,8 @@
           "trackMapMarkerCount": 0
         },
         "modelHash": "331271639e8365926265f0ec3316a0a1956c9014edd3b22c92773d6ffef8a19a",
-        "sourceHash": "e114626df6d22db3ecb80a4e66764154c2d516cf01de8caacc1db6474883af0f",
-        "scenarioHash": "16a37ba4c79c59466388ac003a8fc5d6fea3470fdec811731755c092119acd2f"
+        "sourceHash": "fbacb529d8d071a4024c8fbb02b8d0a000cb825a8ba9f901290fee92c5022d04",
+        "scenarioHash": "80b19bf3da497fa1c665baa29edb95a76053d7bc9b7a459be31c608d4e1b411b"
       }
     },
     {
@@ -1976,7 +2122,7 @@
       "source": "browser-overlays/stream-chat/twitch-rich.png",
       "width": 380,
       "height": 520,
-      "bytes": 17230,
+      "bytes": 18190,
       "status": "replay chat | twitch",
       "bodyKind": "stream-chat",
       "curation": null,
@@ -2023,8 +2169,8 @@
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/BrowserOverlayModelFactory.cs",
             "exists": true,
-            "bytes": 180246,
-            "sha256": "69efaf83a99e52fe1dd967a3cb2256e412b457f83f27cc8cfc358cfbd622b6a6"
+            "bytes": 197477,
+            "sha256": "71369ec702943358cf82e52c21997710a3c8f44810192c50d19e24b900ed2d60"
           },
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/Assets/modules/stream-chat.js",
@@ -2046,8 +2192,8 @@
           "trackMapMarkerCount": 0
         },
         "modelHash": "c9a1a8133c7acec13dd5e7524aefc561c23ad00c8d6d25db62d39cb7f45bd8dd",
-        "sourceHash": "baa96ff90c8d016a4de00d6d25910a4e6c8edfe35616d53926bea4416502abf5",
-        "scenarioHash": "2204a5897351440084276307e31fd53fcdc80e390c310d6f47c9c642ab2040de"
+        "sourceHash": "9e8b7da7691ede253ee4530702b70225e9d023057e65818517a416c16fddcf20",
+        "scenarioHash": "9b132a5ada8fcf62e690bd2c8215e47132e9658d3d0f4ac980d0901b286ff413"
       }
     },
     {
@@ -2105,8 +2251,8 @@
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/BrowserOverlayModelFactory.cs",
             "exists": true,
-            "bytes": 180246,
-            "sha256": "69efaf83a99e52fe1dd967a3cb2256e412b457f83f27cc8cfc358cfbd622b6a6"
+            "bytes": 197477,
+            "sha256": "71369ec702943358cf82e52c21997710a3c8f44810192c50d19e24b900ed2d60"
           },
           {
             "path": "src/TmrOverlay.App/Overlays/BrowserSources/Assets/modules/garage-cover.js",
@@ -2127,9 +2273,9 @@
           "carRadarCarCount": 0,
           "trackMapMarkerCount": 0
         },
-        "modelHash": "1653c9cd32790033f923900cf2c45ad9bd6cb9354178e7364400d912411fb9f1",
-        "sourceHash": "07624d0445bd9ae5806c04685de46f6949f1720be5fe7e7acee8ac85bffe5d3b",
-        "scenarioHash": "84db1053297d1c602023b9e706f38c248a00c1537eb587cd0807f35932a731ae"
+        "modelHash": "c62057e0c6db44bf8880d5f824a217dd05307368664f89eadc19367c99883b70",
+        "sourceHash": "ef5d636378136bc3135187c9ab2bc6175c836d68f09cd13c9525d52cc4ce67ca",
+        "scenarioHash": "3f02938c2a3ea94602364b320a36b1d2c60f01545855a1ca82125be50855625e"
       }
     }
   ]

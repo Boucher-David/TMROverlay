@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using TmrOverlay.App.Diagnostics;
+using TmrOverlay.App.Localhost;
 using TmrOverlay.App.Overlays.BrowserSources;
 using TmrOverlay.App.Performance;
 using TmrOverlay.App.Replay;
@@ -33,7 +34,8 @@ internal sealed class LanTelemetryShare(
     OverlayFailureLogProvider overlayFailures,
     ILogger<LanTelemetryShare> logger,
     Func<IPAddress?>? findListenAddress = null,
-    LanPostSessionArtifacts? postSession = null) : IHostedService
+    LanPostSessionArtifacts? postSession = null,
+    LocalhostOverlayState? localhost = null) : IHostedService
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -48,6 +50,7 @@ internal sealed class LanTelemetryShare(
     private readonly AppPerformanceState _performance = performance;
     private readonly LiveOverlayWindowCaptureStore _windows = windows;
     private readonly OverlayFailureLogProvider _overlayFailures = overlayFailures;
+    private readonly PitWallCapture? _pitWall = localhost?.PitWall;
     private readonly SettingsInputTrace _settingsInput = new();
     private readonly SemaphoreSlim _lifecycle = new(1, 1);
     private WebApplication? _server;
@@ -98,6 +101,7 @@ internal sealed class LanTelemetryShare(
             var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
             var authorization = Encoding.ASCII.GetBytes($"Bearer {token}");
             _settingsInput.Reset();
+            _pitWall?.Reset();
             var feed = new Feed(this);
             var builder = WebApplication.CreateSlimBuilder();
             builder.Configuration.Sources.Clear();
@@ -291,6 +295,7 @@ internal sealed class LanTelemetryShare(
                 raw,
                 live,
                 overlayModels,
+                pitWallWorkspaces = owner._pitWall?.Snapshot(now) ?? [],
                 diagnostics = new
                 {
                     version = AppVersionInfo.Current.InformationalVersion,

@@ -1,16 +1,21 @@
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Net.Sockets;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using TmrOverlay.App.Diagnostics;
 using TmrOverlay.App.Diagnostics.Lan;
+using TmrOverlay.App.Events;
 using TmrOverlay.App.History;
+using TmrOverlay.App.Localhost;
 using TmrOverlay.App.Overlays.BrowserSources;
 using TmrOverlay.App.Performance;
 using TmrOverlay.App.Settings;
 using TmrOverlay.App.Storage;
 using TmrOverlay.App.Telemetry;
+using TmrOverlay.App.TrackMaps;
 using TmrOverlay.Core.Overlays;
 using TmrOverlay.Core.Telemetry.Live;
 using Xunit;
@@ -56,18 +61,34 @@ public sealed class LanTelemetryShareTests
             ResolvedUserHistoryRoot = storage.UserHistoryRoot,
             ResolvedBaselineHistoryRoot = storage.BaselineHistoryRoot
         });
+        using var portReservation = new TcpListener(IPAddress.Loopback, 0);
+        portReservation.Start();
+        var localhostOptions = new LocalhostOverlayOptions
+        {
+            Enabled = true, Host = IPAddress.Loopback.ToString(), Port = ((IPEndPoint)portReservation.LocalEndpoint).Port
+        };
+        portReservation.Stop();
+        var localhostState = new LocalhostOverlayState(localhostOptions);
+        var telemetry = new FreshTelemetry(live);
+        var modelFactory = new BrowserOverlayModelFactory(history);
+        var settings = new AppSettingsStore(storage);
+        var performance = new AppPerformanceState();
         var service = new LanTelemetryShare(
-            new FreshTelemetry(live),
+            telemetry,
             capture,
-            new BrowserOverlayModelFactory(history),
-            new AppSettingsStore(storage),
-            new AppPerformanceState(),
+            modelFactory,
+            settings,
+            performance,
             new LiveOverlayWindowCaptureStore(storage),
             failures,
             NullLogger<LanTelemetryShare>.Instance,
             findListenAddress: () => IPAddress.Loopback,
             postSession: new LanPostSessionArtifacts(storage, new IbtAnalysisOptions { TelemetryRoot = root },
-                new LiveModelParityOptions(), new LiveOverlayDiagnosticsOptions(), new FuelV2CaptureOptions()));
+                new LiveModelParityOptions(), new LiveOverlayDiagnosticsOptions(), new FuelV2CaptureOptions()),
+            localhost: localhostState);
+        var localhost = new LocalhostOverlayHostedService(localhostOptions, telemetry,
+            new TrackMapStore(storage, Path.Combine(root, "bundled-maps")), settings, modelFactory, localhostState,
+            new AppEventRecorder(storage), performance, NullLogger<LocalhostOverlayHostedService>.Instance, service, capture);
 
         try
         {
@@ -77,8 +98,9 @@ public sealed class LanTelemetryShareTests
             WriteInProgressCapture(Path.Combine(capturePath, "telemetry.bin"));
             capture.MarkCaptureStarted(capturePath, now);
             Assert.Null(await service.SetEnabledAsync(true));
+            await localhost.StartAsync(CancellationToken.None);
             var url = new Uri(Assert.IsType<string>(service.Url));
-            using var client = new HttpClient(new HttpClientHandler { UseProxy = false })
+            using var client = new HttpClient(new HttpClientHandler { UseProxy = false, UseCookies = false })
             {
                 BaseAddress = new Uri(url.GetLeftPart(UriPartial.Authority)),
                 Timeout = TimeSpan.FromSeconds(10)
@@ -102,10 +124,46 @@ public sealed class LanTelemetryShareTests
                 var click = Assert.Single(inputJson.RootElement.GetProperty("events").EnumerateArray());
                 Assert.Equal("car-radar", click.GetProperty("target").GetString());
             }
+            using var workspace = new HttpClient(new HttpClientHandler { UseProxy = false, UseCookies = false })
+            {
+                BaseAddress = new Uri(localhostOptions.Prefix), Timeout = TimeSpan.FromSeconds(10)
+            };
+            workspace.DefaultRequestHeaders.Add("X-TMR-Workspace", "pit-wall");
+            workspace.DefaultRequestHeaders.Add("X-TMR-Client", "test-browser");
+            using var batch = JsonDocument.Parse(await workspace.GetStringAsync(
+                "/api/overlay-model/pit-wall?pitWallPanels=track-rings,track-rows,session-weather"));
+            Assert.True(batch.RootElement.GetProperty("captureDiagnostics").GetBoolean());
+            var generatedAt = batch.RootElement.GetProperty("generatedAtUtc").GetDateTimeOffset();
+            var sequence = batch.RootElement.GetProperty("telemetrySequence").GetInt64();
+            var render = new PitWallRenderTiming(2, 11.5, 6.5);
+            var report = new PitWallBrowserReport(generatedAt, sequence, 1280, 900, 1.5, null, "class", 3,
+                render, render, null, 0, null,
+                [new PitWallPanelReport("track-rings", generatedAt, false, 300, 260, 200, 200, render, 1, "TypeError")]);
+            using var crossOrigin = new HttpRequestMessage(HttpMethod.Post, "/api/pit-wall/diagnostics")
+            {
+                Content = JsonContent.Create(report)
+            };
+            crossOrigin.Headers.Add("Origin", "http://example.invalid");
+            using var rejected = await workspace.SendAsync(crossOrigin);
+            Assert.Equal(HttpStatusCode.Forbidden, rejected.StatusCode);
+            using var posted = await workspace.PostAsJsonAsync("/api/pit-wall/diagnostics", report);
+            Assert.Equal(HttpStatusCode.OK, posted.StatusCode);
+
             using var json = JsonDocument.Parse(await client.GetStringAsync("/api/live"));
             Assert.Equal("NaN", json.RootElement.GetProperty("live")
                 .GetProperty("latestSample").GetProperty("fuelUsePerHourKg").GetString());
             Assert.NotEmpty(json.RootElement.GetProperty("overlayModels").EnumerateObject());
+            var workspaceCapture = Assert.Single(json.RootElement.GetProperty("pitWallWorkspaces").EnumerateArray());
+            var served = workspaceCapture.GetProperty("served");
+            Assert.Equal(sequence, served.GetProperty("telemetrySequence").GetInt64());
+            Assert.Equal(live.LatestSample!.SessionTick, served.GetProperty("sessionTick").GetInt32());
+            var servedPanels = served.GetProperty("panels");
+            Assert.Equal(batch.RootElement.GetProperty("panels").GetRawText(), servedPanels.GetRawText());
+            var capturedReport = workspaceCapture.GetProperty("report");
+            Assert.Equal(generatedAt, capturedReport.GetProperty("generatedAtUtc").GetDateTimeOffset());
+            var panelReport = Assert.Single(capturedReport.GetProperty("panels").EnumerateArray());
+            Assert.Equal("TypeError", panelReport.GetProperty("lastError").GetString());
+            Assert.Equal(6.5, panelReport.GetProperty("render").GetProperty("maximumMilliseconds").GetDouble());
             var capturedStrategy = json.RootElement.GetProperty("live").GetProperty("tireCrossover");
             var pitWall = json.RootElement.GetProperty("overlayModels").GetProperty("pit-wall")
                 .GetProperty("model").GetProperty("pitWall");
@@ -158,6 +216,7 @@ public sealed class LanTelemetryShareTests
         }
         finally
         {
+            await localhost.StopAsync(CancellationToken.None);
             await service.StopAsync(CancellationToken.None);
             if (Directory.Exists(root))
             {

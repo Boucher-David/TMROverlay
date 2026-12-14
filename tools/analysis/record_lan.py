@@ -19,6 +19,7 @@ CONTENT_RANGE = re.compile(r"bytes (\d+)-(\d+)/(\d+)")
 FILE_HEADER = struct.Struct("<8siiiiq")
 FRAME_HEADER = struct.Struct("<qiiidi")
 CHUNK = 8 * 1024 * 1024
+LIVE_SNAPSHOT_LIMIT = 64 * 1024 * 1024
 
 
 class Link:
@@ -32,9 +33,10 @@ class Link:
         self.config = f'header = "Authorization: Bearer {link.fragment}"\n'.encode("ascii")
 
     def get(self, path, byte_range=None):
+        limit = LIVE_SNAPSHOT_LIMIT if path == "/api/live" else CHUNK
         args = ["/usr/bin/curl", "--config", "-", "--noproxy", "*", "--silent",
                 "--show-error", "--connect-timeout", "3", "--max-time", "10",
-                "--max-filesize", str(CHUNK), "--dump-header", "-", self.origin + path]
+                "--max-filesize", str(limit), "--dump-header", "-", self.origin + path]
         if byte_range is not None:
             args.extend(("--range", byte_range))
         result = subprocess.run(args, input=self.config, capture_output=True, check=True)

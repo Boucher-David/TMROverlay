@@ -950,7 +950,7 @@ function reviewApiResponse(path, searchParams = new URLSearchParams()) {
         if (!replayResponse && params.has('fixture')) params.delete('fixture');
         panels[item.id] = reviewApiResponse(`/api/overlay-model/${item.overlayId}`, params).model;
       }
-      return { model, panels };
+      return { generatedAtUtc: replayResponse?.generatedAtUtc || new Date().toISOString(), model, panels };
     }
     if (replayResponse) return replayResponse;
 

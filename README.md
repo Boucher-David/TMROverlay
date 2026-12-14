@@ -1,6 +1,6 @@
 # TmrOverlay
 
-TmrOverlay is a Windows companion app for iRacing. It runs as a tray application, reads live iRacing telemetry, and renders small purpose-built overlays for racing, streaming, and support workflows.
+TmrOverlay is an iRacing companion with a Windows tray collector and a browser-based Pit Wall. It reads live telemetry for race timing, maps, strategy, and OBS overlays.
 
 The production app is Windows-only because it talks to iRacing through the SDK. The browser review UI is the primary local parity surface for localhost/OBS behavior and generated review screenshots; the tracked macOS harness is deprecated secondary native-shell scaffolding for cases that still need it.
 
@@ -22,7 +22,7 @@ Current releases focus on:
 
 ## Features
 
-- **Settings app:** a fixed-size WinForms control surface for overlay visibility, scale, opacity where useful, units, content/header/footer controls, OBS localhost size hints, update state, support actions, and diagnostics.
+- **Legacy Desktop Workspace:** optional WinForms settings for standalone overlays, content/header/footer controls, OBS size hints, and Windows support workflows.
 - **Native overlays:** Standings, Relative, Track Map, Fuel Calculator, Flags, Session / Weather, Pit Service, Input / Car State, local in-car Radar, Gap To Leader, and Stream Chat.
 - **Localhost overlays:** OBS routes for capture workflows, including Standings, Relative, Fuel, Session / Weather, Pit Service, Inputs, Radar, Gap To Leader, Track Map, Stream Chat, and Garage Cover.
 - **Garage Cover:** a localhost privacy cover for OBS that hides garage/setup details with a user-imported image or a fail-closed fallback.
@@ -43,7 +43,7 @@ Windows builds are published from GitHub Actions on version tags.
 1. Open the latest GitHub Release.
 2. Prefer the Velopack MSI installer for normal installs and upgrades.
 3. Use the portable `TmrOverlay-<version>-win-x64.zip` only as a fallback or support artifact.
-4. Start TmrOverlay and open the settings window from the tray icon.
+4. Start TmrOverlay. Pit Wall opens in your browser and can be reopened from the tray icon.
 
 ## Upgrade
 

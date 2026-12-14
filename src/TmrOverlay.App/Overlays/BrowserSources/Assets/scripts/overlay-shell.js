@@ -17,6 +17,7 @@
     const browserSourceClientId = browserSourceClientIdentity();
     const pitWallPanelId = browserPageUrl.searchParams.get('pitWallPanel');
     const pitWallEmbedded = Boolean(pitWallPanelId) && window.parent !== window;
+    let pitWallPanelBatch;
     if (pitWallEmbedded) {
       document.body.classList.add('pit-wall-embedded');
       window.addEventListener('resize', fitPitWallPanel);
@@ -562,9 +563,8 @@
 
     async function fetchOverlayModel(overlayId) {
       if (pitWallEmbedded && typeof window.parent.TmrPitWallModel === 'function') {
-        const model = await window.parent.TmrPitWallModel(pitWallPanelId);
-        publishPitWallPanelState(model);
-        return model;
+        pitWallPanelBatch = window.parent.TmrPitWallModel(pitWallPanelId);
+        return pitWallPanelBatch.model;
       }
 
       const url = new URL(apiPath(`/api/overlay-model/${encodeURIComponent(overlayId)}`), browserPageUrl);
@@ -583,16 +583,23 @@
       const sourceHeight = Math.max(overlayEl.offsetHeight, overlayEl.scrollHeight);
       if (sourceWidth > 0 && sourceHeight > 0) {
         const fit = Math.min(window.innerWidth / sourceWidth, window.innerHeight / sourceHeight);
-        overlayEl.style.zoom = String(Math.min(2, Math.max(0.65, fit)));
+        if (fit > 0) overlayEl.style.zoom = String(Math.min(2, fit));
       }
     }
 
-    function publishPitWallPanelState(model, error = null) {
+    function publishPitWallPanelState(model, error = null, duration = null) {
+      const visible = model != null && model.shouldRender !== false && !error;
+      const bounds = pitWallPanelBatch?.captureDiagnostics ? overlayEl.getBoundingClientRect() : null;
       window.parent.postMessage({
         type: 'tmr-pit-wall-panel',
         panel: pitWallPanelId,
-        visible: model != null && model.shouldRender !== false,
-        status: error ? 'Connection lost' : model?.status || 'Waiting for telemetry'
+        visible,
+        status: error ? 'Panel unavailable' : model?.status || 'Waiting for telemetry',
+        diagnostics: bounds ? {
+          generatedAtUtc: pitWallPanelBatch.generatedAtUtc,
+          visible, contentWidth: Math.round(bounds.width), contentHeight: Math.round(bounds.height),
+          renderMilliseconds: duration, error: error?.name
+        } : null
       }, browserPageUrl.origin);
     }
 
@@ -2057,8 +2064,13 @@
           await module.beforeRefresh();
         }
 
+        const start = pitWallPanelBatch?.captureDiagnostics ? performance.now() : null;
         render();
-        if (pitWallEmbedded) fitPitWallPanel();
+        if (pitWallEmbedded) {
+          fitPitWallPanel();
+          if (pitWallPanelBatch) publishPitWallPanelState(pitWallPanelBatch.model, null,
+            start === null ? null : performance.now() - start);
+        }
       } catch (error) {
         if (pitWallEmbedded) publishPitWallPanelState(null, error);
         postBrowserSourceEvent('model-error', null, error);

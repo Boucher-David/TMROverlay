@@ -10,7 +10,12 @@ function createPitWallLayout(toolbar, board, catalogue, dimensions, onChange) {
   let editing = false;
   let draggedId = null;
   let panelModels = {};
-  window.TmrPitWallModel = id => cards.has(id) ? panelModels[id] ?? null : null;
+  let batch = {};
+  window.TmrPitWallModel = id => ({
+    model: cards.has(id) ? panelModels[id] ?? null : null,
+    generatedAtUtc: batch.generatedAtUtc,
+    captureDiagnostics: batch.captureDiagnostics === true
+  });
 
   restore();
   const requestedLayout = new URLSearchParams(window.location.search).get('layout');
@@ -108,14 +113,23 @@ function createPitWallLayout(toolbar, board, catalogue, dimensions, onChange) {
     placeholder.hidden = visible;
     const status = String(event.data.status || 'Waiting for telemetry').replace(/^hidden \|\s*/i, '');
     if (placeholder.textContent !== status) placeholder.textContent = status;
+    if (event.data.diagnostics) recordPitWallPanelDiagnostics(event.data.panel, event.data.diagnostics);
   });
   render();
 
   return {
     isCustom: () => board.dataset.workspaceLayout === 'true',
     panelIds: () => layout.filter(item => panels.get(item.id).overlayId).map(item => item.id),
-    updateModels(models) {
-      panelModels = models || {};
+    panels() {
+      return layout.map(item => {
+        const card = cards.get(item.id);
+        return { id: item.id, width: card?.offsetWidth ?? 0, height: card?.offsetHeight ?? 0,
+          visible: Boolean(card && !card.hidden && !board.hidden) };
+      });
+    },
+    updateModels(payload) {
+      batch = payload || {};
+      panelModels = batch.panels || {};
       board.dataset.panelsReady = String(layout.every(item => !panels.get(item.id).overlayId || item.id in panelModels));
     }
   };

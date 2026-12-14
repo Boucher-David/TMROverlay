@@ -7,10 +7,10 @@ Start here when continuing work in this repo.
 - Windows tray application in `src/TmrOverlay.App/`
 - Platform-neutral settings, history, live telemetry, fuel, overlay metadata, and post-race analysis models in `src/TmrOverlay.Core/`
 - Deprecated tracked local macOS harness in `local-mac/TmrOverlayMac/` for secondary mock-telemetry and legacy native-shell scaffolding; it is not a V1 parity, screenshot, or release gate
-- Startup surface: fixed-size settings app window; driving/support overlays are opt-in from settings and default hidden
-- Settings panel owns overlay visibility, scale/custom size, content/header/footer session gates where relevant, shared font/units, and support capture/diagnostics controls; future product surfaces such as Overlay Bridge and post-race analysis should not be exposed as ordinary overlay tabs without a product pass
+- Startup surface: browser-based Pit Wall on localhost, with configurable race panels, saved layouts, units, capture, and LAN debugging
+- The optional Legacy Desktop Workspace owns native overlay visibility and remaining Windows settings, including per-overlay content/header/footer gates. The Windows tray owns collector lifecycle, updates, and diagnostics actions.
 - iRacing ingestion through `irsdkSharp`
-- Default-on localhost routes for supported OBS overlays; future Overlay Bridge work remains separate from localhost
+- Default-on localhost routes for Pit Wall and supported OBS overlays. Team Bridge remains separate from localhost.
 - Raw capture pipeline that writes:
   - `capture-manifest.json`
   - `telemetry-schema.json`

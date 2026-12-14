@@ -13,26 +13,24 @@ Use `docs/model-v2-future-branches.md` for session-handoff notes, current model-
 
 ## Current Branch Target
 
-### v1.3.0 - Overlay Bridge Developer Foundation
+### v1.3.0 - Browser Pit Wall and Overlay Bridge
 
 Status: active implementation on branch `v1.3-overlay-bridge`.
 
 Suggested squash title:
 
 ```text
-[v1.3.0] Build Overlay Bridge developer foundation
+[v1.3.0] Launch the browser Pit Wall and add live telemetry debugging
 ```
 
 Suggested squash body:
 
 ```text
-- Preserve the PR workflow's portable Windows test-build/MSI artifacts so teammate WIP testing remains practical throughout V1.3 development.
-- Make V1.3 the Overlay Bridge milestone and V1.4 the Fuel Calculator V2 milestone; add the native Settings support tab and matching browser/validation coverage without turning Bridge into an OBS/localhost overlay.
-- Carry forward dynamic SDK `CarIdx` schema support so current 72-slot captures remain valid beside the earlier 64-slot corpus.
-- Add the first local-only Overlay Bridge foundation: versioned canonical-CBOR fact contracts, redacted normalized-live projection, capability-group receiver admission/composition, lease/handoff safeguards, bounded loopback virtual circuits, receiver-clock Fuel source selection, and deterministic Core tests. Add a fixed-loopback, synthetic Core workbench with ephemeral mutual TLS and a Windows CI self-test; it remains separate from the app, OBS routes, telemetry, and any remote transport. The first remote policy remains live Active Team Car facts only.
-- Add an offline browser-review producer/consumer workbench with immutable synthetic fixtures and forensic screenshot evidence. It has no live telemetry, pairing, relay, or shared application state.
-- Record the payload-blind Oracle relay design, pairing, freshness, compatibility, track-map, security, and remote-release gates; defer real networking, credentials, relay provisioning, and remote room operation.
-- User-data compatibility: preserve settings/history readers and the raw-capture format. The dynamic `CarIdx` reader accepts wider SDK layouts without changing existing capture semantics; Bridge facts are transient and do not promote teammate state into durable history.
+- Open Pit Wall as the default Windows startup surface. Arrange and save race panels in the browser, manage capture and LAN debugging in Setup, and retain remaining Windows controls in the optional desktop workspace.
+- Add a private LAN debug stream with raw iRacing frames, interpreted overlay models, performance, and errors. Preserve raw session context for replay and record post-session processing evidence.
+- Improve standings, relative, gap history, session clocks, track maps, radar, and pit-service displays using live capture and deterministic playback evidence. Add rings and rows map options, pit rejoin, and an opt-in SteamVR Flags pilot.
+- Bring forward opt-in Fuel V2 strategy development with simulation coverage for mixed race lengths, cautions, multiclass pace, different fuel services, and spotter context. Record the separate spectator strategy proposal for competitor timing and observed stints.
+- Retain the local Overlay Bridge workbenches and release gates for paired team telemetry. Preserve prior settings, history, and raw-capture formats and keep portable Windows and MSI upgrade checks in CI.
 ```
 
 ## Next Planned Milestone

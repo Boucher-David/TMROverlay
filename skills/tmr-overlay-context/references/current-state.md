@@ -1,10 +1,10 @@
 # Current State
 
-Last updated: 2026-07-18
+Last updated: 2026-12-13
 
 ## Project Goal
 
-`tmrOverlay` is being built as a Windows-native iRacing companion. The product direction has shifted from always-on raw capture toward live telemetry analysis plus compact historical session summaries. Raw capture remains available as an opt-in diagnostic/development mode.
+`tmrOverlay` uses a Windows tray collector for iRacing and a browser-based Pit Wall for race timing and strategy. It keeps compact historical session summaries and supports opt-in raw capture for diagnostics and development.
 
 ## Implemented So Far
 
@@ -28,13 +28,19 @@ Last updated: 2026-07-18
 
 - `src/TmrOverlay.App/Shell/NotifyIconApplicationContext.cs`
   - owns the tray icon
+  - opens Pit Wall in the browser on startup and on tray double-click
+  - loads the legacy native overlay manager only when the desktop workspace is chosen or the browser cannot open
   - exposes:
     - open latest capture
     - open capture root
     - open logs
     - create diagnostics bundle
     - exit
-  - shows the overlay form on startup
+
+- `src/TmrOverlay.App/Overlays/BrowserSources/Assets/`
+  - hosts the Pit Wall panel catalogue, layout controls, setup, and shared panel renderers
+  - renders workspace panels from one batch of models tied to the same collected snapshot
+  - saves panel arrangements in the browser and sends units, raw capture, and LAN debugging changes to the local collector
 
 ### On-screen feedback
 
@@ -64,8 +70,8 @@ Last updated: 2026-07-18
 - `src/TmrOverlay.App/Overlays/SettingsPanel/`
   - wide 1240x680 settings window with a WinForms Design V2 shell, TMR logo, `Tech Mates Racing Overlay` title bar, outrun-style sidebar tabs, and card-style settings regions so the Windows main app can be compared directly against browser review and localhost behavior
   - the settings window is recentered whenever it opens and does not persist user-dragged placement between runs
-  - opens on startup and can be reopened from the tray menu
-  - acts as the main UI; clicking its `X` or otherwise closing it through the user close path exits the application instead of hiding the app to the tray
+  - opens from Legacy Desktop Workspace in the tray menu or when browser startup is unavailable
+  - closing the optional Windows settings window through its user close path exits the application
   - uses normal desktop/taskbar/Alt+Tab behavior by default, but temporarily promotes itself above product overlays while active so Settings remains clickable; product overlays keep their own always-on-top setting and remain click-through/no-activate where appropriate
   - sidebar tabs include General, user-facing overlay tabs ordered by common race workflow, and Support last
   - General exposes a metric/imperial unit selector; user-facing font selection stays hidden while native/browser/localhost parity remains a theme-level concern

@@ -151,6 +151,57 @@ test('composes independent overlay panels, moves and resizes them, and restores 
   await expect(rows.locator('iframe')).toBeVisible();
 });
 
+test('fits all weather columns inside the Pit Wall panel after resizing', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`${server.baseUrl}/overlays/pit-wall?preview=race&layout=race-analysis`);
+  const weather = page.frameLocator('iframe[title="Session / Weather"]');
+  const clock = weather.locator('.metric').filter({ has: weather.getByText('Clock', { exact: true }) });
+  const lastClockCell = clock.locator('.value-segment').last();
+  await expect(lastClockCell).toContainText('Total');
+  await expect(lastClockCell).toBeInViewport({ ratio: 0.99 });
+
+  await page.getByRole('button', { name: 'Edit layout' }).click();
+  const resize = page.getByRole('button', { name: 'Resize Session / Weather' });
+  await resize.press('ArrowLeft');
+  await resize.press('ArrowLeft');
+  await expect(lastClockCell).toBeInViewport({ ratio: 0.99 });
+
+  await page.setViewportSize({ width: 380, height: 900 });
+  await lastClockCell.scrollIntoViewIfNeeded();
+  await expect(lastClockCell).toBeInViewport({ ratio: 0.99 });
+});
+
+test('captures panel render timing and errors with their Pit Wall model provenance', async ({ page }) => {
+  let report;
+  await page.addInitScript(() => {
+    if (location.pathname.endsWith('/gap-to-leader')) {
+      CanvasRenderingContext2D.prototype.clearRect = () => { throw new RangeError('Synthetic renderer error'); };
+    }
+  });
+  await page.route('**/api/overlay-model/pit-wall?*', async route => {
+    const response = await route.fetch();
+    const payload = await response.json();
+    await route.fulfill({ response, json: { ...payload, captureDiagnostics: true, telemetrySequence: 123 } });
+  });
+  await page.route(url => url.pathname === '/api/pit-wall/diagnostics', async route => {
+    report = route.request().postDataJSON();
+    await route.fulfill({ json: { ok: true } });
+  });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`${server.baseUrl}/overlays/pit-wall?preview=race&layout=race-analysis`);
+  await expect.poll(() => report?.panels?.find(panel => panel.panelId === 'gap-to-leader')?.lastError).toBe('RangeError');
+  const weather = report.panels.find(panel => panel.panelId === 'session-weather');
+  expect(report.telemetrySequence).toBe(123);
+  expect(report.generatedAtUtc).toBeTruthy();
+  expect(report.devicePixelRatio).toBeGreaterThan(0);
+  expect(report.modelFetch.count).toBeGreaterThan(0);
+  expect(report.workspaceRender.count).toBeGreaterThan(0);
+  expect(weather.render.count).toBeGreaterThan(0);
+  expect(weather.width).toBeGreaterThan(0);
+  expect(weather.contentWidth).toBeGreaterThan(0);
+  expect(weather.generatedAtUtc).toBeTruthy();
+});
+
 test('collector setup shows current units and capture controls and applies changes', async ({ page }) => {
   let units = 'Metric';
   let rawCapture = false;

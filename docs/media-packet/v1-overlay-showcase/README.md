@@ -1,6 +1,6 @@
 # TmrOverlay V1 Overlay Showcase
 
-This folder is a shareable media packet for teammates and product review. It uses curated, feature-rich browser-review states, including real-derived scenarios when available, but it is separate from screenshot validation artifacts and should not be treated as browser/native/localhost parity proof.
+This packet shows Pit Wall, standalone overlays, and the legacy desktop settings for teammates and product review. It uses browser-review scenarios, including real-derived examples where available. Browser, localhost, and Windows parity evidence is collected in the separate screenshot validation suite.
 
 Source screenshots come from the deterministic browser-review screenshot suite. Refresh this packet after regenerating and validating browser-review screenshots:
 
@@ -12,6 +12,8 @@ npm run media:packet
 
 | Item | Image | Shows |
 | --- | --- | --- |
+| Pit Wall | [app/00-pit-wall.png](app/00-pit-wall.png) | Browser startup workspace with multiclass timing, watched-car context, pit service, and recent events. |
+| Pit Wall Race Analysis | [app/00-pit-wall-race-analysis.png](app/00-pit-wall-race-analysis.png) | Configurable race layout with gap history, track map, weather, and fuel panels. |
 | Settings - General | [app/01-settings-general.png](app/01-settings-general.png) | Shared units, update status, and deterministic preview controls. |
 | Settings - Standings | [app/02-settings-standings.png](app/02-settings-standings.png) | Standings overlay visibility, sizing, browser source, and preview controls. |
 | Settings - Relative | [app/03-settings-relative.png](app/03-settings-relative.png) | Relative overlay visibility, row count, sizing, browser source, and preview controls. |

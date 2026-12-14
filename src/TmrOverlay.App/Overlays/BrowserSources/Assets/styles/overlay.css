@@ -185,16 +185,18 @@
     }
 
     body.fuel-calculator-page .overlay {
-      width: min(503px, calc(100vw - 16px));
-      height: min(var(--fuel-content-height, 315px), calc(100vh - 16px));
+      width: 503px;
+      height: var(--fuel-content-height, 315px);
+      max-height: calc(100vh - 16px);
       min-width: 0;
     }
 
     body.fuel-calculator-page .overlay.laps-workbench {
       --tmr-metric-label-column-width: 220px;
       --tmr-metric-row-segmented-height: 43px;
-      width: min(1500px, calc(100vw - 16px));
+      width: 1500px;
       height: var(--fuel-content-height, 540px);
+      max-height: none;
     }
 
     /* The V2 composition is intended to become the product overlay. Its
@@ -203,23 +205,25 @@
        That keeps this production-shaped review surface from drifting into a
        browser-only workbench layout. */
     body.fuel-calculator-page .overlay.fuel-v2-comparison {
-      width: min(var(--tmr-metric-fuel-v2-workbench-width), calc(100vw - 16px));
+      width: var(--tmr-metric-fuel-v2-workbench-width);
       height: auto;
+      max-height: none;
     }
 
     body.fuel-calculator-page .overlay.fuel-non-race {
-      height: min(var(--fuel-content-height, var(--tmr-metric-fuel-non-race-height)), calc(100vh - 16px));
+      height: var(--fuel-content-height, var(--tmr-metric-fuel-non-race-height));
+      max-height: calc(100vh - 16px);
     }
 
     body.relative-page .overlay {
-      width: min(var(--relative-overlay-width, 360px), calc(100vw - 16px));
+      width: var(--relative-overlay-width, 360px);
       height: var(--relative-overlay-height, auto);
       max-height: calc(100vh - 16px);
       min-width: 0;
     }
 
     body.standings-page .overlay {
-      width: min(var(--table-overlay-width, 360px), calc(100vw - 16px));
+      width: var(--table-overlay-width, 360px);
       min-width: 0;
     }
 
@@ -229,13 +233,13 @@
     }
 
     body.session-weather-page .overlay {
-      width: min(var(--simple-telemetry-overlay-width, var(--tmr-metric-min-simple-width)), calc(100vw - 16px));
+      width: var(--simple-telemetry-overlay-width, var(--tmr-metric-min-simple-width));
       height: var(--simple-telemetry-overlay-height, auto);
       min-width: 0;
     }
 
     body.pit-service-page .overlay {
-      width: min(var(--simple-telemetry-overlay-width, 530px), calc(100vw - 16px));
+      width: var(--simple-telemetry-overlay-width, 530px);
       height: var(--simple-telemetry-overlay-height, auto);
       min-width: 0;
     }
@@ -1120,8 +1124,10 @@
 
     .model-graph-panel {
       min-width: min(520px, var(--gap-panel-width, 620px));
-      width: min(var(--gap-panel-width, 620px), calc(100vw - 48px));
-      height: min(var(--gap-panel-height, 275px), calc(100vh - 120px));
+      width: var(--gap-panel-width, 620px);
+      max-width: calc(100vw - 48px);
+      height: var(--gap-panel-height, 275px);
+      max-height: calc(100vh - 120px);
       min-height: 255px;
       border: 1px solid var(--tmr-border-muted);
       border-radius: 5px;
@@ -1615,6 +1621,13 @@
       padding: 0;
       overflow: auto;
       background: transparent;
+    }
+
+    body.pit-wall-embedded .overlay,
+    body.pit-wall-embedded.fuel-calculator-page .overlay,
+    body.pit-wall-embedded .model-graph-panel {
+      max-width: none;
+      max-height: none;
     }
 
     .pit-wall-panel {

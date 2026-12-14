@@ -44,10 +44,11 @@ internal static class LanTelemetryPage
           const cropImage = document.querySelector('#crop-image');
           const fields = { char: ['getUint8', 1], bool: ['getUint8', 1], int: ['getInt32', 4], bitfield: ['getUint32', 4], float: ['getFloat32', 4], double: ['getFloat64', 8] };
           let current = {};
+          let displayedModels = {};
           function show(id, value) {
             document.querySelector(`#${id}`).textContent = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
           }
-          function performanceSummary(performance) {
+          function performanceSummary(performance, workspaces) {
             const cpu = performance?.process?.cpu;
             const lines = [cpu
               ? `TmrOverlay CPU  ${cpu.percentOfOneLogicalProcessor.toFixed(1)}% of one logical processor over ${cpu.sampleWindowSeconds.toFixed(1)} s`
@@ -56,6 +57,20 @@ internal static class LanTelemetryPage
             if (vr?.last != null) lines.push(`SteamVR worker  ${vr.last.toFixed(1)}% of one logical processor (last sample)`);
             const lan = performance?.metrics?.find(metric => metric.id === 'lan_debug.snapshot');
             if (lan) lines.push(`LAN feed build  ${lan.p95Milliseconds.toFixed(2)} ms p95 over recent snapshots`);
+            const report = workspaces?.find(workspace => workspace.report)?.report;
+            if (report) {
+              const describe = timing => timing?.count
+                ? `${(timing.totalMilliseconds / timing.count).toFixed(2)} ms mean · ${timing.maximumMilliseconds.toFixed(2)} ms max · ${timing.count} samples`
+                : 'Waiting for samples';
+              lines.push(`Pit Wall render  ${describe(report.workspaceRender)}`);
+              lines.push(`Pit Wall model fetch  ${describe(report.modelFetch)}`);
+              if (report.longTasks) lines.push(`Browser long tasks  ${report.longTasks.count}`);
+              for (const panel of report.panels) {
+                if (panel.render?.count || panel.errorCount) {
+                  lines.push(`${panel.panelId}  ${describe(panel.render)}${panel.errorCount ? ` · ${panel.errorCount} errors (${panel.lastError})` : ''}`);
+                }
+              }
+            }
             return lines.join('\n');
           }
           function decodeRaw(raw) {
@@ -86,7 +101,7 @@ internal static class LanTelemetryPage
             cropStatus.textContent = '';
           }
           overlays.addEventListener('change', () => {
-            show('model', current.overlayModels?.[overlays.value] ?? {});
+            show('model', displayedModels[overlays.value] ?? {});
             clearCrop();
           });
           document.querySelector('#load-crop').addEventListener('click', async () => {
@@ -113,10 +128,10 @@ internal static class LanTelemetryPage
             }
           });
           async function poll() {
-            if (!token) { status.textContent = 'Open the full URL copied from Windows Settings.'; return; }
+            if (!token) { status.textContent = 'Open the full debug link copied from Pit Wall Setup.'; return; }
             try {
               const response = await fetch('/api/live', { headers: { Authorization: `Bearer ${token}` } });
-              if (response.status === 401) { status.textContent = 'This link has expired. Copy the current URL from Windows Settings.'; return; }
+              if (response.status === 401) { status.textContent = 'This link has expired. Copy the current debug link from Pit Wall Setup.'; return; }
               if (!response.ok) {
                 status.textContent = `Windows responded with HTTP ${response.status}. Retrying…`;
                 setTimeout(poll, 1000);
@@ -135,16 +150,33 @@ internal static class LanTelemetryPage
               status.textContent = [state, ...ticks].join(' · ');
               show('raw', decodeRaw(current.raw));
               show('live', current.live.latestSample ?? current.live);
-              show('performance', performanceSummary(current.diagnostics?.performance));
-              show('diagnostics', current.diagnostics);
-              const keys = Object.keys(current.overlayModels);
+              const workspaces = current.pitWallWorkspaces || [];
+              show('performance', performanceSummary(current.diagnostics?.performance, workspaces));
+              show('diagnostics', {
+                ...current.diagnostics,
+                pitWall: workspaces.map(({ clientId, served, report, reportReceivedAtUtc }) => ({
+                  clientId, generatedAtUtc: served.generatedAtUtc, telemetrySequence: served.telemetrySequence,
+                  sessionTick: served.sessionTick, panelErrors: served.panelErrors, report, reportReceivedAtUtc
+                }))
+              });
+              displayedModels = { ...current.overlayModels };
+              for (const { clientId, served } of workspaces) {
+                const matches = { ...served.panels, 'pit-wall': served.workspaceModel };
+                for (const [panelId, model] of Object.entries(matches)) {
+                  displayedModels[`pit-wall/${clientId}/${panelId}`] = {
+                    label: `Pit Wall · ${panelId} (${clientId})`, model, generatedAtUtc: served.generatedAtUtc,
+                    telemetrySequence: served.telemetrySequence, sessionTick: served.sessionTick
+                  };
+                }
+              }
+              const keys = Object.keys(displayedModels);
               if (keys.join('|') !== Array.from(overlays.options, option => option.value).join('|')) {
                 const selected = overlays.value;
-                overlays.replaceChildren(...keys.map(key => new Option(current.overlayModels[key].model.title, key)));
+                overlays.replaceChildren(...keys.map(key => new Option(displayedModels[key].label || displayedModels[key].model.title, key)));
                 if (keys.includes(selected)) overlays.value = selected;
                 if (overlays.value !== selected) clearCrop();
               }
-              show('model', current.overlayModels[overlays.value] ?? {});
+              show('model', displayedModels[overlays.value] ?? {});
             } catch {
               status.textContent = 'Waiting for the Windows link to reconnect…';
             }

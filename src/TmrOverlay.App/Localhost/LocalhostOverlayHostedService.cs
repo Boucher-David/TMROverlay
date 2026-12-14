@@ -261,6 +261,13 @@ internal sealed class LocalhostOverlayHostedService : IHostedService
                 return;
             }
 
+            if (string.Equals(requestPath.TrimEnd('/'), "/api/pit-wall/diagnostics", StringComparison.OrdinalIgnoreCase))
+            {
+                route = "pit_wall_diagnostics";
+                statusCode = (int)await HandlePitWallDiagnosticsAsync(context, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
             AddCorsHeaders(context.Response);
             if (string.Equals(requestMethod, "OPTIONS", StringComparison.OrdinalIgnoreCase))
             {
@@ -350,19 +357,38 @@ internal sealed class LocalhostOverlayHostedService : IHostedService
                 if (built)
                 {
                     object response = modelResponse;
-                    if (requestedPanels.Count > 0)
+                    var workspaceClient = overlayPage.Id == PitWallBrowserSource.Id
+                        ? PitWallClientId(context.Request) : null;
+                    if (requestedPanels.Count > 0 || workspaceClient is not null)
                     {
                         var panels = new Dictionary<string, BrowserOverlayDisplayModel>(StringComparer.Ordinal);
+                        var panelErrors = new Dictionary<string, string>(StringComparer.Ordinal);
                         foreach (var panel in requestedPanels)
                         {
-                            if (_browserModelFactory.TryBuildPitWallPanel(panel.Id, panel.OverlayId!, modelSnapshot,
-                                modelSettings, now, out var panelResponse))
+                            try
                             {
-                                panels.Add(panel.Id, panelResponse.Model);
+                                if (_browserModelFactory.TryBuildPitWallPanel(panel.Id, panel.OverlayId!, modelSnapshot,
+                                    modelSettings, now, out var panelResponse))
+                                {
+                                    panels.Add(panel.Id, panelResponse.Model);
+                                }
+                            }
+                            catch (Exception exception)
+                            {
+                                panelErrors.Add(panel.Id, exception.GetType().Name);
                             }
                         }
 
-                        response = new { modelResponse.GeneratedAtUtc, modelResponse.Model, Panels = panels };
+                        var captureDiagnostics = workspaceClient is not null && _lanTelemetryShare?.Url is not null;
+                        if (captureDiagnostics)
+                        {
+                            _state.PitWall.RecordBatch(workspaceClient!, new PitWallServedBatch(
+                                modelResponse.GeneratedAtUtc, modelSnapshot.Sequence, modelSnapshot.LatestSample?.SessionTick,
+                                modelResponse.Model, panels, panelErrors));
+                        }
+                        response = new { modelResponse.GeneratedAtUtc, modelResponse.Model, Panels = panels,
+                            PanelErrors = panelErrors, TelemetrySequence = modelSnapshot.Sequence,
+                            CaptureDiagnostics = captureDiagnostics };
                     }
 
                     await WriteJsonAsync(context.Response, HttpStatusCode.OK, response, cancellationToken).ConfigureAwait(false);
@@ -838,9 +864,7 @@ internal sealed class LocalhostOverlayHostedService : IHostedService
     private async Task<HttpStatusCode> HandlePitWallSetupAsync(HttpListenerContext context, CancellationToken cancellationToken)
     {
         var request = context.Request;
-        var origin = request.Headers["Origin"];
-        if (!request.IsLocal || request.Headers["X-TMR-Workspace"] != "pit-wall"
-            || (origin is not null && !string.Equals(origin, request.Url?.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase)))
+        if (!IsLocalPitWallRequest(request))
         {
             await WriteJsonAsync(context.Response, HttpStatusCode.Forbidden, new { error = "Open Pit Wall on the Windows computer." }, cancellationToken).ConfigureAwait(false);
             return HttpStatusCode.Forbidden;
@@ -899,6 +923,35 @@ internal sealed class LocalhostOverlayHostedService : IHostedService
         }, cancellationToken).ConfigureAwait(false);
         return status;
     }
+
+    private async Task<HttpStatusCode> HandlePitWallDiagnosticsAsync(HttpListenerContext context, CancellationToken cancellationToken)
+    {
+        var request = context.Request;
+        var clientId = PitWallClientId(request);
+        var status = request.HttpMethod != "POST" ? HttpStatusCode.MethodNotAllowed
+            : clientId is null || _lanTelemetryShare?.Url is null ? HttpStatusCode.Forbidden : HttpStatusCode.BadRequest;
+        if (status == HttpStatusCode.BadRequest && request.ContentLength64 is > 0 and <= 16384
+            && request.ContentType?.StartsWith("application/json", StringComparison.OrdinalIgnoreCase) == true
+            && await ReadJsonBodyAsync<PitWallBrowserReport>(request, cancellationToken).ConfigureAwait(false) is { } report
+            && _state.PitWall.TryRecordReport(clientId!, report, DateTimeOffset.UtcNow))
+        {
+            status = HttpStatusCode.OK;
+        }
+
+        await WriteJsonAsync(context.Response, status, new { ok = status == HttpStatusCode.OK }, cancellationToken).ConfigureAwait(false);
+        return status;
+    }
+
+    private static bool IsLocalPitWallRequest(HttpListenerRequest request)
+    {
+        var origin = request.Headers["Origin"];
+        return request.IsLocal && request.Headers["X-TMR-Workspace"] == "pit-wall"
+            && (origin is null || string.Equals(origin, request.Url?.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string? PitWallClientId(HttpListenerRequest request) =>
+        IsLocalPitWallRequest(request) && request.Headers["X-TMR-Client"] is { Length: > 0 and <= 80 } id
+            && id.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_') ? id : null;
 
     private sealed record PitWallSetupChange(string? UnitSystem, bool? RawCapture, bool? LanSharing);
 

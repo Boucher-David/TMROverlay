@@ -394,7 +394,8 @@ export function renderOverlayHtml(name) {
     .replace('{{MODULE_SCRIPT}}', assetText(`modules/${page.module}.js`))
     .replace('{{PIT_WALL_PANELS}}', () => assetText('contracts/pit-wall-panels.json'))
     .replace('{{PIT_WALL_LAYOUT}}', () => assetText('scripts/pit-wall-layout.js'))
-    .replace('{{PIT_WALL_SETUP}}', () => assetText('scripts/pit-wall-setup.js'));
+    .replace('{{PIT_WALL_SETUP}}', () => assetText('scripts/pit-wall-setup.js'))
+    .replace('{{PIT_WALL_DIAGNOSTICS}}', () => assetText('scripts/pit-wall-diagnostics.js'));
 
   return assetText('templates/overlay.html')
     .replaceAll('{{TITLE}}', page.title)

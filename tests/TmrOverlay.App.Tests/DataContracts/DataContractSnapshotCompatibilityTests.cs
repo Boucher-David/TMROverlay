@@ -535,6 +535,7 @@ public sealed class DataContractSnapshotCompatibilityTests
             };
             var service = new HistoryMaintenanceService(
                 options,
+                new SessionHistoryStore(options),
                 new AppEventRecorder(storage),
                 NullLogger<HistoryMaintenanceService>.Instance);
 

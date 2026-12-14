@@ -87,7 +87,8 @@ public sealed class BrowserOverlayPageRendererTests
             Assert.Contains("\"refreshIntervalMilliseconds\":100", html);
             Assert.Contains("primitive?.kind", html);
             Assert.Contains("rgba(${red},${green},${blue},${alpha.toFixed(3)})", html);
-            Assert.Contains("aria-label=\"Track map\"", html);
+            Assert.Contains("aria-label=\"${escapeHtml(description)}\"", html);
+            Assert.Contains("'Track map'", html);
         }
         if (expectedId == "flags")
         {

@@ -13,7 +13,7 @@ internal sealed class SessionHistoryStore
     };
 
     private readonly SessionHistoryOptions _options;
-    private readonly SemaphoreSlim _writeSemaphore = new(1, 1);
+    internal SemaphoreSlim WriteLock { get; } = new(1, 1);
 
     public SessionHistoryStore(SessionHistoryOptions options)
     {
@@ -37,7 +37,7 @@ internal sealed class SessionHistoryStore
             return;
         }
 
-        await _writeSemaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await WriteLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             var sessionDirectory = GetSessionDirectory(summary);
@@ -71,8 +71,9 @@ internal sealed class SessionHistoryStore
             {
                 if (recover && !summaryExists && !hasRecoveryReceipt)
                 {
-                    aggregate!.UntrackedSessionsThroughUtc = untrackedThroughUtc;
-                    (aggregate!.RecoveredCaptureIds ??= []).Add(summary.SourceCaptureId);
+                    aggregate!.AggregateVersion = HistoricalDataVersions.AggregateVersion;
+                    aggregate.UntrackedSessionsThroughUtc = untrackedThroughUtc;
+                    (aggregate.RecoveredCaptureIds ??= []).Add(summary.SourceCaptureId);
                     await WriteAtomicallyAsync(aggregatePath, aggregate, cancellationToken).ConfigureAwait(false);
                 }
 
@@ -102,7 +103,7 @@ internal sealed class SessionHistoryStore
         }
         finally
         {
-            _writeSemaphore.Release();
+            WriteLock.Release();
         }
     }
 
@@ -128,10 +129,7 @@ internal sealed class SessionHistoryStore
             }
         }
 
-        var aggregate = SessionHistoryAggregateBuilder.Rebuild(summaries, DateTimeOffset.UtcNow);
-        aggregate.RecoveredCaptureIds = summaries.Select(summary => summary.SourceCaptureId)
-            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        return aggregate;
+        return SessionHistoryAggregateBuilder.Rebuild(summaries, DateTimeOffset.UtcNow);
     }
 
     internal static async Task WriteAtomicallyAsync<T>(string path, T document, CancellationToken cancellationToken)
@@ -200,7 +198,7 @@ internal sealed class SessionHistoryStore
             .ConfigureAwait(false);
     }
 
-    private static async Task<HistoricalSessionAggregate?> ReadAggregateAsync(
+    internal static async Task<HistoricalSessionAggregate?> ReadAggregateAsync(
         string aggregatePath,
         CancellationToken cancellationToken)
     {
@@ -209,15 +207,22 @@ internal sealed class SessionHistoryStore
             return null;
         }
 
-        await using var stream = File.OpenRead(aggregatePath);
-        var aggregate = await JsonSerializer.DeserializeAsync<HistoricalSessionAggregate>(
-                stream,
-                JsonOptions,
-                cancellationToken)
-            .ConfigureAwait(false);
-        return aggregate?.AggregateVersion == HistoricalDataVersions.AggregateVersion
-            ? aggregate
-            : null;
+        try
+        {
+            await using var stream = File.OpenRead(aggregatePath);
+            var aggregate = await JsonSerializer.DeserializeAsync<HistoricalSessionAggregate>(
+                    stream,
+                    JsonOptions,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            return HistoricalDataVersions.SupportsAggregateVersion(aggregate?.AggregateVersion)
+                ? aggregate
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private static async Task<HistoricalCarRadarCalibrationAggregate?> ReadCarRadarCalibrationAggregateAsync(

@@ -7,6 +7,8 @@ import { JSDOM } from 'jsdom';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const overlayShellPath = resolve(repoRoot, 'src/TmrOverlay.App/Overlays/BrowserSources/Assets/scripts/overlay-shell.js');
+const overlayGeometryPath = resolve(repoRoot, 'src/TmrOverlay.App/Overlays/BrowserSources/Assets/contracts/overlay-geometry.json');
+const overlayGeometry = JSON.parse(readFileSync(overlayGeometryPath, 'utf8'));
 const openHarnesses = [];
 
 afterEach(() => {
@@ -248,8 +250,7 @@ function overlayShellSource(page, geometry) {
       ...page
     }))
     .replace('{{GEOMETRY_JSON}}', JSON.stringify({
-      gapGraph: {},
-      metricRows: {},
+      ...overlayGeometry,
       ...geometry
     }))
     .replace('{{MODULE_SCRIPT}}', `

@@ -97,6 +97,16 @@ evidence is newly classified history. Its separate `compatibility/` fixture is
 a frozen format-6 classified summary with direct pit-route evidence; it is a
 reader regression input, not a claim that the v1.3.0 release wrote format 6.
 
+## v1.3.0 Session History Recovery
+
+The v1.3.0 [history schema](../fixtures/data-contracts/v1.3.0/schemas/history.txt)
+records version-4 aggregates with applied source capture IDs. Version-3
+aggregates remain readable, including earlier baselines. When finalized
+telemetry is saved or recovered, the history writer persists the updated total
+and its capture receipt together. An aggregate carried forward from version 3
+keeps its original cutoff for entries that have no individual receipt. See
+[history data evolution](history-data-evolution.md) for startup maintenance.
+
 ## v1.3.0 Overlay Bridge Authority
 
 `v1.3.0` adds the first Overlay Bridge durable contract snapshot under

@@ -21,6 +21,7 @@ internal sealed class HistoryMaintenanceService : IHostedService, IDisposable
     private static readonly IReadOnlyList<IHistorySummaryMigration> SummaryMigrations = [];
 
     private readonly SessionHistoryOptions _options;
+    private readonly SessionHistoryStore _store;
     private readonly AppEventRecorder _events;
     private readonly ILogger<HistoryMaintenanceService> _logger;
     private readonly CancellationTokenSource _maintenanceCancellation = new();
@@ -28,10 +29,12 @@ internal sealed class HistoryMaintenanceService : IHostedService, IDisposable
 
     public HistoryMaintenanceService(
         SessionHistoryOptions options,
+        SessionHistoryStore store,
         AppEventRecorder events,
         ILogger<HistoryMaintenanceService> logger)
     {
         _options = options;
+        _store = store;
         _events = events;
         _logger = logger;
     }
@@ -95,6 +98,19 @@ internal sealed class HistoryMaintenanceService : IHostedService, IDisposable
             return null;
         }
 
+        await _store.WriteLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await RunLockedAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _store.WriteLock.Release();
+        }
+    }
+
+    private async Task<HistoryMaintenanceManifest> RunLockedAsync(CancellationToken cancellationToken)
+    {
         var runAtUtc = DateTimeOffset.UtcNow;
         var files = new List<HistoryMaintenanceFileResult>();
         var compatibleSummariesBySessionDirectory = new Dictionary<string, List<HistoricalSessionSummary>>(StringComparer.OrdinalIgnoreCase);
@@ -176,8 +192,17 @@ internal sealed class HistoryMaintenanceService : IHostedService, IDisposable
         foreach (var session in compatibleSummariesBySessionDirectory.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var aggregate = SessionHistoryAggregateBuilder.Rebuild(session.Value, runAtUtc);
             var aggregatePath = Path.Combine(session.Key, "aggregate.json");
+            var existing = await SessionHistoryStore.ReadAggregateAsync(aggregatePath, cancellationToken).ConfigureAwait(false);
+            if (existing is { UntrackedSessionsThroughUtc: { } legacyCutoff }
+                && legacyCutoff > DateTimeOffset.MinValue
+                && (existing.RecoveredCaptureIds?.Count ?? 0) < existing.SessionCount)
+            {
+                // Migration may preserve totals for legacy sessions whose individual summaries are gone.
+                continue;
+            }
+
+            var aggregate = SessionHistoryAggregateBuilder.Rebuild(session.Value, runAtUtc);
             await WriteTextAtomicAsync(
                     aggregatePath,
                     JsonSerializer.Serialize(aggregate, JsonOptions),

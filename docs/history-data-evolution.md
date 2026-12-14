@@ -162,7 +162,14 @@ The current implementation is intentionally narrow:
 - `aggregate.json` is rebuilt from all compatible summaries in each car/track/session folder
 - corrupt, unsupported, or future-version summaries are skipped and recorded in the maintenance manifest
 - `SessionHistoryQueryService` rejects incompatible aggregate versions instead of feeding them to overlays
-- `aggregateVersion = 3` keeps combo aggregates track/session scoped and removes radar calibration from `aggregate.json`
+- `aggregateVersion = 4` keeps the track/session scope of version 3 and adds
+  `recoveredCaptureIds` for applied capture contributions and
+  `untrackedSessionsThroughUtc` for the fixed cutoff of any retained legacy
+  totals. The app reads version 3 directly and writes version 4 on the next
+  aggregate write. A complete rebuild records the source IDs of the rebuilt
+  summaries. Once recovery preserves an older total with missing source
+  summaries, startup maintenance keeps that total until its contributions can
+  be accounted for. The summary, collection model, and analysis versions are unchanged.
 - car radar body-size calibration is stored separately at `history/user/cars/{carKey}/radar-calibration.json`, versioned by `carRadarCalibrationAggregateVersion`
 - diagnostics bundles include `history/user/.maintenance/manifest.json` when present
 - Fuel V2 diagnostics can now promote compact derived evidence into

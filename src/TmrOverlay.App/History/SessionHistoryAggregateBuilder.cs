@@ -8,12 +8,15 @@ internal static class SessionHistoryAggregateBuilder
         IEnumerable<HistoricalSessionSummary> summaries,
         DateTimeOffset updatedAtUtc)
     {
-        var aggregate = new HistoricalSessionAggregate();
+        var aggregate = new HistoricalSessionAggregate { UntrackedSessionsThroughUtc = DateTimeOffset.MinValue };
+        var captureIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var summary in summaries.OrderBy(summary => summary.StartedAtUtc))
         {
             AddSummary(aggregate, summary, updatedAtUtc);
+            captureIds.Add(summary.SourceCaptureId);
         }
 
+        aggregate.RecoveredCaptureIds = captureIds.ToList();
         return aggregate;
     }
 

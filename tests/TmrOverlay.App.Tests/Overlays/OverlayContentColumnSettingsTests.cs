@@ -897,13 +897,15 @@ public sealed class OverlayContentColumnSettingsTests
             width => Assert.Equal(60, width),
             width => Assert.Equal(70, width),
             width => Assert.Equal(70, width),
-            width => Assert.Equal(48, width));
+            width => Assert.Equal(48, width),
+            width => Assert.Equal(108, width));
         Assert.Collection(
             OverlayContentColumnSettings.Relative.Columns.Select(column => column.DefaultWidth),
             width => Assert.Equal(48, width),
             width => Assert.Equal(240, width),
             width => Assert.Equal(70, width),
-            width => Assert.Equal(48, width));
+            width => Assert.Equal(48, width),
+            width => Assert.Equal(108, width));
     }
 
     [Fact]

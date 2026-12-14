@@ -59,6 +59,7 @@ public sealed class PostSessionArtifactRecoveryTests
                 Directory.CreateDirectory(directoryInHistory);
                 var aggregate = new HistoricalSessionAggregate
                 {
+                    AggregateVersion = HistoricalDataVersions.AggregateVersionWithoutCaptureReceipts,
                     SessionCount = 3,
                     BaselineSessionCount = 1,
                     UpdatedAtUtc = started.AddDays(1)
@@ -66,18 +67,24 @@ public sealed class PostSessionArtifactRecoveryTests
                 aggregate.FuelPerLapLiters.Add(1.5d);
                 File.WriteAllText(Path.Combine(directoryInHistory, "aggregate.json"),
                     JsonSerializer.Serialize(aggregate, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+                Assert.Equal(3, new SessionHistoryQueryService(historyOptions).Lookup(summary.Combo).UserAggregate?.SessionCount);
             }
 
             for (var restart = 0; restart < 2; restart++)
             {
+                var history = new SessionHistoryStore(historyOptions);
+                using var maintenance = new HistoryMaintenanceService(historyOptions, history,
+                    new AppEventRecorder(storage), NullLogger<HistoryMaintenanceService>.Instance);
+                await maintenance.RunAsync(CancellationToken.None);
                 var analysis = new PostRaceAnalysisStore(historyOptions, analysisOptions);
                 var pipeline = new PostRaceAnalysisPipeline(analysis, new AppEventRecorder(storage),
                     NullLogger<PostRaceAnalysisPipeline>.Instance);
                 await PostSessionArtifactRecovery.RecoverSavedResultsAsync(storage.CaptureRoot,
-                    new SessionHistoryStore(historyOptions), pipeline, new TrackMapStore(storage),
+                    history, pipeline, new TrackMapStore(storage),
                     recoverTrackMaps: true, NullLogger.Instance, CancellationToken.None);
                 var restored = new SessionHistoryQueryService(historyOptions).Lookup(summary.Combo).UserAggregate;
                 Assert.NotNull(restored);
+                Assert.Equal(HistoricalDataVersions.AggregateVersion, restored.AggregateVersion);
                 Assert.Equal(legacyAggregateOnly ? 3 : 1, restored.SessionCount);
                 Assert.Equal(legacyAggregateOnly ? 1 : 0, restored.FuelPerLapLiters.SampleCount);
                 Assert.Single(analysis.LoadRecent(), item => item.SourceId == captureId);

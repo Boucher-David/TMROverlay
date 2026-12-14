@@ -75,7 +75,7 @@ internal sealed class SessionHistoryQueryService
         {
             using var stream = File.OpenRead(path);
             var aggregate = JsonSerializer.Deserialize<HistoricalSessionAggregate>(stream, JsonOptions);
-            return aggregate?.AggregateVersion == HistoricalDataVersions.AggregateVersion
+            return HistoricalDataVersions.SupportsAggregateVersion(aggregate?.AggregateVersion)
                 ? aggregate
                 : null;
         }

@@ -9831,7 +9831,19 @@ internal static class Program
             markerCount = items.Count,
             primitiveCount = primitives.Count,
             mapKind = vector.MapKind,
-            pitRejoin = vector.ShouldRender ? vector.PitRejoin : null,
+            pitRejoin = vector.ShouldRender && vector.PitRejoin is { } rejoin
+                ? new
+                {
+                    progress = rejoin.Progress,
+                    rangeStartProgress = rejoin.RangeStartProgress,
+                    rangeEndProgress = rejoin.RangeEndProgress,
+                    selectedFuelLiters = rejoin.SelectedFuelLiters,
+                    estimatedFuelAddedLiters = rejoin.EstimatedFuelAddedLiters,
+                    timeToExitSeconds = rejoin.TimeToExitSeconds,
+                    source = rejoin.Source,
+                    referenceLapSeconds = rejoin.ReferenceLapSeconds
+                }
+                : null,
             isAvailable = vector.ShouldRender,
             width = vector.SourceWidth,
             height = vector.SourceHeight,

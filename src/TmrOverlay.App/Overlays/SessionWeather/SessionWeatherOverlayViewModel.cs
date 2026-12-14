@@ -109,10 +109,7 @@ internal static class SessionWeatherOverlayViewModel
             Segments = ClockSegments(snapshot)
         };
         var lapsRow = IsRaceSession(session)
-            ? new SimpleTelemetryRowViewModel("Laps", FormatLaps(session, raceProgress, raceProjection))
-            {
-                Segments = LapsSegments(session, raceProgress, raceProjection)
-            }
+            ? BuildLapsRow(session, raceProgress, raceProjection, snapshot.Models.DriverDirectory.PlayerDriver?.IsSpectator == true)
             : null;
         var trackRow = new SimpleTelemetryRowViewModel("Track", FormatTrack(session, unitSystem))
         {
@@ -269,24 +266,20 @@ internal static class SessionWeatherOverlayViewModel
         return value?.IndexOf("race", StringComparison.OrdinalIgnoreCase) >= 0;
     }
 
-    private static string FormatLaps(
+    private static SimpleTelemetryRowViewModel BuildLapsRow(
         LiveSessionModel session,
         LiveRaceProgressModel raceProgress,
-        LiveRaceProjectionModel raceProjection)
+        LiveRaceProjectionModel raceProjection,
+        bool isSpectator)
     {
-        var (remain, total) = LapParts(session, raceProgress, raceProjection);
-        return remain is null && total is null ? "--" : $"{remain ?? "--"} left | {total ?? "--"} total";
-    }
-
-    private static (string? Remaining, string? Total) LapParts(
-        LiveSessionModel session,
-        LiveRaceProgressModel raceProgress,
-        LiveRaceProjectionModel raceProjection)
-    {
-        var isRaceSession = IsRaceSession(session);
         var remain = FormatLapCount(session.SessionLapsRemain);
         var total = FormatLapCount(session.SessionLapsTotal);
-        if (isRaceSession)
+        if (isSpectator)
+        {
+            total ??= FormatEstimatedTotalLaps(raceProjection);
+            remain ??= FormatEstimatedLapCount(LiveRaceProgressProjector.EstimatedLeaderLapsRemaining(raceProgress, raceProjection));
+        }
+        else
         {
             remain ??= FormatEstimatedLapCount(raceProjection.EstimatedTeamLapsRemaining)
                 ?? FormatEstimatedLapCount(raceProgress.RaceLapsRemaining);
@@ -295,7 +288,15 @@ internal static class SessionWeatherOverlayViewModel
                 ?? FormatLapCount(session.RaceLaps);
         }
 
-        return (remain, total);
+        var label = remain is null && total is null ? "--" : $"{remain ?? "--"} left | {total ?? "--"} total";
+        return new SimpleTelemetryRowViewModel("Laps", label)
+        {
+            Segments =
+            [
+                Segment("Remaining", remain, key: OverlayContentColumnSettings.SessionWeatherLapsRemainingBlockId),
+                Segment("Total", total, key: OverlayContentColumnSettings.SessionWeatherLapsTotalBlockId)
+            ]
+        };
     }
 
     private static string? FormatEstimatedLapCount(double? laps)
@@ -495,19 +496,6 @@ internal static class SessionWeatherOverlayViewModel
             Segment("Elapsed", elapsed, key: OverlayContentColumnSettings.SessionWeatherClockElapsedBlockId),
             Segment(remainingLabel, remaining, key: OverlayContentColumnSettings.SessionWeatherClockRemainingBlockId),
             Segment("Total", total, key: OverlayContentColumnSettings.SessionWeatherClockTotalBlockId)
-        ];
-    }
-
-    private static IReadOnlyList<SimpleTelemetryMetricSegmentViewModel> LapsSegments(
-        LiveSessionModel session,
-        LiveRaceProgressModel raceProgress,
-        LiveRaceProjectionModel raceProjection)
-    {
-        var (remaining, total) = LapParts(session, raceProgress, raceProjection);
-        return
-        [
-            Segment("Remaining", remaining, key: OverlayContentColumnSettings.SessionWeatherLapsRemainingBlockId),
-            Segment("Total", total, key: OverlayContentColumnSettings.SessionWeatherLapsTotalBlockId)
         ];
     }
 

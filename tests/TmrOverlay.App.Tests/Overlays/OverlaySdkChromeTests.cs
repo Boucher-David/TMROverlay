@@ -141,6 +141,36 @@ public sealed class OverlaySdkChromeTests
         Assert.Empty(OverlayTimingChrome.SdkHeaderItems(Selected("standings", OverlayChromeSettings.SimClock), invalidClock, "Metric"));
     }
 
+    [Fact]
+    public void TimedRaceHeaderShowsClockAndSelectedLeaderLapEstimate()
+    {
+        var snapshot = Snapshot();
+        snapshot = snapshot with
+        {
+            Context = ParseSession("unlimited", "600 sec"),
+            Models = snapshot.Models with
+            {
+                Session = snapshot.Models.Session with
+                {
+                    SessionState = 4,
+                    SessionTimeRemainSeconds = 509.65d,
+                    SessionTimeTotalSeconds = 600d,
+                    SessionLapsRemain = 32767,
+                    SessionLapsTotal = 32767,
+                    RaceLaps = 2
+                },
+                RaceProgress = LiveRaceProgressModel.Empty with { OverallLeaderProgressLaps = 1.43d },
+                RaceProjection = LiveRaceProjectionModel.Empty with { EstimatedFinishLap = 10d }
+            }
+        };
+        var settings = Selected("standings", OverlayChromeSettings.LapsRemaining);
+
+        var item = Assert.Single(OverlayTimingChrome.SdkHeaderItems(settings, snapshot, "Metric"));
+        Assert.Equal("9 est laps left", item.Value);
+        Assert.Equal("projected-overall-leader-finish", item.Source);
+        Assert.Contains("00:08:30", OverlayTimingChrome.HeaderText(settings, snapshot, "Metric"));
+    }
+
     [Theory]
     [InlineData("standings")]
     [InlineData("relative")]

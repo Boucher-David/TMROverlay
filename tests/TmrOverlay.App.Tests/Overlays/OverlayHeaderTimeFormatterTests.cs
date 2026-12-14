@@ -64,6 +64,19 @@ public sealed class OverlayHeaderTimeFormatterTests
         Assert.Equal(string.Empty, OverlayHeaderTimeFormatter.FormatCompactTimeRemaining(snapshot));
     }
 
+    [Fact]
+    public void FormatTimeRemaining_KeepsTimedClockWithUnlimitedLapSentinelsAndRecordedRaceLaps()
+    {
+        var snapshot = RaceSnapshot(4, 509.65d, 600d, 32767, 32767, "600.0000 sec");
+        snapshot = snapshot with
+        {
+            Models = snapshot.Models with { Session = snapshot.Models.Session with { RaceLaps = 2 } }
+        };
+
+        Assert.Equal("00:08:30", OverlayHeaderTimeFormatter.FormatTimeRemaining(snapshot));
+        Assert.Equal("00:09", OverlayHeaderTimeFormatter.FormatCompactTimeRemaining(snapshot));
+    }
+
     private static LiveTelemetrySnapshot RaceSnapshot(
         int sessionState,
         double sessionTimeRemainSeconds,

@@ -81,6 +81,13 @@ internal static class OverlayTimingChrome
             {
                 Add(OverlayChromeSettings.LapsRemaining, FormattableString.Invariant($"{laps} laps left"), "SessionLapsRemainEx");
             }
+            else if (models.Session.SessionState is >= 4
+                && LiveRaceLapBudgetEstimator.IsTimedRace(snapshot.Context, models.Session)
+                && LiveRaceProgressProjector.EstimatedLeaderLapsRemaining(models.RaceProgress, models.RaceProjection) is { } estimate)
+            {
+                Add(OverlayChromeSettings.LapsRemaining, FormattableString.Invariant($"{estimate:0} est laps left"),
+                    "projected-overall-leader-finish");
+            }
         }
         Add(OverlayChromeSettings.TrackName, hasSessionInfo ? models.Session.TrackDisplayName : null, "WeekendInfo.TrackDisplayName");
         Add(OverlayChromeSettings.Weather, weather.TrackWetness is >= 1 and <= 7 ? weather.TrackWetnessLabel : weather.SkiesLabel, "TrackWetness/Skies");

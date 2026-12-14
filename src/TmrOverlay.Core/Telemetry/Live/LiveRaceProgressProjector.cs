@@ -11,6 +11,20 @@ internal static class LiveRaceProgressProjector
     private const int UnlimitedLapsSentinel = 32000;
     private const int MaxPlausibleLiveLapCount = 1000;
 
+    internal static double? EstimatedLeaderLapsRemaining(LiveRaceProgressModel progress, LiveRaceProjectionModel projection)
+    {
+        if (projection.EstimatedFinishLap is not { } finish || ValidLapProgress(finish) is null
+            || progress.OverallLeaderProgressLaps is not { } leader || ValidLapProgress(leader) is null)
+        {
+            return null;
+        }
+
+        return Math.Max(0d, Math.Ceiling(finish) - Math.Floor(leader));
+    }
+
+    private static double? ValidLapProgress(double value) =>
+        double.IsFinite(value) && value >= 0d && value <= MaxPlausibleLiveLapCount ? value : null;
+
     public static LiveRaceLapEstimate EstimateLapsRemaining(
         HistoricalSessionContext context,
         LiveSessionModel session,

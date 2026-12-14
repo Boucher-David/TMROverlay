@@ -113,23 +113,17 @@ internal static class OverlayHeaderTimeFormatter
     internal static bool SessionTimeIsUnlimited(HistoricalSessionContext context, LiveSessionModel session)
     {
         return ContainsUnlimited(context.Session.SessionTime)
-            || IsLapLimitedRace(session)
+            || IsLapLimitedRace(context, session)
             || LooksLikeUnlimitedSessionTime(session.SessionTimeTotalSeconds)
             || LooksLikeUnlimitedSessionTime(session.SessionTimeRemainSeconds);
     }
 
-    private static bool IsLapLimitedRace(LiveSessionModel session)
+    private static bool IsLapLimitedRace(HistoricalSessionContext context, LiveSessionModel session)
     {
-        return IsRaceSession(session)
-            && (session.SessionLapsTotal is > 0
-                || session.SessionLapsRemain is >= 0
-                || session.RaceLaps is > 0);
-    }
-
-    private static bool IsRaceSession(LiveSessionModel session)
-    {
-        return string.Equals(session.SessionType, "Race", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(session.SessionName, "Race", StringComparison.OrdinalIgnoreCase);
+        return LiveRaceLapBudgetEstimator.IsRaceSession(context, session)
+            && !LiveRaceLapBudgetEstimator.IsTimedRace(context, session)
+            && (LiveRaceLapBudgetEstimator.ScheduledFixedLapTotal(context, session) is not null
+                || session.SessionLapsRemain is >= 0);
     }
 
     private static bool LooksLikeUnlimitedSessionTime(double? seconds)

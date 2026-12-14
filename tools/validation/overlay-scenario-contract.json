@@ -1040,8 +1040,9 @@
           "status": "covered",
           "surfaces": ["browserReview", "localhostObs", "windowsNative"],
           "artifacts": ["browser-overlays/session-weather/default.png", "browser-overlays/session-weather/no-data.png", "browser-overlays/session-weather/chrome-off.png"],
+          "testFiles": ["tests/TmrOverlay.App.Tests/Overlays/SimpleTelemetryOverlayViewModelTests.cs", "tests/TmrOverlay.App.Tests/Overlays/OverlayHeaderTimeFormatterTests.cs", "tests/TmrOverlay.App.Tests/Overlays/OverlaySdkChromeTests.cs"],
           "validatorRules": ["tools/validate_overlay_screenshots.py:validate_hidden_no_render_manifest_contract", "tools/validate_overlay_screenshots.py:validate_hidden_no_render_png_evidence"],
-          "assertions": ["session and weather sections render", "true no-data is hidden/no-render", "chrome-off keeps populated content without header/footer chrome"]
+          "assertions": ["session and weather sections render", "true no-data is hidden/no-render", "chrome-off keeps populated content without header/footer chrome", "a timed race with unlimited-lap SDK sentinels displays the clock, and spectator lap estimates are aligned to the overall leader"]
         },
         {
           "id": "weather-missing-data-placeholders",

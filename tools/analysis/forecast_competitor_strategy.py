@@ -5,7 +5,7 @@ import gzip
 import json
 from pathlib import Path
 
-from tools.analysis.benchmark_competitor_strategy import HORIZONS, blind_id
+from tools.analysis.benchmark_competitor_strategy import HORIZONS, blind_id, managed_forecasts
 from tools.analysis.competitor_fuel_evidence import fuel_hypotheses, race_features
 
 
@@ -14,7 +14,7 @@ def archive(path, managed, training):
         for row in map(json.loads, source):
             evidence = row["input"]
             fuel = fuel_hypotheses(evidence)
-            base, extra = race_features(row, managed.get(row["id"]), fuel)
+            base, extra = race_features(row, managed[row["id"]], fuel)
             # Training labels are read from the public training package. Holdout
             # prediction does not read the reference scorer's ground truth.
             labels = row["labels"] if training else None
@@ -102,11 +102,15 @@ def clip_fuel(value, capacity):
     return min(capacity, max(0.0, float(value)))
 
 
-def forecast(directory, destination, without_visits=False):
-    with (directory / "opponent-v2.jsonl").open(encoding="utf-8") as source:
-        managed = {blind_id(row["id"]): row["forecast"] for row in map(json.loads, source)}
-    labeled = list(archive(directory / "blind" / "training.jsonl.gz", managed, training=True))
+def forecast(directory, destination, without_visits=False, training_directory=None):
+    managed = {blind_id(key): value for key, value in managed_forecasts(directory, required=True).items()}
+    train_root = training_directory or directory
+    train_managed = (managed if train_root == directory else
+                     {blind_id(key): value for key, value in managed_forecasts(train_root, required=True).items()})
+    labeled = list(archive(train_root / "blind" / "training.jsonl.gz", train_managed, training=True))
     holdout = list(archive(directory / "blind" / "holdout.jsonl.gz", managed, training=False))
+    if {row[1] for row in labeled} & {row[1] for row in holdout}:
+        raise ValueError("The training and scoring races overlap")
     risks, intervals = fitted_predictions(labeled, holdout, without_visits)
     with gzip.open(destination, "wt", encoding="utf-8") as result:
         for row, estimates in zip(holdout, risks, strict=True):
@@ -120,7 +124,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("destination", type=Path)
+    parser.add_argument("--training-directory", type=Path, help="Use previously generated training races")
     parser.add_argument("--without-visits", action="store_true",
                         help="Ablate the extra visible stop and fuel features and omit fuel intervals")
     args = parser.parse_args()
-    forecast(args.directory, args.destination, args.without_visits)
+    forecast(args.directory, args.destination, args.without_visits, args.training_directory)

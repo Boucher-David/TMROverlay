@@ -72,17 +72,32 @@ The revision fits a probability for each time horizon using the managed routine-
 
 The fuel estimate carries no-fuel, splash, and routine-fill hypotheses through an observed stop. Stall duration and the estimated arrival fuel shift their relative weights. A drive-through leaves the fuel anchor intact. The model then learns corrections to the fuel quantiles from labeled training checkpoints. It issues intervals only with matched history and continuous progress, plus an observed grid start or visible stationary service. Stop timing alone leaves actual fuel transfer uncertain. This experiment uses synthetic history and supports the offline benchmark. The live competitor panel shows measured timing and pit events.
 
-### Race scenarios for the next suite
+### Controlled race scenarios
 
-Independent spotter reviewers assessed the public input pack. It already represents generic caution exposure, short and long stalls, incomplete observation, and terminal events in the scoring labels. The following scenarios need controlled pairs or richer observations.
+Independent spotter reviewers assessed the public input pack. It already represents generic caution exposure, short and long stalls, incomplete observation, and terminal events in the scoring labels. The controlled suite adds these seven scenario families.
 
 | Scenario | What to expose at the checkpoint | What to test |
 | --- | --- | --- |
 | Oval pit closure and reopening | Lane access, announcement time, and car eligibility when known | Score closing and reopening separately. Count a driven emergency or penalized entry when it occurs. |
-| Timed finish, overtime, and multiclass pace | Race clock, declared overtime or finish rule, relative class progress, and recent pace | Pair cars with the same fuel range in laps but different probabilities of reaching the pits in two or five minutes. Score terminal closure and a late splash independently. |
+| Timed finish, overtime, and multiclass extra lap | Race clock, declared overtime, and whether a class car's scoring crossing falls before the leader's flag | Score terminal closure and a late splash independently. Extend a caution finish into a restart when overtime is declared. |
 | Same stall time with different service | Comparable dwell and known service restrictions, plus independently observed fueling constraints where available | Pair tire-only, repair, short fill, and routine fill. Check that the interval respects known transfer limits, with adequate coverage across ambiguous pairs. |
 | Active visit, queues, and repeat entries | Entry time and current pit-road state as they were visible at the checkpoint | Count each distinct driven entry once. Include just before, at, and after 120- and 300-second boundaries. |
 | Hidden stop during a feed gap | Stale or interrupted progress, with observations restored mid-stint | Pair unseen refuel and stay-out outcomes. Require identical predictions from identical evidence and censor unresolved horizons. |
+| Traffic slowdown and fuel saving | Equal observed pace with traffic present or clear | Pair different fuel burn at the same pace. Compare pit timing and range coverage after the traffic clears. |
 | Rain transitions and timed driver changes | Timestamped wetness and recent pace, or publicly known driver-stint rules and clock | Score tire-only and no-fuel stops alongside strategic refuels. Check pit probability around public transitions or deadlines. |
 
-Use matched observations with different hidden outcomes wherever the spectator cannot distinguish them. Score the model by whole race and measure fuel coverage, width, and interval score within each case group.
+Each family uses 128 seeded groups by default. Variants share a session clock and historical car data within each group. The target stint begins after a simulated routine fill that matches its historical range and runs long enough to reach the scenario fuel state. The trace advances fractional laps and consumes fuel by pace and flag phase, with separate pit transit, stationary service, and fuel delivery. Fixtures supply caution release clocks and a simplified traffic pace so each effect can be isolated. A synchronized multi-car field and live SDK availability checks are follow-on coverage.
+
+All controlled rows are held out. Fit the existing models on the earlier ordinary simulation training races and keep the controls out of training. The controlled scorer reports Brier scores by family and variant, range availability and coverage, and identical-observation checks. The optional `raceContext` describes what the richer hypothetical feed exposes. Current forecasts use the existing inputs and leave that new context available for future experiments. The season release documents changes to car array length and session text encoding. This suite constructs simulator observations directly at the forecasting boundary. [iRacing season release notes](https://support.iracing.com/support/solutions/articles/31000180089-2027-season-1-initial-release-notes-2026-12-08-01-)
+
+```bash
+train="$PWD/artifacts/test-validation/competitor-forecast-simulation-v2"
+out="$PWD/artifacts/test-validation/competitor-scenario-stress-v2"
+python3 -m tools.analysis.run_competitor_scenarios generate "$out" --seeds 128
+TMR_FUEL_COMPETITOR_BENCHMARK_DIRECTORY="$out" dotnet test tests/TmrOverlay.Core.Tests --filter ExportCompetitorBenchmarks
+python3 -m tools.analysis.run_competitor_scenarios baseline "$out" --training-directory "$train"
+OMP_NUM_THREADS=2 uv run --no-project --with scikit-learn==1.10.0 python -m tools.analysis.forecast_competitor_strategy "$out" "$out/fuel-v2-revised.jsonl.gz" --training-directory "$train"
+python3 -m tools.analysis.run_competitor_scenarios score "$out" "$out/fuel-v2-revised.jsonl.gz"
+```
+
+To include the frozen blind models, give each model the earlier `training.jsonl.gz` and the new `holdout.jsonl.gz` from `$out/blind`. Keep the private truth file outside the blind inputs and pass the locked prediction files to the final scoring command.

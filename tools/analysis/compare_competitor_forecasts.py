@@ -59,7 +59,7 @@ def race_bootstrap(by_race, reference, comparison):
     return [differences[24], differences[974]]
 
 
-def compare(directory, files, reference=None):
+def compare(directory, files, reference=None, all_checkpoints=False):
     first_party = load_predictions(directory / "opponent-forecasts.jsonl")
     blind = {path.name.split(".")[0]: load_predictions(path) for path in files}
     if reference is not None and reference not in blind:
@@ -79,15 +79,20 @@ def compare(directory, files, reference=None):
     same_fuel_checkpoints = defaultdict(list)
     common_interval_scores = defaultdict(lambda: defaultdict(lambda: [0.0, 0]))
     scored_fuel_checkpoints = defaultdict(lambda: defaultdict(list))
+    scenario_fuel = defaultdict(lambda: defaultdict(list))
+    scenario_counts = defaultdict(int)
     censored = defaultdict(int)
 
     for observed, truth in pairs(directory):
         evidence = observed["input"]
         race = evidence["raceId"]
-        if not is_holdout(race):
+        if not all_checkpoints and not is_holdout(race):
             continue
         key = observed["id"]
         own = first_party[key]
+        scenario = truth.get("scenario")
+        if scenario:
+            scenario_counts[scenario] += 1
         methods = {"ours": own, **{name: values[blind_id(key)] for name, values in blind.items()}}
         fuel_rows = {}
         for name, estimate in methods.items():
@@ -98,6 +103,8 @@ def compare(directory, files, reference=None):
                 fuel_group = "after-visible-visit" if any(visit["stallSeconds"] > 0 for visit in evidence["pitVisits"]) else "before-visible-visit"
                 scored_fuel_checkpoints[name][fuel_group].append(result)
                 fuel_rows[name] = result
+                if scenario:
+                    scenario_fuel[scenario][name].append(result)
         if fuel_rows.keys() == fuel_methods:
             for name, result in fuel_rows.items():
                 same_fuel_checkpoints[name].append(result)
@@ -130,6 +137,9 @@ def compare(directory, files, reference=None):
                               "matched-history" if evidence.get("historyMatchesCarLayoutBuildAndRules") else "no-matched-history",
                               "continuous-progress" if evidence.get("continuousProgress") else "interrupted-progress"):
                     groups[horizon][group][name].append(squared_error)
+                if scenario:
+                    groups[horizon][scenario][name].append(squared_error)
+                    groups[horizon][f'{scenario}/{truth["variant"]}'][name].append(squared_error)
                 if outcome:
                     actual_entries[horizon][truth["nextPitKind"]][name].append(used)
 
@@ -160,7 +170,12 @@ def compare(directory, files, reference=None):
               "fuelIntervals": {name: {"availability": len(fuel[name]) / len(first_party), **summarize_intervals(fuel[name]),
                                         "byVisit": {group: summarize_intervals(sample) for group, sample in scored_fuel_checkpoints[name].items()}}
                                 for name in ("ours", *blind)},
-              "fuelIntervalsOnCommonCheckpoints": common_fuel}
+              "fuelIntervalsOnCommonCheckpoints": common_fuel,
+              "fuelByScenario": {
+                  scenario: {name: {"availability": len(scenario_fuel[scenario][name]) / count,
+                                    **summarize_intervals(scenario_fuel[scenario][name])}
+                             for name in ("ours", *blind)}
+                  for scenario, count in scenario_counts.items()}}
     (directory / "opponent-blind-comparison.json").write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
     return result
 

@@ -38,6 +38,16 @@ def blind_id(value):
     return hashlib.sha256(f"competitor-forecast/v1/{value}".encode()).hexdigest()[:24]
 
 
+def blind_observation(observed):
+    evidence = observed["input"]
+    race_id = evidence["raceId"]
+    race, entry = blind_id(race_id), blind_id(f'{race_id}/{evidence["entryId"]}')
+    return observed | {"id": blind_id(observed["id"]), "input": evidence | {
+        "raceId": race, "entryId": entry,
+        "pitVisits": [visit | {"raceId": race, "entryId": entry} for visit in evidence["pitVisits"]]
+    }}
+
+
 def blind_pack(directory):
     destination = directory / "blind"
     destination.mkdir(exist_ok=True)
@@ -62,11 +72,7 @@ The probability refers to any next driven pit entry, regardless of reason. A fin
         for observed, truth in pairs(directory):
             evidence = observed["input"]
             race_id = evidence["raceId"]
-            race, entry = blind_id(race_id), blind_id(f'{race_id}/{evidence["entryId"]}')
-            packet = observed | {"id": blind_id(observed["id"]), "input": evidence | {
-                "raceId": race, "entryId": entry,
-                "pitVisits": [visit | {"raceId": race, "entryId": entry} for visit in evidence["pitVisits"]]
-            }}
+            packet = blind_observation(observed)
             if is_holdout(race_id):
                 holdout.write(json.dumps(packet, allow_nan=False) + "\n")
             else:
@@ -182,24 +188,33 @@ def pit_probabilities(observed, counts, managed_forecast=None):
             "managedV2": probability(managed, cohort, 24) if managed.total() >= 24 else None}
 
 
-def score(directory):
+def managed_forecasts(directory, *, required=False):
+    measures = directory / "opponent-v2.jsonl"
+    if not required and not measures.exists():
+        return {}
+    with measures.open(encoding="utf-8") as forecasts:
+        return {record["id"]: record["forecast"] for record in map(json.loads, forecasts)}
+
+
+def score(directory, training_directory=None):
     metrics = {horizon: {"scored": 0, "censored": 0, "positives": 0, "ageEstimates": 0,
                          "squaredError": Counter(), "calibration": defaultdict(Counter)} for horizon in HORIZONS}
     ranges, intervals = Counter(), defaultdict(list)
     test_races = set()
     observed_kinds = Counter()
     terminal_kinds = Counter()
-    measures = directory / "opponent-v2.jsonl"
-    v2 = {}
-    if measures.exists():
-        with measures.open() as forecasts:
-            v2 = {record["id"]: record["forecast"] for record in map(json.loads, forecasts)}
-    counts = train(directory, v2)
+    v2 = managed_forecasts(directory, required=training_directory is not None)
+    if training_directory is None:
+        counts = train(directory, v2)
+    else:
+        if directory.resolve() == training_directory.resolve():
+            raise ValueError("Controlled scoring requires a separate training directory")
+        counts = train(training_directory, managed_forecasts(training_directory, required=True))
     v2_errors = []
     with (directory / "opponent-forecasts.jsonl").open("w") as forecasts:
         for observed, truth in pairs(directory):
             race = observed["input"]["raceId"]
-            if not is_holdout(race):
+            if training_directory is None and not is_holdout(race):
                 continue
             test_races.add(race)
             terminal_kinds[truth["terminal"]] += 1

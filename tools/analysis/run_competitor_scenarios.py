@@ -1,4 +1,4 @@
-"""Generate and score the seven controlled competitor scenario families."""
+"""Generate and score controlled competitor replays."""
 
 import argparse
 import gzip
@@ -8,16 +8,18 @@ from pathlib import Path
 
 from tools.analysis.benchmark_competitor_strategy import HORIZONS, blind_id, blind_observation, next_entry_outcome, pairs, score
 from tools.analysis.compare_competitor_forecasts import compare, load_predictions
+from tools.analysis.competitor_preflight_scenarios import preflight_rows
 from tools.analysis.competitor_scenario_observations import scenario_rows
 
 
-def generate(directory, seeds, seed_offset=0, service_evidence=False):
+def generate(directory, seeds, seed_offset=0, service_evidence=False, *, preflight=False):
     blind = directory / "blind"
     blind.mkdir(parents=True, exist_ok=True)
+    replay_rows = preflight_rows if preflight else scenario_rows
     with (directory / "opponent-observations.jsonl").open("w", encoding="utf-8") as public, (
         directory / "opponent-truth.jsonl").open("w", encoding="utf-8") as private, (
         gzip.open(blind / "holdout.jsonl.gz", "wt", encoding="utf-8")) as holdout:
-        for observed, truth in scenario_rows(seeds, seed_offset, service_evidence):
+        for observed, truth in replay_rows(seeds, seed_offset, service_evidence):
             for record, stream in ((observed, public), (truth, private), (blind_observation(observed), holdout)):
                 print(json.dumps(record, allow_nan=False), file=stream)
 
@@ -67,6 +69,7 @@ def main():
     parser.add_argument("--seeds", type=int, default=128, help="Counterfactual groups per scenario")
     parser.add_argument("--seed-offset", type=int, default=0, help="Starting seed for a disjoint draw")
     parser.add_argument("--service-evidence", action="store_true", help="Expose verified synthetic limits at completed visits")
+    parser.add_argument("--preflight", action="store_true", help="Generate the three live-validation rehearsals")
     parser.add_argument("--training-directory", type=Path)
     args = parser.parse_args()
     if args.action == "generate":
@@ -74,7 +77,7 @@ def main():
             parser.error("--seeds must be positive")
         if args.seed_offset < 0:
             parser.error("--seed-offset cannot be negative")
-        generate(args.directory, args.seeds, args.seed_offset, args.service_evidence)
+        generate(args.directory, args.seeds, args.seed_offset, args.service_evidence, preflight=args.preflight)
     elif args.action == "baseline":
         if not args.training_directory:
             parser.error("baseline requires a previously generated --training-directory")

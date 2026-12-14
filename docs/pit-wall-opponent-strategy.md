@@ -123,3 +123,25 @@ python3 -m tools.analysis.competitor_fuel_guard "$out/blind/holdout.jsonl.gz" "$
 ```
 
 For the paired transfer-limit evaluation, generate a controlled draw twice with the same `--seed-offset`. Add `--service-evidence` to one copy to publish the synthetic limits only after the applicable stop completes. Both copies use the same actual race outcomes and calibrated forecasts. Evaluate the effect of revealing service limits separately from the effect of widening an uncertain interval. Keep the revised pit-entry probabilities as a separate forecast throughout this pass.
+
+### Rehearsals for live validation
+
+Run the following checks before using these forecasts on live data.
+
+| Replay | Comparison | Evidence to capture live |
+| --- | --- | --- |
+| Drafting with matched solo history | Pair the same running pace and matched history with different fuel burn. Check the driver's response when the live burn falls and then rises. Compare spectator interval coverage at the same points with fuel hidden. | A single driver with sustained solo and draft segments, tank readings, lap crossings, and gaps to the cars ahead. Preserve the prior history that was available when the race started. |
+| Shared caution and pit queue | Advance a 12-car field through one yellow, staggered access, and a shared queue for pit-lane approach slots. Compare predictions trained on the same earlier fields using own-car evidence and race control, then add only already observed entries in the same eligibility group. | Capture a human oval race from before yellow through the restart, including stay-outs, both groups' pit entry and exit times, and race or pace flags. Capture reference service from a participating teammate when possible. |
+| Coverage loss during service | Pair a tire-only service and a refuel with equal visible timing. Withhold fuel through the interruption and any subsequent drive-through. Re-anchor on a fully observed stationary stop and score how well the reopened range covers both possible fuel states. | Record the approach, stationary frames, and exit. A consented local car provides reference fuel. Replaying the saved feed with the service frames omitted creates the interruption while preserving the reference in the original capture. |
+
+Use a separate seed range for the field model's training and evaluation. The 120- and 300-second field forecasts use the same rows, phase and fuel evidence in both models. The scored checkpoints occur before the target car's first entry. The uncertainty calculation resamples whole fields.
+
+```bash
+training="$PWD/artifacts/test-validation/competitor-preflight-training"
+out="$PWD/artifacts/test-validation/competitor-preflight"
+python3 -m tools.analysis.run_competitor_scenarios generate "$training" --preflight --seeds 256
+python3 -m tools.analysis.run_competitor_scenarios generate "$out" --preflight --seeds 256 --seed-offset 20000 --service-evidence
+OMP_NUM_THREADS=2 uv run --no-project --with scikit-learn==1.10.0 python -m tools.analysis.compare_caution_field_forecasts "$training" "$out" > "$out/field-score.json"
+```
+
+Use the ordinary simulation training directory for the managed and calibrated forecasts on `$out`, following the controlled scoring commands above. The rehearsal estimates use simulated gate timings and peer groups. The raw archive already records session flags, car lap progress, pit-road state, and surface. The 2027 Season 1 ruleset changes require no schema work for these synthetic checks. Live verification still needs to establish when the race-control and timing evidence supports the simulated gates. [SDK availability corpus](../fixtures/telemetry-analysis/sdk-field-availability-corpus.md) · [iRacing 2027 Season 1 release notes](https://support.iracing.com/support/solutions/articles/31000180089-2027-season-1-initial-release-notes-2026-12-08-01-)

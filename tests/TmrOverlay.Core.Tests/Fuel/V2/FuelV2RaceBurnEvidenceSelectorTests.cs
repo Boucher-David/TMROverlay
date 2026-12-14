@@ -6,6 +6,30 @@ namespace TmrOverlay.Core.Tests.Fuel.V2;
 public sealed class FuelV2RaceBurnEvidenceSelectorTests
 {
     [Fact]
+    public void DraftThenSolo_RevisesMatchedHistoryAndRespondsToHigherLiveBurn()
+    {
+        var history = History(3d);
+        var tracker = new FuelV2RaceBurnEvidenceSelectionTracker();
+        var actualBurns = new List<double>();
+        Assert.Equal(3d, tracker.Select(Windows(actualBurns, history)).Burn?.Value);
+
+        for (var lap = 1; lap <= 17; lap++)
+        {
+            actualBurns.Add(2.5d);
+            var selection = tracker.Select(Windows(actualBurns, history));
+            Assert.Equal(lap < 10 ? 3d : 2.5d, selection.Burn?.Value);
+        }
+
+        for (var lap = 1; lap <= 5; lap++)
+        {
+            actualBurns.Add(3d);
+            var selection = tracker.Select(Windows(actualBurns, history));
+            Assert.Equal(2.5d + 0.1d * lap, Assert.IsType<double>(selection.Burn?.Value), precision: 8);
+            Assert.Equal(FuelV2BurnBucketId.FiveLapAverage, selection.BurnBucketId);
+        }
+    }
+
+    [Fact]
     public void Selector_UsesExactHistoryAtRaceStartAndDoesNotLetOneLiveLapReplaceIt()
     {
         var history = History(13.50d);

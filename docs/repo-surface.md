@@ -6,6 +6,8 @@ This repo contains production source, tester-facing docs, internal development a
 
 The Windows collector reads iRacing and turns raw readings into a shared live snapshot. Pit Wall and OBS overlays read models from that snapshot through localhost. Browser review runs the same renderer on a Mac with sample or replayed data. Windows also offers an optional legacy workspace for native overlays and remaining settings.
 
+The [browser Pit Wall architecture assessment](browser-pit-wall-architecture-assessment.md) describes the language choices, proposed folder ownership, and the order for separating browser, Windows, and portable model code.
+
 | I want to… | Start here | Reuse |
 | --- | --- | --- |
 | Understand an overlay or change what it shows | [Overlay behavior guide](overlay-logic.md) and the overlay's folder under [Overlays](../src/TmrOverlay.App/Overlays/) | Look for the feature's `Definition` and `ViewModel` or model builder. Use the [behavior catalog](../src/TmrOverlay.Core/Overlays/OverlayBehaviorDescriptorCatalog.cs) when changing availability or content rules. |

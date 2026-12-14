@@ -199,6 +199,7 @@ public sealed class HistoryMaintenanceServiceTests
     {
         return new HistoryMaintenanceService(
             options,
+            new SessionHistoryStore(options),
             new AppEventRecorder(storage),
             NullLogger<HistoryMaintenanceService>.Instance);
     }

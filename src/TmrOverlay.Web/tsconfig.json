@@ -1,0 +1,13 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "module": "ES2022",
+    "moduleDetection": "legacy",
+    "types": [],
+    "strict": true,
+    "rootDir": "pit-wall",
+    "outDir": "../TmrOverlay.App/Overlays/BrowserSources/Assets/scripts"
+  },
+  "include": ["pit-wall/*.ts"]
+}

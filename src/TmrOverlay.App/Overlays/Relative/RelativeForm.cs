@@ -259,7 +259,12 @@ internal sealed class RelativeForm : PersistentOverlayForm
             var viewModelSucceeded = false;
             try
             {
-                viewModel = RelativeOverlayViewModel.From(snapshot, now, carsAhead, carsBehind);
+                viewModel = RelativeOverlayViewModel.From(
+                    snapshot,
+                    now,
+                    carsAhead,
+                    carsBehind,
+                    showPenalties: DisplayColumns().Any(column => column.DataKey == OverlayContentColumnSettings.DataPenalty));
                 viewModelSucceeded = true;
             }
             finally
@@ -532,17 +537,16 @@ internal sealed class RelativeForm : PersistentOverlayForm
             ? OverlayChromeTone.Waiting
             : OverlayChromeTone.Info;
         var showStatus = OverlayChromeSettings.ShowHeaderStatus(settings, snapshot);
-        var timeRemaining = OverlayChromeSettings.ShowHeaderTimeRemaining(settings, snapshot)
-            ? OverlayHeaderTimeFormatter.FormatTimeRemaining(snapshot)
-            : string.Empty;
-        var footerMode = OverlayChromeSettings.ShowFooterSource(settings, snapshot)
+        var timeRemaining = OverlayTimingChrome.HeaderText(settings, snapshot, "Metric");
+        var footer = viewModel.Rows.Count > 0 ? OverlayTimingChrome.FooterItems(settings, snapshot) : [];
+        var footerMode = footer.Count > 0
             ? OverlayChromeFooterMode.Always
             : OverlayChromeFooterMode.Never;
         return new OverlayChromeState(
             "Relative",
             showStatus ? viewModel.Status : string.Empty,
             tone,
-            viewModel.Source,
+            footer.Count > 0 ? OverlayTimingChrome.FooterText(footer) : viewModel.Source,
             footerMode,
             TimeRemaining: timeRemaining);
     }
@@ -593,6 +597,7 @@ internal sealed class RelativeForm : PersistentOverlayForm
             OverlayContentColumnSettings.DataDriver => row.Driver,
             OverlayContentColumnSettings.DataGap => row.Gap,
             OverlayContentColumnSettings.DataPit => row.IsPit ? "IN" : string.Empty,
+            OverlayContentColumnSettings.DataPenalty => row.Penalty?.Label ?? string.Empty,
             _ => string.Empty
         };
     }

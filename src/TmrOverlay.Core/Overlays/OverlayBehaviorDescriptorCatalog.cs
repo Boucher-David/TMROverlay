@@ -16,7 +16,7 @@ internal static class OverlayBehaviorDescriptorCatalog
             ScalePolicy: OverlayScalePolicy.VisualScale,
             SessionPolicy: OverlaySessionPolicy.AllSessions,
             ObsReadinessPolicy: OverlayObsReadinessPolicy.RouteAndModelExpected,
-            EvidenceFields: ["rowIdentities", "columnKeys", "classHeaders", "referenceRow"]),
+            EvidenceFields: ["rowIdentities", "columnKeys", "classHeaders", "referenceRow", "penaltySource"]),
         new(
             Id: "relative",
             BodyKind: "table",
@@ -27,9 +27,9 @@ internal static class OverlayBehaviorDescriptorCatalog
             ChromePolicy: OverlayChromePolicy.HeaderFooterConfigurable,
             SizingPolicy: OverlaySizingPolicy.ContractGeometry,
             ScalePolicy: OverlayScalePolicy.VisualScale,
-            SessionPolicy: OverlaySessionPolicy.QualifyingUnsupported,
+            SessionPolicy: OverlaySessionPolicy.OpenQualifyingOnly,
             ObsReadinessPolicy: OverlayObsReadinessPolicy.RouteAndModelExpected,
-            EvidenceFields: ["rowIdentities", "gapText", "lapRelationship", "referenceRow"]),
+            EvidenceFields: ["rowIdentities", "gapText", "lapRelationship", "referenceRow", "penaltySource"]),
         new(
             Id: "fuel-calculator",
             BodyKind: "metrics",
@@ -42,7 +42,7 @@ internal static class OverlayBehaviorDescriptorCatalog
             ScalePolicy: OverlayScalePolicy.VisualScale,
             SessionPolicy: OverlaySessionPolicy.LocalContextRequired,
             ObsReadinessPolicy: OverlayObsReadinessPolicy.RouteAndModelExpected,
-            EvidenceFields: ["metricSections", "strategySource", "localContext"]),
+            EvidenceFields: ["metricSections", "strategySource", "localContext", "modelReadiness"]),
         new(
             Id: "session-weather",
             BodyKind: "metrics",
@@ -120,7 +120,7 @@ internal static class OverlayBehaviorDescriptorCatalog
             ScalePolicy: OverlayScalePolicy.VisualScale,
             SessionPolicy: OverlaySessionPolicy.AllSessions,
             ObsReadinessPolicy: OverlayObsReadinessPolicy.RouteAndModelExpected,
-            EvidenceFields: ["markerIds", "focusCar", "mapSource", "vectorBounds"]),
+            EvidenceFields: ["markerIds", "focusCar", "mapSource", "vectorBounds", "penaltyBadges"]),
         new(
             Id: "flags",
             BodyKind: "flags",
@@ -134,6 +134,19 @@ internal static class OverlayBehaviorDescriptorCatalog
             SessionPolicy: OverlaySessionPolicy.KnownSessionRequired,
             ObsReadinessPolicy: OverlayObsReadinessPolicy.RouteAndModelExpected,
             EvidenceFields: ["flagCategories", "activeFlags", "localFlagEvidence"]),
+        new(
+            Id: "pit-wall",
+            BodyKind: "pit-wall",
+            BrowserReview: OverlaySurfaceSupport.Supported,
+            LocalhostObs: OverlaySurfaceSupport.Supported,
+            WindowsNative: OverlaySurfaceSupport.NotApplicable,
+            NoDataPolicy: OverlayNoDataPolicy.UnavailablePlaceholderAllowed,
+            ChromePolicy: OverlayChromePolicy.ContentOnly,
+            SizingPolicy: OverlaySizingPolicy.ContractGeometry,
+            ScalePolicy: OverlayScalePolicy.VisualScale,
+            SessionPolicy: OverlaySessionPolicy.AllSessions,
+            ObsReadinessPolicy: OverlayObsReadinessPolicy.RouteAndModelExpected,
+            EvidenceFields: ["timing", "teamCarIdx", "cameraCarIdx", "localCar", "sessionKey", "competitorStrategy"]),
         new(
             Id: "garage-cover",
             BodyKind: "garage-cover",

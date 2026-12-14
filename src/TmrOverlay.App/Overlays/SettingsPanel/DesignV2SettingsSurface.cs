@@ -1,14 +1,18 @@
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using TmrOverlay.App.Brand;
 using TmrOverlay.App.Diagnostics;
+using TmrOverlay.App.Diagnostics.Lan;
 using TmrOverlay.App.Localhost;
+using TmrOverlay.App.OverlayBridge;
 using TmrOverlay.App.Overlays.BrowserSources;
 using TmrOverlay.App.Overlays.CarRadar;
 using TmrOverlay.App.Overlays.Content;
 using TmrOverlay.App.Overlays.Flags;
 using TmrOverlay.App.Overlays.GarageCover;
 using TmrOverlay.App.Overlays.GapToLeader;
+using TmrOverlay.App.Overlays.PitWall;
 using TmrOverlay.App.Overlays.Standings;
 using TmrOverlay.App.Overlays.StreamChat;
 using TmrOverlay.App.Overlays.Styling;
@@ -28,9 +32,14 @@ internal sealed class DesignV2SettingsCallbacks
 
     public required Action RequestApplicationExit { get; init; }
 
-    public required Action<string?> SelectedOverlayChanged { get; init; }
+
+    public Func<SettingsInputTrace?>? InputTrace { get; init; }
 
     public required Func<bool, bool> SetRawCaptureEnabled { get; init; }
+
+    public required Func<string?> LanTelemetryUrl { get; init; }
+
+    public required Func<bool, Task<string?>> SetLanTelemetryEnabledAsync { get; init; }
 
     public required Action CreateDiagnosticsBundle { get; init; }
 
@@ -45,6 +54,8 @@ internal sealed class DesignV2SettingsCallbacks
     public required Action RestartToApplyUpdate { get; init; }
 
     public required Action<string> CopyTextToClipboard { get; init; }
+
+    public Action<string>? OpenBrowser { get; init; }
 
     public required Action<OverlaySessionKind?> SetSessionPreview { get; init; }
 
@@ -65,9 +76,10 @@ internal sealed class DesignV2SettingsCallbacks
     public required Action EndWindowDrag { get; init; }
 }
 
-internal sealed class DesignV2SettingsSurface : Control
+internal sealed partial class DesignV2SettingsSurface : Control
 {
     private const string GeneralTabId = "general";
+    private const string OverlayBridgeTabId = "overlay-bridge";
     private const string SupportTabId = "error-logging";
     public const int LogicalCanvasWidth = SettingsGeometry.DesignWidth + SettingsGeometry.NativeCanvasOffsetX * 2;
     public const int LogicalCanvasHeight = SettingsGeometry.DesignHeight + SettingsGeometry.NativeCanvasOffsetY * 2;
@@ -171,11 +183,15 @@ internal sealed class DesignV2SettingsSurface : Control
     private readonly ApplicationSettings _applicationSettings;
     private readonly Dictionary<string, OverlayDefinition> _overlayById;
     private readonly TelemetryCaptureState _captureState;
+    private readonly OverlayBridgeSupportState _overlayBridgeSupportState;
     private readonly DiagnosticsBundleService _diagnosticsBundleService;
     private readonly AppStorageOptions _storageOptions;
     private readonly LocalhostOverlayOptions _localhostOverlayOptions;
     private readonly ReleaseUpdateService _releaseUpdates;
     private readonly DesignV2SettingsCallbacks _callbacks;
+    private bool _lanTelemetryChanging;
+    private string? _lanTelemetryError;
+    private SupportControlState? _renderedSupportControls;
     private readonly IReadOnlyList<SidebarTab> _sidebarTabs;
     private readonly List<Control> _dynamicControls = [];
     private readonly Image? _brandLogo;
@@ -195,6 +211,7 @@ internal sealed class DesignV2SettingsSurface : Control
         ApplicationSettings applicationSettings,
         IReadOnlyList<OverlayDefinition> managedOverlays,
         TelemetryCaptureState captureState,
+        OverlayBridgeSupportState overlayBridgeSupportState,
         DiagnosticsBundleService diagnosticsBundleService,
         AppStorageOptions storageOptions,
         LocalhostOverlayOptions localhostOverlayOptions,
@@ -203,6 +220,7 @@ internal sealed class DesignV2SettingsSurface : Control
     {
         _applicationSettings = applicationSettings;
         _captureState = captureState;
+        _overlayBridgeSupportState = overlayBridgeSupportState;
         _diagnosticsBundleService = diagnosticsBundleService;
         _storageOptions = storageOptions;
         _localhostOverlayOptions = localhostOverlayOptions;
@@ -239,7 +257,7 @@ internal sealed class DesignV2SettingsSurface : Control
 
     public void RefreshRuntimeState()
     {
-        if (IsSupportSelected)
+        if (IsSupportSelected && _renderedSupportControls != ReadSupportControlState())
         {
             RebuildDynamicControls();
         }
@@ -267,10 +285,15 @@ internal sealed class DesignV2SettingsSurface : Control
             return;
         }
 
+        var trace = _callbacks.InputTrace?.Invoke();
+        var started = Stopwatch.GetTimestamp();
+        trace?.Record("tab-rebuild-started", tabId, _selectedTabId);
         if (string.Equals(_selectedTabId, tabId, StringComparison.OrdinalIgnoreCase))
         {
             RebuildDynamicControls();
             Invalidate();
+            trace?.Record("tab-rebuild-completed", tabId, started: started);
+            trace?.Record("tab-selection-completed", tabId, started: started);
             return;
         }
 
@@ -286,7 +309,8 @@ internal sealed class DesignV2SettingsSurface : Control
 
         RebuildDynamicControls();
         Invalidate();
-        _callbacks.SelectedOverlayChanged(SelectedOverlayId);
+        trace?.Record("tab-rebuild-completed", tabId, started: started);
+        trace?.Record("tab-selection-completed", tabId, started: started);
     }
 
     public void SelectRegion(string regionId)
@@ -344,6 +368,20 @@ internal sealed class DesignV2SettingsSurface : Control
             return;
         }
 
+        if (string.Equals(_selectedTabId, OverlayBridgeTabId, StringComparison.OrdinalIgnoreCase))
+        {
+            DrawContentHeader(graphics, "Overlay Bridge", "Read-only bridge health; no transport is active.");
+            DrawOverlayBridgeSupportPage(graphics);
+            return;
+        }
+
+        if (_selectedTabId == PitWallBrowserSource.Id)
+        {
+            DrawContentHeader(graphics, "Pit Wall", "Live race timing and pit information for a second screen.");
+            DrawPitWallPage(graphics);
+            return;
+        }
+
         if (!_overlayById.TryGetValue(_selectedTabId, out var definition))
         {
             DrawContentHeader(graphics, "Settings", "Overlay settings and browser-source controls.");
@@ -381,7 +419,9 @@ internal sealed class DesignV2SettingsSurface : Control
         {
             if (SidebarButtonBounds(index).Contains(e.Location))
             {
-                SelectTab(_sidebarTabs[index].Id);
+                var tabId = _sidebarTabs[index].Id;
+                _callbacks.InputTrace?.Invoke()?.Record("sidebar-click", _selectedTabId, tabId);
+                SelectTab(tabId);
                 return;
             }
         }
@@ -464,6 +504,17 @@ internal sealed class DesignV2SettingsSurface : Control
             return;
         }
 
+        if (string.Equals(_selectedTabId, OverlayBridgeTabId, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        if (_selectedTabId == PitWallBrowserSource.Id)
+        {
+            BuildPitWallControls();
+            return;
+        }
+
         if (!_overlayById.TryGetValue(_selectedTabId, out var definition))
         {
             return;
@@ -494,59 +545,14 @@ internal sealed class DesignV2SettingsSurface : Control
         }
     }
 
-    private void BuildApplicationGeneralControls()
-    {
-        var unitsRow = DesignV2SettingsLayout.FieldRowBounds(
-            DesignV2SettingsLayout.UnitsPanelBounds(),
-            rowIndex: 0,
-            SettingsGeometry.SegmentedRowWidth);
-        AddDynamic(new V2ChoiceControl(
-            DesignV2SettingsLayout.RightAlignedControlBounds(unitsRow, SettingsGeometry.SegmentedWidth, SettingsGeometry.SegmentedHeight),
-            ["Metric", "Imperial"],
-            string.Equals(_applicationSettings.General.UnitSystem, "Imperial", StringComparison.OrdinalIgnoreCase)
-                ? "Imperial"
-                : "Metric",
-            selected =>
-            {
-                _applicationSettings.General.UnitSystem = selected;
-                _callbacks.SaveAndApply();
-                Invalidate();
-            }));
-
-        var preview = _callbacks.SessionPreviewSnapshot();
-        AddDynamic(new V2ChoiceControl(
-            DesignV2SettingsLayout.PreviewModeControlBounds(),
-            ["Off", "Practice", "Quali", "Race"],
-            PreviewChoiceLabel(preview.Mode),
-            selected =>
-            {
-                _callbacks.SetSessionPreview(PreviewModeFromChoice(selected));
-                RebuildDynamicControls();
-                Invalidate();
-            }));
-
-        var update = _releaseUpdates.Snapshot();
-        AddActionButton(DesignV2SettingsLayout.UpdatesCheckButtonBounds(), "Check", () => _callbacks.CheckForUpdatesAsync(), update.CanCheck);
-        if (update.Status == ReleaseUpdateStatus.PendingRestart)
-        {
-            AddActionButton(DesignV2SettingsLayout.UpdatesPrimaryButtonBounds(), "Restart", _callbacks.RestartToApplyUpdate, update.CanRestartToApply);
-        }
-        else
-        {
-            AddActionButton(DesignV2SettingsLayout.UpdatesPrimaryButtonBounds(), "Install", () => _callbacks.DownloadAndPrepareUpdateAsync(), update.CanDownload);
-        }
-
-    }
-
     private void BuildSupportControls()
     {
-        var snapshot = _captureState.Snapshot();
-        var trackMapSettings = TrackMapSettings();
+        var support = ReadSupportControlState();
         var capturePanel = DesignV2SettingsLayout.SupportCapturePanelBounds();
         var rawCaptureRow = DesignV2SettingsLayout.FieldRowBounds(capturePanel, 0, SettingsGeometry.ToggleRowWidth);
         var rawToggle = new V2ToggleControl(
             DesignV2SettingsLayout.RightAlignedControlBounds(rawCaptureRow, ToggleWidth, ToggleHeight),
-            snapshot.RawCaptureEnabled || snapshot.RawCaptureActive,
+            support.RawCaptureEnabled || support.RawCaptureActive,
             isOn =>
             {
                 if (_captureState.Snapshot().RawCaptureActive)
@@ -565,7 +571,7 @@ internal sealed class DesignV2SettingsSurface : Control
                 RebuildDynamicControls();
             })
         {
-            Enabled = !snapshot.RawCaptureActive
+            Enabled = !support.RawCaptureActive
         };
         AddDynamic(rawToggle);
         AddActionButton(DesignV2SettingsLayout.SupportCreateBundleButtonBounds(), "Create Bundle", _callbacks.CreateDiagnosticsBundle);
@@ -573,10 +579,10 @@ internal sealed class DesignV2SettingsSurface : Control
 
         AddDynamic(new V2ToggleControl(
             DesignV2SettingsLayout.SupportAnalysisToggleBounds(DesignV2SettingsLayout.SupportAnalysisRowBounds(0)),
-            trackMapSettings.GetBooleanOption(OverlayOptionKeys.TrackMapBuildFromTelemetry, defaultValue: true),
+            support.LocalMapBuildingEnabled,
             isOn =>
             {
-                trackMapSettings.SetBooleanOption(OverlayOptionKeys.TrackMapBuildFromTelemetry, isOn);
+                TrackMapSettings().SetBooleanOption(OverlayOptionKeys.TrackMapBuildFromTelemetry, isOn);
                 _callbacks.SaveAndApply();
                 SetSupportStatus(isOn ? "Local map building enabled." : "Local map building disabled.", isError: false);
                 RebuildDynamicControls();
@@ -586,7 +592,54 @@ internal sealed class DesignV2SettingsSurface : Control
         AddDisabledToggle(DesignV2SettingsLayout.SupportAnalysisToggleBounds(DesignV2SettingsLayout.SupportAnalysisRowBounds(2)), isOn: true);
         AddDisabledToggle(DesignV2SettingsLayout.SupportAnalysisToggleBounds(DesignV2SettingsLayout.SupportAnalysisRowBounds(3)), isOn: true);
         AddDisabledToggle(DesignV2SettingsLayout.SupportAnalysisToggleBounds(DesignV2SettingsLayout.SupportAnalysisRowBounds(4)), isOn: true);
+
+        AddDynamic(new V2CheckControl(DesignV2SettingsLayout.SupportLanToggleBounds(), "Enable", support.LanLinkActive,
+            async enabled =>
+            {
+                _lanTelemetryChanging = true;
+                _lanTelemetryError = null;
+                RebuildDynamicControls();
+                Invalidate();
+                _lanTelemetryError = await _callbacks.SetLanTelemetryEnabledAsync(enabled);
+                _lanTelemetryChanging = false;
+                if (!IsDisposed)
+                {
+                    RebuildDynamicControls();
+                    Invalidate();
+                }
+            })
+        {
+            AccessibleName = "Enable LAN Telemetry Debugging",
+            Enabled = !support.LanLinkChanging
+        });
+        AddActionButton(DesignV2SettingsLayout.SupportLanCopyBounds(), "Copy", () =>
+        {
+            var url = _callbacks.LanTelemetryUrl();
+            if (url is not null)
+            {
+                _callbacks.CopyTextToClipboard(url);
+            }
+        }, support.LanLinkActive && !support.LanLinkChanging);
+        _renderedSupportControls = support;
     }
+
+    private SupportControlState ReadSupportControlState()
+    {
+        var capture = _captureState.Snapshot();
+        return new SupportControlState(
+            capture.RawCaptureEnabled,
+            capture.RawCaptureActive,
+            TrackMapSettings().GetBooleanOption(OverlayOptionKeys.TrackMapBuildFromTelemetry, defaultValue: true),
+            _callbacks.LanTelemetryUrl() is not null,
+            _lanTelemetryChanging);
+    }
+
+    private readonly record struct SupportControlState(
+        bool RawCaptureEnabled,
+        bool RawCaptureActive,
+        bool LocalMapBuildingEnabled,
+        bool LanLinkActive,
+        bool LanLinkChanging);
 
     private void BuildOverlayGeneralControls(OverlayDefinition definition, OverlaySettings settings)
     {
@@ -631,7 +684,7 @@ internal sealed class DesignV2SettingsSurface : Control
             AddActionButton(DesignV2SettingsLayout.GarageClearButtonBounds(importBounds), "Clear", () => _callbacks.ClearGarageCoverImage(settings));
         }
 
-        if (definition.ShowOpacityControl)
+        if (DesignV2SettingsLayout.ShowOpacityControl(definition, settings))
         {
             var row = DesignV2SettingsLayout.FieldRowBounds(panelBounds, rowIndex++, SettingsGeometry.SliderRowWidth);
             var minimumOpacityPercent = string.Equals(definition.Id, TrackMapOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase)
@@ -654,6 +707,20 @@ internal sealed class DesignV2SettingsSurface : Control
 
         switch (definition.Id)
         {
+            case "track-map":
+                var mapTypeRow = DesignV2SettingsLayout.FieldRowBounds(panelBounds, rowIndex++, SettingsGeometry.ProviderChoiceRowWidth);
+                AddDynamic(new V2ChoiceControl(
+                    DesignV2SettingsLayout.InlineControlBounds(mapTypeRow, ProviderChoiceWidth, SettingsGeometry.SegmentedHeight),
+                    TrackMapModes.Choices,
+                    TrackMapModes.FromSettings(settings),
+                    selected =>
+                    {
+                        TrackMapModes.Save(settings, selected);
+                        _callbacks.SaveAndApply();
+                        RebuildDynamicControls();
+                        Invalidate();
+                    }));
+                break;
             case "relative":
                 var relativeRow = DesignV2SettingsLayout.FieldRowBounds(panelBounds, rowIndex++, SettingsGeometry.StepperRowWidth);
                 AddDynamic(new V2StepperControl(
@@ -819,7 +886,7 @@ internal sealed class DesignV2SettingsSurface : Control
                 AddContentMatrixControls(settings, relativeRows, relativeContentRect, UseContentSessionColumns(definition));
                 break;
             case "standings":
-                var standingsRows = ColumnContentRows(settings, OverlayContentColumnSettings.Standings);
+                var standingsRows = StandingsContentRows(settings);
                 var standingsContentRect = ContentTablePanelBounds(standingsRows.Count);
                 AddContentMatrixControls(settings, standingsRows, standingsContentRect, UseContentSessionColumns(definition));
                 break;
@@ -833,10 +900,7 @@ internal sealed class DesignV2SettingsSurface : Control
                 AddContentMatrixControls(settings, fuelRows, ContentTablePanelBounds(fuelRows.Count), UseContentSessionColumns(definition));
                 break;
             case "track-map":
-                var trackRows = new ContentMatrixRow[]
-                {
-                    new("Sector boundaries", OverlayOptionKeys.TrackMapSectorBoundariesEnabled, true)
-                };
+                var trackRows = TrackMapContentRows(settings);
                 AddContentMatrixControls(
                     settings,
                     trackRows,
@@ -854,6 +918,10 @@ internal sealed class DesignV2SettingsSurface : Control
                 AddBlockGridToggleControls(settings, OverlayContentColumnSettings.PitService, ContentBlockGridPanelBounds(OverlayContentColumnSettings.PitService.Blocks?.Count ?? 0, columns: 2), columns: 2, rowHeight: BlockGridRowHeight, rowGap: BlockGridRowGap, useSessionColumns: UseContentSessionColumns(definition));
                 break;
             case "car-radar":
+                break;
+            case "garage-cover":
+                // Garage Cover has image/preview controls in its General
+                // region. It has no independently renderable content cells.
                 break;
             case "flags":
                 var flagRows = new ContentMatrixRow[]
@@ -939,7 +1007,8 @@ internal sealed class DesignV2SettingsSurface : Control
         }
 
         var sessionColumns = OverlaySettingsSessionColumns.ChromeColumnsFor(settings.Id);
-        var rect = ContentTablePanelBounds(rows.Count);
+        var (rowHeight, rowGap, checkSize) = ChromeMatrixRowMetrics(rows.Count);
+        var rect = ContentTablePanelBounds(rows.Count, rowHeight, rowGap);
         for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
         {
             var row = rows[rowIndex];
@@ -947,7 +1016,7 @@ internal sealed class DesignV2SettingsSurface : Control
             {
                 var sessionKind = sessionColumns[index].Kind;
                 AddDynamic(new V2CheckControl(
-                    MatrixSessionCheckBounds(rowIndex, index, rect, sessionColumns.Count),
+                    MatrixSessionCheckBounds(rowIndex, index, rect, sessionColumns.Count, rowHeight, rowGap, checkSize),
                     string.Empty,
                     OverlaySettingsSessionColumns.ChromeEnabledFor(settings, row, sessionKind),
                     isOn =>
@@ -1210,56 +1279,18 @@ internal sealed class DesignV2SettingsSurface : Control
         }
     }
 
-    private void DrawApplicationGeneralPage(Graphics graphics)
-    {
-        var unitsPanel = DesignV2SettingsLayout.UnitsPanelBounds();
-        var unitsRow = DesignV2SettingsLayout.FieldRowBounds(unitsPanel, 0, SettingsGeometry.SegmentedRowWidth);
-        DrawPanel(graphics, unitsPanel, "Units");
-        DrawText(graphics, "Measurement system", DesignV2SettingsLayout.FieldLabelBounds(unitsRow, 160), 13f, FontStyle.Regular, TextSecondary);
-
-        var update = _releaseUpdates.Snapshot();
-        var updatesPanel = DesignV2SettingsLayout.UpdatesPanelBounds();
-        var updatesRow = DesignV2SettingsLayout.FieldRowBounds(updatesPanel, 0, SettingsGeometry.FieldRowDefaultWidth);
-        DrawPanel(graphics, updatesPanel, "Updates");
-        DrawText(graphics, "Status", DesignV2SettingsLayout.FieldLabelBounds(updatesRow, 70), 13f, FontStyle.Regular, TextSecondary);
-        DrawText(
-            graphics,
-            ReleaseUpdateSupportText(update),
-            DesignV2SettingsLayout.UpdatesStatusValueBounds(updatesRow),
-            10f,
-            FontStyle.Bold,
-            ColorForReleaseUpdateStatus(update.Status),
-            alignment: StringAlignment.Far);
-
-        var preview = _callbacks.SessionPreviewSnapshot();
-        var previewPanel = DesignV2SettingsLayout.PreviewPanelBounds();
-        DrawPanel(graphics, previewPanel, "Show Preview");
-        DrawText(graphics, "Session data", DesignV2SettingsLayout.PreviewSummaryLabelBounds(), 13f, FontStyle.Regular, TextSecondary);
-        DrawText(
-            graphics,
-            preview.Active ? $"{PreviewDisplayName(preview.Mode)} preview active" : "Preview off",
-            DesignV2SettingsLayout.PreviewSummaryValueBounds(250),
-            12f,
-            FontStyle.Bold,
-            preview.Active ? Green : TextMuted);
-        var previewBody = DesignV2SettingsLayout.PreviewBodyLineBounds(0, SettingsGeometry.PreviewBodyLineWidth);
-        DrawBodyLines(
-            graphics,
-            [
-                "Uses deterministic mock telemetry for the selected session.",
-                "Overlay visibility, session filters, positions, scale, and opacity stay normal.",
-                "Hidden overlays stay hidden; Stream Chat is not forced open."
-            ],
-            previewBody.Left,
-            previewBody.Top,
-            SettingsGeometry.PreviewBodyLineWidth);
-    }
-
     private void DrawSupportPage(Graphics graphics)
     {
         var capture = _captureState.Snapshot();
         var diagnostics = _diagnosticsBundleService.Snapshot();
         var latestPath = diagnostics.LastBundlePath ?? _callbacks.LatestDiagnosticsBundlePath();
+        var lanUrl = _callbacks.LanTelemetryUrl();
+        DrawPanel(graphics, DesignV2SettingsLayout.SupportLanPanelBounds(), "LAN Telemetry Debugging");
+        var lanDisplayUrl = lanUrl?.Split('#', 2)[0];
+        DrawText(graphics, _lanTelemetryError ?? (_lanTelemetryChanging ? "Updating link…" : lanDisplayUrl ?? "Off · Enable on a trusted home network."),
+            DesignV2SettingsLayout.SupportLanUrlBounds(), 12f, FontStyle.Regular,
+            _lanTelemetryError is not null ? OverlayTheme.Colors.WarningText : lanUrl is null ? TextMuted : TextPrimary,
+            monospaced: lanUrl is not null);
         var localMapBuildingEnabled = TrackMapSettings()
             .GetBooleanOption(OverlayOptionKeys.TrackMapBuildFromTelemetry, defaultValue: true);
 
@@ -1298,6 +1329,72 @@ internal sealed class DesignV2SettingsSurface : Control
         DrawAnalysisToggleRow(graphics, "Post-race analysis", "Summary analysis", 4, enabled: true, configurable: false);
     }
 
+    private void DrawOverlayBridgeSupportPage(Graphics graphics)
+    {
+        var bridge = OverlayBridgeSupportViewModel.From(_overlayBridgeSupportState.Snapshot());
+        var panel = DesignV2SettingsLayout.SupportBridgePanelBounds();
+        DrawPanel(graphics, panel, "Overlay Bridge");
+
+        DrawBridgeStatusRow(graphics, "Availability", bridge.AvailabilityText, columnIndex: 0, rowIndex: 0);
+        DrawBridgeStatusRow(graphics, "Enabled", bridge.EnabledText, columnIndex: 0, rowIndex: 1);
+        DrawBridgeStatusRow(graphics, "Pairing / transport", bridge.PairingTransportText, columnIndex: 0, rowIndex: 2);
+        DrawBridgeStatusRow(graphics, "Schema version/hash", bridge.SchemaText, columnIndex: 0, rowIndex: 3);
+        DrawBridgeStatusRow(graphics, "Paired clients", bridge.ConnectedPairedClientsText, columnIndex: 1, rowIndex: 0);
+        DrawBridgeStatusRow(graphics, "Latest frame", bridge.LatestFrameAgeText, columnIndex: 1, rowIndex: 1);
+
+        var errorRow = DesignV2SettingsLayout.SupportBridgeErrorRowBounds();
+        DrawText(
+            graphics,
+            "Last safe error",
+            DesignV2SettingsLayout.SupportBridgeLabelBounds(errorRow),
+            12f,
+            FontStyle.Regular,
+            TextSecondary);
+        DrawText(
+            graphics,
+            bridge.LastSafeErrorText,
+            DesignV2SettingsLayout.SupportBridgeValueBounds(errorRow),
+            11f,
+            FontStyle.Bold,
+            TextMuted,
+            alignment: StringAlignment.Far);
+
+        DrawText(
+            graphics,
+            "No listener, pairing, credentials, or telemetry sharing is active in this build.",
+            DesignV2SettingsLayout.SupportBridgeDescriptionLineBounds(0),
+            11f,
+            FontStyle.Regular,
+            TextMuted);
+        DrawText(
+            graphics,
+            "Future sharing is read-only and will require an explicit allowlist.",
+            DesignV2SettingsLayout.SupportBridgeDescriptionLineBounds(1),
+            11f,
+            FontStyle.Regular,
+            TextMuted);
+    }
+
+    private void DrawBridgeStatusRow(Graphics graphics, string label, string value, int columnIndex, int rowIndex)
+    {
+        var row = DesignV2SettingsLayout.SupportBridgeRowBounds(columnIndex, rowIndex);
+        DrawText(
+            graphics,
+            label,
+            DesignV2SettingsLayout.SupportBridgeLabelBounds(row),
+            12f,
+            FontStyle.Regular,
+            TextSecondary);
+        DrawText(
+            graphics,
+            value,
+            DesignV2SettingsLayout.SupportBridgeValueBounds(row),
+            11f,
+            FontStyle.Bold,
+            TextMuted,
+            alignment: StringAlignment.Far);
+    }
+
     private void DrawAnalysisToggleRow(Graphics graphics, string label, string detail, int rowIndex, bool enabled, bool configurable)
     {
         var row = DesignV2SettingsLayout.SupportAnalysisRowBounds(rowIndex);
@@ -1332,7 +1429,15 @@ internal sealed class DesignV2SettingsSurface : Control
                 DrawChromePage(graphics, definition, settings, "Footer", FooterChromeRowsFor(definition.Id));
                 break;
             case SettingsRegion.Preview:
-                DrawGarageCoverPreviewPage(graphics, settings);
+                if (definition.Id == CarRadarOverlayDefinition.Definition.Id)
+                {
+                    CarRadarNativeRenderer.Draw(graphics, DesignV2SettingsLayout.RadarPreviewBounds(),
+                        CarRadarSettingsPreview.Create(settings), 1d, OverlayTheme.DefaultFontFamily);
+                }
+                else
+                {
+                    DrawGarageCoverPreviewPage(graphics, settings);
+                }
                 break;
             case SettingsRegion.Twitch:
                 DrawStreamChatTwitchPage(graphics, settings);
@@ -1358,7 +1463,7 @@ internal sealed class DesignV2SettingsSurface : Control
             DrawText(graphics, $"{(int)Math.Round(settings.Scale * 100d)}%", DesignV2SettingsLayout.FieldValueBounds(scaleRow, 40), 12f, FontStyle.Bold, TextPrimary, alignment: StringAlignment.Far);
         }
 
-        if (definition.ShowOpacityControl)
+        if (DesignV2SettingsLayout.ShowOpacityControl(definition, settings))
         {
             var opacityRow = DesignV2SettingsLayout.FieldRowBounds(panelBounds, rowIndex++, SettingsGeometry.SliderRowWidth);
             DrawText(graphics, string.Equals(definition.Id, TrackMapOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase) ? "Map fill" : "Opacity", DesignV2SettingsLayout.FieldLabelBounds(opacityRow), 13f, FontStyle.Regular, TextSecondary);
@@ -1390,6 +1495,10 @@ internal sealed class DesignV2SettingsSurface : Control
     {
         switch (definition.Id)
         {
+            case "track-map":
+                var mapTypeRow = DesignV2SettingsLayout.FieldRowBounds(panelBounds, rowIndex++, SettingsGeometry.ProviderChoiceRowWidth);
+                DrawText(graphics, "Map type", DesignV2SettingsLayout.FieldLabelBounds(mapTypeRow, 90), 13f, FontStyle.Regular, TextSecondary);
+                break;
             case "relative":
                 var eachSide = settings.GetIntegerOption(OverlayOptionKeys.RelativeCarsEachSide, defaultValue: 3, minimum: 0, maximum: 8);
                 var relativeRow = DesignV2SettingsLayout.FieldRowBounds(panelBounds, rowIndex++, SettingsGeometry.StepperRowWidth);
@@ -1434,7 +1543,7 @@ internal sealed class DesignV2SettingsSurface : Control
                 DrawContentMatrix(graphics, settings, "Content Display", relativeRows, relativeContentRect, UseContentSessionColumns(definition));
                 break;
             case "standings":
-                var standingsRows = ColumnContentRows(settings, OverlayContentColumnSettings.Standings);
+                var standingsRows = StandingsContentRows(settings);
                 var standingsContentRect = ContentTablePanelBounds(standingsRows.Count);
                 DrawContentMatrix(graphics, settings, "Content Display", standingsRows, standingsContentRect, UseContentSessionColumns(definition));
                 break;
@@ -1448,10 +1557,7 @@ internal sealed class DesignV2SettingsSurface : Control
                 DrawContentMatrix(graphics, settings, "Content Display", fuelRows, ContentTablePanelBounds(fuelRows.Count), UseContentSessionColumns(definition));
                 break;
             case "track-map":
-                var trackRows = new ContentMatrixRow[]
-                {
-                    new("Sector boundaries", OverlayOptionKeys.TrackMapSectorBoundariesEnabled, true)
-                };
+                var trackRows = TrackMapContentRows(settings);
                 DrawContentMatrix(
                     graphics,
                     settings,
@@ -1476,6 +1582,10 @@ internal sealed class DesignV2SettingsSurface : Control
                 DrawBlockToggleGrid(graphics, settings, "Pit Service Cells", pitRows, ContentBlockGridPanelBounds(pitRows.Count, columns: 2), columns: 2, rowHeight: BlockGridRowHeight, rowGap: BlockGridRowGap, useSessionColumns: UseContentSessionColumns(definition));
                 break;
             case "car-radar":
+                break;
+            case "garage-cover":
+                // Keep the preview-only surface free of an inert generic
+                // Content toggle. Its actionable controls live in General.
                 break;
             case "flags":
                 var flagRows = new ContentMatrixRow[]
@@ -1530,7 +1640,8 @@ internal sealed class DesignV2SettingsSurface : Control
         string title,
         IReadOnlyList<SettingsOverlayTabSections.OverlayChromeSettingsRow> rows)
     {
-        var rect = ContentTablePanelBounds(Math.Max(1, rows.Count));
+        var (rowHeight, rowGap, _) = ChromeMatrixRowMetrics(rows.Count);
+        var rect = ContentTablePanelBounds(Math.Max(1, rows.Count), rowHeight, rowGap);
         DrawPanel(graphics, rect, title);
         if (!SupportsSharedChromeSettings(definition.Id))
         {
@@ -1554,18 +1665,23 @@ internal sealed class DesignV2SettingsSurface : Control
 
         for (var index = 0; index < rows.Count; index++)
         {
-            var rowBounds = MatrixItemCellBounds(rect, index, useSessionColumns: true, sessionColumns.Count);
+            var rowBounds = MatrixItemCellBounds(rect, index, useSessionColumns: true, sessionColumns.Count, rowHeight, rowGap);
             FillRounded(graphics, rowBounds, 8, Rgba(17, 28, 55, 200));
             StrokeRounded(graphics, rowBounds, 8, BorderDim, 1f);
-            DrawText(graphics, rows[index].Label, new Rectangle(rowBounds.Left + 16, rowBounds.Top + 3, rowBounds.Width - 32, 16), 12f, FontStyle.Regular, TextSecondary);
+            DrawText(graphics, rows[index].Label, new Rectangle(rowBounds.Left + 16, rowBounds.Top, rowBounds.Width - 32, rowBounds.Height), 12f, FontStyle.Regular, TextSecondary);
             for (var sessionIndex = 0; sessionIndex < sessionColumns.Count; sessionIndex++)
             {
-                var cellBounds = MatrixSessionCellBounds(rect, index, sessionIndex, sessionColumns.Count);
+                var cellBounds = MatrixSessionCellBounds(rect, index, sessionIndex, sessionColumns.Count, rowHeight, rowGap);
                 FillRounded(graphics, cellBounds, 8, Rgba(17, 28, 55, 200));
                 StrokeRounded(graphics, cellBounds, 8, BorderDim, 1f);
             }
         }
     }
+
+    internal static (int Height, int Gap, int CheckSize) ChromeMatrixRowMetrics(int rowCount) =>
+        rowCount > SettingsGeometry.ChromeMatrixCompactAfterRows
+            ? (SettingsGeometry.ChromeMatrixCompactRowHeight, SettingsGeometry.ChromeMatrixCompactRowGap, SettingsGeometry.ChromeMatrixCompactCheckSize)
+            : (MatrixRowHeight, MatrixRowGap, MatrixCheckSize);
 
     private void DrawContentMatrix(
         Graphics graphics,
@@ -1787,12 +1903,17 @@ internal sealed class DesignV2SettingsSurface : Control
 
     private void DrawLocalhostBox(Graphics graphics, OverlayDefinition definition, Rectangle bounds)
     {
-        FillRounded(graphics, bounds, 8, Rgb(4, 9, 20));
-        StrokeRounded(graphics, bounds, 8, BorderDim, 1f);
-        var text = BrowserOverlayCatalog.TryGetRouteForOverlayId(definition.Id, out var route)
+        var url = BrowserOverlayCatalog.TryGetRouteForOverlayId(definition.Id, out var route)
             ? $"{_localhostOverlayOptions.Prefix.TrimEnd('/')}{route}"
             : "No localhost route";
-        DrawText(graphics, text, new Rectangle(bounds.Left + 16, bounds.Top + 8, bounds.Width - 40, 18), 12f, FontStyle.Regular, Rgb(159, 220, 255), monospaced: true);
+        DrawLocalhostBox(graphics, url, bounds);
+    }
+
+    private void DrawLocalhostBox(Graphics graphics, string url, Rectangle bounds)
+    {
+        FillRounded(graphics, bounds, 8, Rgb(4, 9, 20));
+        StrokeRounded(graphics, bounds, 8, BorderDim, 1f);
+        DrawText(graphics, url, new Rectangle(bounds.Left + 16, bounds.Top + 8, bounds.Width - 40, 18), 12f, FontStyle.Regular, Rgb(159, 220, 255), monospaced: true);
     }
 
     private void DrawPanel(Graphics graphics, Rectangle rect, string title)
@@ -2019,6 +2140,23 @@ internal sealed class DesignV2SettingsSurface : Control
         return OverlaySettingsFor(TrackMapOverlayDefinition.Definition);
     }
 
+    private IReadOnlyList<ContentMatrixRow> StandingsContentRows(OverlaySettings settings)
+    {
+        var definition = OverlayContentColumnSettings.Standings;
+        return ColumnContentRows(settings, definition)
+            .Concat(BlockContentRows(settings, definition)
+                .Where(row => row.EnabledOptionKey == OverlayOptionKeys.StandingsClassStrengthOfFieldEnabled))
+            .ToArray();
+    }
+
+    private static ContentMatrixRow[] TrackMapContentRows(OverlaySettings settings)
+    {
+        ContentMatrixRow penalties = new("Penalty badges", OverlayOptionKeys.TrackMapPenaltyBadgesEnabled, false);
+        return TrackMapModes.FromSettings(settings) == TrackMapModes.Track
+            ? [new("Sector boundaries", OverlayOptionKeys.TrackMapSectorBoundariesEnabled, true), penalties]
+            : [penalties];
+    }
+
     private IReadOnlyList<ContentMatrixRow> ColumnContentRows(OverlaySettings settings, OverlayContentDefinition contentDefinition)
     {
         return OverlayContentColumnSettings.ColumnsFor(settings, contentDefinition)
@@ -2044,7 +2182,7 @@ internal sealed class DesignV2SettingsSurface : Control
 
     private IReadOnlyList<SettingsRegion> AvailableRegions(string overlayId)
     {
-        if (string.Equals(overlayId, "garage-cover", StringComparison.OrdinalIgnoreCase))
+        if (overlayId is "garage-cover" or "car-radar")
         {
             return [SettingsRegion.General, SettingsRegion.Preview];
         }
@@ -2116,6 +2254,8 @@ internal sealed class DesignV2SettingsSurface : Control
     private bool IsKnownTab(string tabId)
     {
         return string.Equals(tabId, GeneralTabId, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(tabId, OverlayBridgeTabId, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(tabId, PitWallBrowserSource.Id, StringComparison.OrdinalIgnoreCase)
             || string.Equals(tabId, SupportTabId, StringComparison.OrdinalIgnoreCase)
             || _overlayById.ContainsKey(tabId);
     }
@@ -2143,7 +2283,9 @@ internal sealed class DesignV2SettingsSurface : Control
             }
         }
 
-        tabs.Add(new SidebarTab(SupportTabId, "Diagnostics"));
+        tabs.Add(new SidebarTab(PitWallBrowserSource.Id, PitWallBrowserSource.Page.Title));
+        tabs.Add(new SidebarTab(OverlayBridgeTabId, "Overlay Bridge"));
+        tabs.Add(new SidebarTab(SupportTabId, "Support"));
         return tabs;
     }
 
@@ -2243,9 +2385,10 @@ internal sealed class DesignV2SettingsSurface : Control
         Rectangle rect,
         int sessionColumnCount,
         int rowHeight = MatrixRowHeight,
-        int rowGap = MatrixRowGap)
+        int rowGap = MatrixRowGap,
+        int checkSize = MatrixCheckSize)
     {
-        return CenteredCheckBounds(MatrixSessionCellBounds(rect, rowIndex, sessionIndex, sessionColumnCount, rowHeight, rowGap), MatrixCheckSize);
+        return CenteredCheckBounds(MatrixSessionCellBounds(rect, rowIndex, sessionIndex, sessionColumnCount, rowHeight, rowGap), checkSize);
     }
 
     private static Rectangle MatrixItemHeaderBounds(Rectangle rect, bool useSessionColumns, int sessionColumnCount)
@@ -2528,39 +2671,6 @@ internal sealed class DesignV2SettingsSurface : Control
         };
     }
 
-    private static string PreviewChoiceLabel(string? mode)
-    {
-        return mode switch
-        {
-            nameof(OverlaySessionKind.Practice) => "Practice",
-            nameof(OverlaySessionKind.Qualifying) => "Quali",
-            nameof(OverlaySessionKind.Race) => "Race",
-            _ => "Off"
-        };
-    }
-
-    private static string PreviewDisplayName(string? mode)
-    {
-        return mode switch
-        {
-            nameof(OverlaySessionKind.Practice) => "Practice",
-            nameof(OverlaySessionKind.Qualifying) => "Qualifying",
-            nameof(OverlaySessionKind.Race) => "Race",
-            _ => "Session"
-        };
-    }
-
-    private static OverlaySessionKind? PreviewModeFromChoice(string selected)
-    {
-        return selected switch
-        {
-            "Practice" => OverlaySessionKind.Practice,
-            "Quali" => OverlaySessionKind.Qualifying,
-            "Race" => OverlaySessionKind.Race,
-            _ => null
-        };
-    }
-
     private static string SubtitleFor(string overlayId)
     {
         return overlayId switch
@@ -2618,15 +2728,7 @@ internal sealed class DesignV2SettingsSurface : Control
 
     private static IReadOnlyList<SettingsOverlayTabSections.OverlayChromeSettingsRow> HeaderChromeRowsFor(string overlayId)
     {
-        return overlayId is
-            "standings"
-            or "relative"
-            or "fuel-calculator"
-            or "gap-to-leader"
-            or "session-weather"
-            or "pit-service"
-                ? HeaderChromeRows
-                : [];
+        return SettingsOverlayTabSections.HeaderChromeRowsFor(overlayId);
     }
 
     private static int ScaleDimension(int defaultDimension, double scale)
@@ -2634,54 +2736,9 @@ internal sealed class DesignV2SettingsSurface : Control
         return Math.Max(80, (int)Math.Round(defaultDimension * Math.Clamp(scale, 0.6d, 2d)));
     }
 
-    private static string ReleaseUpdateSupportText(ReleaseUpdateSnapshot snapshot)
-    {
-        return snapshot.Status switch
-        {
-            ReleaseUpdateStatus.Disabled => "Disabled.",
-            ReleaseUpdateStatus.NotInstalled => "Dev run.",
-            ReleaseUpdateStatus.Idle => "Ready.",
-            ReleaseUpdateStatus.Checking => "Checking...",
-            ReleaseUpdateStatus.UpToDate => $"Current v{snapshot.CurrentVersion}.",
-            ReleaseUpdateStatus.Available => $"v{snapshot.LatestVersion} available.",
-            ReleaseUpdateStatus.Downloading => snapshot.DownloadProgressPercent is { } progress
-                ? $"Downloading v{snapshot.LatestVersion}: {progress}%."
-                : $"Downloading v{snapshot.LatestVersion}.",
-            ReleaseUpdateStatus.PendingRestart => $"v{snapshot.LatestVersion} pending restart.",
-            ReleaseUpdateStatus.Applying => ApplyingUpdateText(snapshot),
-            ReleaseUpdateStatus.Failed => string.IsNullOrWhiteSpace(snapshot.LastError) ? "Check failed." : snapshot.LastError,
-            _ => "Unknown."
-        };
-    }
-
-    private static string ApplyingUpdateText(ReleaseUpdateSnapshot snapshot)
-    {
-        if (snapshot.LastApplyStartedAtUtc is not { } startedAtUtc)
-        {
-            return $"Restarting for v{snapshot.LatestVersion}.";
-        }
-
-        var elapsedSeconds = Math.Max(0, (int)Math.Round((DateTimeOffset.UtcNow - startedAtUtc).TotalSeconds));
-        return elapsedSeconds < 15
-            ? $"Restarting for v{snapshot.LatestVersion}."
-            : $"Restart still waiting {elapsedSeconds}s.";
-    }
-
     private static string LatestBundleValueText(string? bundlePath)
     {
         return SupportStatusText.LatestBundleValueText(bundlePath);
-    }
-
-    private static Color ColorForReleaseUpdateStatus(ReleaseUpdateStatus status)
-    {
-        return status switch
-        {
-            ReleaseUpdateStatus.Available or ReleaseUpdateStatus.PendingRestart => OverlayTheme.Colors.WarningText,
-            ReleaseUpdateStatus.UpToDate => OverlayTheme.Colors.SuccessText,
-            ReleaseUpdateStatus.Failed => OverlayTheme.Colors.ErrorText,
-            ReleaseUpdateStatus.Checking or ReleaseUpdateStatus.Downloading or ReleaseUpdateStatus.Applying => OverlayTheme.Colors.InfoText,
-            _ => TextMuted
-        };
     }
 
     private static Color ColorForSupportStatus(SupportStatusLevel level)
@@ -2748,23 +2805,9 @@ internal sealed class DesignV2SettingsSurface : Control
     private const int MatrixControlHeight = SettingsGeometry.MatrixControlHeight;
     private const int MatrixControlStepperHeight = SettingsGeometry.MatrixControlStepperHeight;
 
-    private static readonly SettingsOverlayTabSections.OverlayChromeSettingsRow[] HeaderChromeRows =
-    [
-        new(
-            "Time remaining",
-            OverlayOptionKeys.ChromeHeaderTimeRemainingTest,
-            OverlayOptionKeys.ChromeHeaderTimeRemainingPractice,
-            OverlayOptionKeys.ChromeHeaderTimeRemainingQualifying,
-            OverlayOptionKeys.ChromeHeaderTimeRemainingRace)
-    ];
-
-    private static readonly SettingsOverlayTabSections.OverlayChromeSettingsRow[] FooterChromeRows = [];
-
     private static IReadOnlyList<SettingsOverlayTabSections.OverlayChromeSettingsRow> FooterChromeRowsFor(string overlayId)
     {
-        return string.Equals(overlayId, "session-weather", StringComparison.OrdinalIgnoreCase)
-            ? []
-            : FooterChromeRows;
+        return SettingsOverlayTabSections.FooterChromeRowsFor(overlayId);
     }
 
     private enum SettingsRegion

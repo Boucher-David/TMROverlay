@@ -86,7 +86,7 @@ public sealed class FuelStrategyCalculatorTests
     }
 
     [Fact]
-    public void From_UsesOverallLeaderPaceForTimedRaceProjection()
+    public void From_UsesOverallLeaderClockAndTeamPaceForTimedRaceProjection()
     {
         var live = CreateLiveSnapshot(
             fuelLevelLiters: 100d,
@@ -102,7 +102,9 @@ public sealed class FuelStrategyCalculatorTests
 
         var strategy = FuelStrategyCalculator.From(live, EmptyHistory(live.Combo));
 
-        Assert.Equal(3.8d, strategy.RaceLapsRemaining!.Value, precision: 3);
+        // The winner crosses 280 seconds from this frame. At 100 s/lap,
+        // the team reaches its own next scoring line at the same time.
+        Assert.Equal(2.8d, strategy.RaceLapsRemaining!.Value, precision: 3);
         Assert.Equal("overall leader last lap", strategy.RacePaceSource);
         Assert.Equal("timed race by overall leader last lap", strategy.RaceLapEstimateSource);
         Assert.Equal(0.3d, strategy.OverallLeaderGapLaps!.Value, precision: 3);

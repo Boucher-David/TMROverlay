@@ -88,6 +88,7 @@ public sealed class DesignV2GapHistoryTests
     {
         var form = (DesignV2LiveOverlayForm)RuntimeHelpers.GetUninitializedObject(typeof(DesignV2LiveOverlayForm));
         SetPrivateField(form, "_settings", new OverlaySettings { Id = "gap-to-leader" });
+        SetPrivateField(form, "_gapHistory", new GapHistoryCursor());
         SetPrivateField(form, "_gapPoints", new List<double>());
         SetPrivateField(form, "_gapSeries", new Dictionary<int, List<DesignV2GapTrendPoint>>());
         SetPrivateField(form, "_gapWeather", new List<DesignV2GapWeatherPoint>());

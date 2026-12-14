@@ -10,7 +10,7 @@ import {
   renderInstallerReviewHtml,
   renderSettingsGeneralReviewHtml,
   settingsBrowserSourceSize
-} from './browserOverlayAssets.js';
+} from '../../tools/browser-review/overlay-assets.js';
 import { startReviewServer } from './reviewServerTestHost.js';
 
 test.describe('browser overlay Playwright integration', () => {
@@ -73,6 +73,61 @@ test.describe('browser overlay Playwright integration', () => {
     expect(fit.overlayHeight).toBeGreaterThan(180);
     expect(fit.escaped).toEqual([]);
   });
+
+  for (const [overlayId, lastLabel, model] of [
+    ['standings', 'PIT', standingsDisplayModel()],
+    ['relative', 'Est', relativeDisplayModel({
+      columns: relativeDisplayModel().columns.map((column, index) => index === 2
+        ? { ...column, label: 'Est', dataKey: 'gap', width: overlayGeometry().tableGeometry.relativeDeltaWidth }
+        : column)
+    })]
+  ]) {
+    for (const scale of [1, 0.6]) {
+      test(`aligns ${overlayId} headers and keeps ${lastLabel} inset at ${scale * 100}%`, async ({ page }, testInfo) => {
+        await installBrowserOverlayRoutes(page, overlayId, { live: freshLiveSnapshot({}), model });
+        await page.setViewportSize({ width: 720, height: 520 });
+        await page.goto(`http://localhost:8765/overlays/${overlayId}`);
+        await page.addStyleTag({ content: `.overlay { transform: scale(${scale}); transform-origin: top left; }` });
+
+        await expect(page.locator('thead th').last()).toHaveText(lastLabel);
+        const geometry = await page.locator('table').evaluate((table, renderScale) => {
+          const textLayout = (cell) => {
+            const rect = cell.getBoundingClientRect();
+            const style = getComputedStyle(cell);
+            const leftInset = Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.borderLeftWidth);
+            const rightInset = Number.parseFloat(style.paddingRight) + Number.parseFloat(style.borderRightWidth);
+            return {
+              left: rect.left + leftInset * renderScale,
+              right: rect.right - rightInset * renderScale,
+              align: style.textAlign,
+              fits: cell.scrollWidth <= cell.clientWidth + 1
+            };
+          };
+          return {
+            headings: Array.from(table.querySelectorAll('th'), textLayout),
+            rows: Array.from(table.querySelectorAll('tbody tr:not(.class-header)'), (row) =>
+              Array.from(row.cells, textLayout)),
+            right: table.getBoundingClientRect().right
+          };
+        }, scale);
+
+        expect(geometry.rows).not.toHaveLength(0);
+        for (const row of geometry.rows) {
+          expect(row).toHaveLength(geometry.headings.length);
+          for (const [index, cell] of row.entries()) {
+            const heading = geometry.headings[index];
+            expect(cell.align).toBe(heading.align);
+            expect(cell.left).toBeCloseTo(heading.left, 2);
+            expect(cell.right).toBeCloseTo(heading.right, 2);
+            expect(heading.fits).toBe(true);
+          }
+        }
+        expect(geometry.right - geometry.headings.at(-1).right)
+          .toBeCloseTo(overlayGeometry().tableGeometry.rightmostCellInsetMin * scale, 2);
+        await page.locator('.overlay').screenshot({ path: testInfo.outputPath('table.png') });
+      });
+    }
+  }
 
   test('fits standings rows inside advertised OBS browser source height', async ({ page }) => {
     const model = standingsDisplayModel({ rows: standingsRecommendedBrowserSourceRows() });
@@ -727,11 +782,11 @@ test.describe('browser overlay Playwright integration', () => {
   });
 
   test('clears stale input graph and rail when all input content becomes disabled', async ({ page }) => {
+    let contentDisabled = false;
     await installBrowserOverlayRoutes(page, 'input-state', {
       live: inputStateLiveSnapshot(0, 0.72),
-      settings: [
-        {},
-        {
+      settings: () => (contentDisabled
+        ? {
           showThrottleTrace: false,
           showBrakeTrace: false,
           showClutchTrace: false,
@@ -742,7 +797,7 @@ test.describe('browser overlay Playwright integration', () => {
           showGear: false,
           showSpeed: false
         }
-      ]
+        : {})
     });
 
     await page.setViewportSize({ width: 520, height: 260 });
@@ -751,6 +806,11 @@ test.describe('browser overlay Playwright integration', () => {
     await expect(page.locator('.input-graph')).toBeVisible();
     await expect(page.locator('.input-rail')).toBeVisible();
 
+    // Keep the populated frame alive until the assertion above has observed
+    // it. The browser refresh interval is intentionally short, so a
+    // two-element response array can otherwise advance before Playwright sees
+    // the state whose cleanup this test is meant to prove.
+    contentDisabled = true;
     await expect.poll(async () => page.locator('.overlay').evaluate((element) =>
       element.classList.contains('input-empty')
     ), { timeout: 3500 }).toBe(true);
@@ -786,7 +846,8 @@ test.describe('browser overlay Playwright integration', () => {
     await page.goto('http://localhost:8765/review/settings/general');
 
     await expect(page.locator('h1')).toHaveText('General');
-    await expect(page.locator('.sidebar-tab')).toHaveCount(14);
+    await expect(page.locator('.sidebar-tab')).toHaveCount(16);
+    await expect(page.getByRole('link', { name: 'Pit Wall', exact: true })).toBeVisible();
     await expect(page.locator('.sidebar-tab.active')).toHaveText('General');
     await expect(page.getByText('Preview off')).toBeVisible();
     await expect(page.locator('.overlay-frame')).toHaveCount(0);
@@ -855,19 +916,32 @@ test.describe('browser overlay Playwright integration', () => {
     await expect(page.locator('.mini-check')).toHaveCount(0);
     await expect(page.getByText('Sessions')).toHaveCount(0);
 
-    await expect(page.locator('.region-segment')).toHaveText(['General', 'Content', 'Header']);
+    await expect(page.locator('.region-segment')).toHaveText(['General', 'Content', 'Header', 'Footer']);
     await page.getByRole('tab', { name: 'Header' }).click();
     await expect(page.locator('.region-segment.active')).toHaveText('Header');
     await expect(page.locator('.chrome-head')).toHaveText(['Item', 'Practice', 'Qualifying', 'Race']);
-    await expect(page.getByRole('tab', { name: 'Footer' })).toHaveCount(0);
+    await expect(page.locator('.chrome-row-label')).toHaveText([
+      'Time remaining', 'Session type', 'Race length', 'Laps remaining', 'Track name', 'Weather',
+      'Track temperature', 'Air temperature', 'Rain', 'Wind', 'Track usage', 'Sim clock', 'Local clock', 'Fuel selected'
+    ]);
+    const localClock = page.locator('.chrome-row-label').filter({ hasText: /^Local clock$/ });
+    await expect(localClock).toBeInViewport();
+    await expect(page.locator('.chrome-row-label').filter({ hasText: /^Fuel selected$/ })).toBeInViewport();
 
-    await page.goto('http://localhost:8765/review/app?preview=qualifying&tab=pit-service&region=footer');
-    await expect(page.locator('.region-segment')).toHaveText(['General', 'Content', 'Header']);
-    await expect(page.locator('.region-segment.active')).toHaveText('General');
-    await expect(page.getByRole('tab', { name: 'Footer' })).toHaveCount(0);
+    await page.getByRole('tab', { name: 'Footer' }).click();
+    await expect(page.locator('.region-segment.active')).toHaveText('Footer');
+    await expect(page.locator('.chrome-row-label')).toHaveText([
+      'Last lap', 'Best lap', 'Last 3 laps', 'Session fastest', 'Live delta to session best', 'Incidents', 'Fuel selected'
+    ]);
+    const raceIncidents = page.locator('button[data-matrix-kind="pit-service.footer"][data-row-key="incidents"][data-column-key="race"]');
+    await expect(raceIncidents).toHaveAttribute('aria-pressed', 'false');
+    await raceIncidents.click();
+    await expect(raceIncidents).toHaveAttribute('aria-pressed', 'true');
 
     await page.getByRole('link', { name: 'Stream Chat' }).click();
     await expect(page.locator('.region-segment')).toHaveText(['General', 'Content', 'Twitch']);
+    await expect(page.getByRole('tab', { name: 'Header' })).toHaveCount(0);
+    await expect(page.getByRole('tab', { name: 'Footer' })).toHaveCount(0);
     await page.getByRole('tab', { name: 'Content' }).click();
     await expect(page.locator('h2')).toContainText('Chat Source');
     await expect(page.locator('.content-body').getByText('Visible')).toHaveCount(0);
@@ -881,6 +955,15 @@ test.describe('browser overlay Playwright integration', () => {
     await page.getByRole('tab', { name: 'Content' }).click();
     await expect(page.getByText('Sector boundaries')).toBeVisible();
     await expect(page.getByText('Local map building')).toHaveCount(0);
+
+    await page.getByRole('link', { name: 'Car Radar' }).click();
+    await expect(page.locator('.region-segment')).toHaveText(['General', 'Preview']);
+    await expect(page.locator('.radar-settings-preview')).toHaveCount(0);
+    await page.getByRole('tab', { name: 'Preview' }).click();
+    await expect(page.locator('.radar-settings-preview')).toHaveAttribute('title', 'Car Radar preview');
+    await expect(page.locator('.radar-settings-preview')).toHaveCSS('pointer-events', 'none');
+    await page.getByRole('tab', { name: 'General' }).click();
+    await expect(page.locator('.radar-settings-preview')).toHaveCount(0);
 
     await page.getByRole('link', { name: 'Garage Cover' }).click();
     await expect(page.locator('.region-segment')).toHaveText(['General', 'Preview']);
@@ -1080,6 +1163,52 @@ test.describe('browser overlay Playwright integration', () => {
 
     await page.goto('http://localhost:8765/review/app?tab=support');
     await expectRelativeRect(page, '.settings-window', '.support-grid .panel:first-child', { x: 262, y: 178, width: 392, height: 278 });
+    await expectRelativeRect(page, '.settings-window', '.support-lan-panel', { x: 262, y: 484, width: 834, height: 112 });
+    const lanToggle = page.getByRole('button', { name: 'Enable LAN Telemetry Debugging' });
+    const lanUrl = page.locator('[data-evidence-key="support.lan.url"]');
+    const lanCopy = page.locator('[data-evidence-key="support.lan.copy"]');
+    await expect(lanToggle).toHaveAttribute('aria-pressed', 'false');
+    await expect(lanCopy).toBeDisabled();
+    await lanToggle.click();
+    await expect(lanUrl).toHaveText('http://192.0.2.10:8765/');
+    await expect(lanCopy).toBeEnabled();
+    await lanToggle.click();
+    await expect(lanCopy).toBeDisabled();
+  });
+
+  test('Overlay Bridge application tab is an honest, read-only unavailable state', async ({ page }) => {
+    await page.route('**/*', async (route) => {
+      const url = new URL(route.request().url());
+      if (url.hostname === 'localhost' && url.pathname === '/review/app') {
+        await route.fulfill({
+          status: 200,
+          contentType: 'text/html; charset=utf-8',
+          body: renderAppValidatorReviewHtml({
+            selectedTab: 'overlay-bridge'
+          })
+        });
+        return;
+      }
+
+      await route.fulfill({ status: 404, contentType: 'text/plain; charset=utf-8', body: 'not found' });
+    });
+
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto('http://localhost:8765/review/app?tab=overlay-bridge');
+
+    await expect(page.locator('h1')).toHaveText('Overlay Bridge');
+    await expect(page.getByRole('link', { name: 'Overlay Bridge' })).toHaveClass(/active/);
+    await expect(page.locator('[data-evidence-key="support.bridge.availability.value"]')).toHaveText('Unavailable');
+    await expect(page.locator('[data-evidence-key="support.bridge.enabled.value"]')).toHaveText('Disabled');
+    await expect(page.locator('[data-evidence-key="support.bridge.pairing-transport.value"]')).toHaveText('Not started — transport not implemented');
+    await expect(page.locator('[data-evidence-key="support.bridge.schema.value"]')).toHaveText('Not available');
+    await expect(page.locator('[data-evidence-key="support.bridge.paired-clients.value"]')).toHaveText('0 connected');
+    await expect(page.locator('[data-evidence-key="support.bridge.latest-frame.value"]')).toHaveText('No frames');
+    await expect(page.locator('[data-evidence-key="support.bridge.last-safe-error.value"]')).toHaveText('None reported');
+    await expect(page.getByText('No listener, pairing, credentials, or telemetry sharing is active in this build.')).toBeVisible();
+    await expect(page.getByText('Future sharing is read-only and will require an explicit allowlist.')).toBeVisible();
+    await expect(page.getByRole('button', { name: /pair|connect|share|start/i })).toHaveCount(0);
+    await expectRelativeRect(page, '.settings-window', '.support-bridge-panel', { x: 262, y: 178, width: 834, height: 278 });
   });
 
   test('application settings controls post native-shaped review setting changes', async ({ page }) => {
@@ -1580,7 +1709,7 @@ test.describe('browser overlay Playwright integration', () => {
     await page.goto('http://localhost:8765/review/app?tab=car-radar');
 
     await expect(page.getByText('Radar proximity')).toHaveCount(0);
-    await expect(page.locator('.region-segment')).toHaveText(['General']);
+    await expect(page.locator('.region-segment')).toHaveText(['General', 'Preview']);
     await expect(page.getByText('Warning window')).toHaveCount(0);
     await expect(page.getByText('Multiclass window')).toBeVisible();
     await expect(page.getByText('Radar range')).toBeVisible();

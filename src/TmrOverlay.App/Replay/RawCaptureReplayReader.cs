@@ -35,6 +35,67 @@ internal sealed class RawCaptureReplayReader
 
     public IReadOnlyDictionary<string, TelemetryVariableSchema> Schema { get; }
 
+    internal static long GetCompleteFileLength(Stream stream)
+    {
+        var length = stream.Length;
+        if (length < FileHeaderSize)
+        {
+            return 0;
+        }
+
+        Span<byte> header = stackalloc byte[FileHeaderSize];
+        ReadExactly(stream, header);
+        ValidateFileHeader(header);
+        var payloadSize = BinaryPrimitives.ReadInt32LittleEndian(header[16..]);
+        if (payloadSize <= 0 || payloadSize > 1024 * 1024)
+        {
+            throw new InvalidDataException("Unsupported raw capture frame size.");
+        }
+
+        var recordSize = FrameHeaderSize + payloadSize;
+        return FileHeaderSize + (length - FileHeaderSize) / recordSize * recordSize;
+    }
+
+    public TelemetryFrameEnvelope? ReadLatestCompleteFrame()
+    {
+        using var stream = new FileStream(_telemetryPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var size = stream.Length;
+        var payloadSize = Manifest.BufferLength;
+        if (payloadSize <= 0 || payloadSize > 1024 * 1024 || size < FileHeaderSize)
+        {
+            return null;
+        }
+        Span<byte> fileHeader = stackalloc byte[FileHeaderSize];
+        ReadExactly(stream, fileHeader);
+        ValidateFileHeader(fileHeader);
+        if (DecodeFileHeader(fileHeader).BufferLength != payloadSize)
+        {
+            return null;
+        }
+        var recordSize = FrameHeaderSize + payloadSize;
+        var frameCount = (size - FileHeaderSize) / recordSize;
+        if (frameCount == 0)
+        {
+            return null;
+        }
+        stream.Position = FileHeaderSize + (frameCount - 1) * recordSize;
+        Span<byte> header = stackalloc byte[FrameHeaderSize];
+        ReadExactly(stream, header);
+        if (BinaryPrimitives.ReadInt32LittleEndian(header[28..]) != payloadSize)
+        {
+            return null;
+        }
+        var payload = GC.AllocateUninitializedArray<byte>(payloadSize);
+        ReadExactly(stream, payload);
+        return new TelemetryFrameEnvelope(
+            DateTimeOffset.FromUnixTimeMilliseconds(BinaryPrimitives.ReadInt64LittleEndian(header)),
+            BinaryPrimitives.ReadInt32LittleEndian(header[8..]),
+            BinaryPrimitives.ReadInt32LittleEndian(header[12..]),
+            BinaryPrimitives.ReadInt32LittleEndian(header[16..]),
+            BitConverter.Int64BitsToDouble(BinaryPrimitives.ReadInt64LittleEndian(header[20..])),
+            payload);
+    }
+
     public static RawCaptureReplayReader Open(string captureDirectory)
     {
         captureDirectory = Path.GetFullPath(captureDirectory);
@@ -384,20 +445,25 @@ internal sealed class RawCaptureSemanticReplayReader
         filter ??= RawCaptureSemanticReplayFilter.Empty;
         var lastSessionInfoUpdate = int.MinValue;
         var lastEmittedSessionInfoUpdate = int.MinValue;
+        int? lastFrameSessionNumber = null;
+        int? lastEmittedFrameSessionNumber = null;
         var currentContext = HistoricalSessionContext.Empty;
         RawCaptureSessionInfoMatch? currentSessionInfo = null;
         foreach (var frame in _reader.ReadFrames(cancellationToken))
         {
-            var sessionInfoChanged = frame.SessionInfoUpdate != lastSessionInfoUpdate;
+            var sessionNumber = FrameSessionNumber(frame);
+            var sessionInfoChanged = frame.SessionInfoUpdate != lastSessionInfoUpdate
+                || sessionNumber != lastFrameSessionNumber;
             if (sessionInfoChanged)
             {
                 currentSessionInfo = _sessionInfo.FindForUpdateWithProvenance(frame.SessionInfoUpdate);
                 if (!string.IsNullOrWhiteSpace(currentSessionInfo.Yaml))
                 {
-                    currentContext = SessionInfoSummaryParser.Parse(currentSessionInfo.Yaml);
+                    currentContext = SessionInfoSummaryParser.Parse(currentSessionInfo.Yaml, sessionNumber);
                 }
 
                 lastSessionInfoUpdate = frame.SessionInfoUpdate;
+                lastFrameSessionNumber = sessionNumber;
             }
 
             if (!MatchesFilter(frame, currentContext, filter))
@@ -405,8 +471,10 @@ internal sealed class RawCaptureSemanticReplayReader
                 continue;
             }
 
-            var shouldEmitSessionInfo = frame.SessionInfoUpdate != lastEmittedSessionInfoUpdate;
+            var shouldEmitSessionInfo = frame.SessionInfoUpdate != lastEmittedSessionInfoUpdate
+                || sessionNumber != lastEmittedFrameSessionNumber;
             lastEmittedSessionInfoUpdate = frame.SessionInfoUpdate;
+            lastEmittedFrameSessionNumber = sessionNumber;
             var sample = _sampleBuilder.Build(frame, filter.FocusCarIdx);
             yield return new RawCaptureSemanticReplayFrame(
                 Frame: frame,
@@ -414,8 +482,23 @@ internal sealed class RawCaptureSemanticReplayReader
                 Context: currentContext,
                 SessionInfoYaml: shouldEmitSessionInfo ? currentSessionInfo?.Yaml : null,
                 SessionInfoChanged: shouldEmitSessionInfo,
-                SessionInfoMatch: currentSessionInfo);
+                SessionInfoMatch: currentSessionInfo,
+                SessionNumber: sessionNumber);
         }
+    }
+
+    private int? FrameSessionNumber(TelemetryFrameEnvelope frame)
+    {
+        if (!_reader.Schema.TryGetValue("SessionNum", out var field)
+            || field.TypeName != "irInt"
+            || field.Offset < 0
+            || field.Offset > frame.Payload.Length - sizeof(int))
+        {
+            return null;
+        }
+
+        var number = BinaryPrimitives.ReadInt32LittleEndian(frame.Payload.AsSpan(field.Offset, sizeof(int)));
+        return number >= 0 ? number : null;
     }
 
     private static bool MatchesFilter(
@@ -493,7 +576,8 @@ internal sealed record RawCaptureSemanticReplayFrame(
     HistoricalSessionContext Context,
     string? SessionInfoYaml,
     bool SessionInfoChanged,
-    RawCaptureSessionInfoMatch? SessionInfoMatch);
+    RawCaptureSessionInfoMatch? SessionInfoMatch,
+    int? SessionNumber = null);
 
 internal sealed record RawCaptureSemanticReplayFilter
 {
@@ -638,28 +722,29 @@ internal sealed class RawCaptureTelemetrySampleBuilder
     {
         var reader = new RawCaptureTelemetryFrameReader(_schema, frame.Payload);
         var playerCarIdx = reader.ReadInt32("PlayerCarIdx");
-        var focusSelection = ReadFocusCarSelection(reader, focusCarIdxOverride);
+        var carIdxSlotCount = reader.CarIdxSlotCount;
+        var focusSelection = ReadFocusCarSelection(reader, focusCarIdxOverride, carIdxSlotCount);
         var focusCarIdx = focusSelection.FocusCarIdx;
         var focusProgress = focusCarIdx is { } focusProgressCarIdx
             ? ReadCarProgress(reader, focusProgressCarIdx, requireLapProgress: false)
             : null;
-        var leaderProgress = ReadLeaderProgress(reader);
-        var classLeaderProgress = ReadClassLeaderProgress(reader, playerCarIdx);
+        var leaderProgress = ReadLeaderProgress(reader, carIdxSlotCount);
+        var classLeaderProgress = ReadClassLeaderProgress(reader, playerCarIdx, carIdxSlotCount);
         var focusClassLeaderProgress = focusCarIdx is null
             ? null
             : focusCarIdx == playerCarIdx
                 ? classLeaderProgress
-                : ReadClassLeaderProgress(reader, focusCarIdx.Value);
+                : ReadClassLeaderProgress(reader, focusCarIdx.Value, carIdxSlotCount);
         var nearbyCars = focusCarIdx is { } nearbyFocusCarIdx
-            ? ReadNearbyCars(reader, nearbyFocusCarIdx)
+            ? ReadNearbyCars(reader, nearbyFocusCarIdx, carIdxSlotCount)
             : [];
-        var classCars = ReadClassCars(reader, playerCarIdx);
+        var classCars = ReadClassCars(reader, playerCarIdx, carIdxSlotCount);
         var focusClassCars = focusCarIdx is null
             ? []
             : focusCarIdx == playerCarIdx
                 ? classCars
-                : ReadClassCars(reader, focusCarIdx.Value);
-        var allCars = ReadAllTimingCars(reader);
+                : ReadClassCars(reader, focusCarIdx.Value, carIdxSlotCount);
+        var allCars = ReadAllTimingCars(reader, carIdxSlotCount);
 
         return new HistoricalTelemetrySample(
             CapturedAtUtc: frame.CapturedAtUtc,
@@ -698,6 +783,8 @@ internal sealed class RawCaptureTelemetrySampleBuilder
             IsReplayPlaying: reader.ReadNullableBoolean("IsReplayPlaying"),
             SessionTimeRemain: reader.ReadNullableDouble("SessionTimeRemain"),
             SessionTimeTotal: reader.ReadNullableDouble("SessionTimeTotal"),
+            IsOnTrackCar: reader.ReadNullableBoolean("IsOnTrackCar"),
+            SessionTimeOfDaySeconds: reader.ReadNullableFiniteDouble("SessionTimeOfDay"),
             SessionLapsRemainEx: reader.ReadInt32("SessionLapsRemainEx"),
             SessionLapsTotal: reader.ReadInt32("SessionLapsTotal"),
             SessionState: reader.ReadInt32("SessionState"),
@@ -824,6 +911,7 @@ internal sealed class RawCaptureTelemetrySampleBuilder
             SteeringWheelAngle: reader.ReadNullableFiniteDouble("SteeringWheelAngle"),
             PlayerYawNorthRadians: reader.ReadNullableFiniteDouble("YawNorth"),
             BrakeAbsActive: reader.ReadNullableBoolean("BrakeABSactive"),
+            PitsOpen: reader.ReadNullableBoolean("PitsOpen"),
             EngineWarnings: reader.ReadNullableInt32("EngineWarnings"),
             Voltage: reader.ReadNullableFiniteDouble("Voltage"),
             WaterTempC: reader.ReadNullableFiniteDouble("WaterTemp"),
@@ -872,10 +960,10 @@ internal sealed class RawCaptureTelemetrySampleBuilder
             RightRearChangeRequested: reader.ReadNullableBoolean("dpRRTireChange"));
     }
 
-    private static CarProgress? ReadLeaderProgress(RawCaptureTelemetryFrameReader reader)
+    private static CarProgress? ReadLeaderProgress(RawCaptureTelemetryFrameReader reader, int carIdxSlotCount)
     {
         CarProgress? bestProgress = null;
-        for (var carIdx = 0; carIdx < 64; carIdx++)
+        for (var carIdx = 0; carIdx < carIdxSlotCount; carIdx++)
         {
             var progress = ReadCarProgress(reader, carIdx, requireLapProgress: false);
             if (progress is null)
@@ -902,7 +990,7 @@ internal sealed class RawCaptureTelemetrySampleBuilder
         return bestProgress;
     }
 
-    private static CarProgress? ReadClassLeaderProgress(RawCaptureTelemetryFrameReader reader, int referenceCarIdx)
+    private static CarProgress? ReadClassLeaderProgress(RawCaptureTelemetryFrameReader reader, int referenceCarIdx, int carIdxSlotCount)
     {
         var referenceClass = reader.ReadInt32ArrayElement("CarIdxClass", referenceCarIdx);
         if (referenceClass is null)
@@ -911,7 +999,7 @@ internal sealed class RawCaptureTelemetrySampleBuilder
         }
 
         CarProgress? bestClassProgress = null;
-        for (var carIdx = 0; carIdx < 64; carIdx++)
+        for (var carIdx = 0; carIdx < carIdxSlotCount; carIdx++)
         {
             var carClass = reader.ReadInt32ArrayElement("CarIdxClass", carIdx);
             if (carClass != referenceClass)
@@ -944,12 +1032,15 @@ internal sealed class RawCaptureTelemetrySampleBuilder
         return bestClassProgress;
     }
 
-    private static FocusCarSelection ReadFocusCarSelection(RawCaptureTelemetryFrameReader reader, int? focusCarIdxOverride)
+    private static FocusCarSelection ReadFocusCarSelection(
+        RawCaptureTelemetryFrameReader reader,
+        int? focusCarIdxOverride,
+        int carIdxSlotCount)
     {
         var camCarIdx = reader.ReadNullableInt32("CamCarIdx");
         if (focusCarIdxOverride is { } overrideCarIdx)
         {
-            return ReadFocusCarSelection(reader, camCarIdx, overrideCarIdx, "replay_focus_override");
+            return ReadFocusCarSelection(reader, camCarIdx, overrideCarIdx, "replay_focus_override", carIdxSlotCount);
         }
 
         if (camCarIdx is null)
@@ -957,16 +1048,17 @@ internal sealed class RawCaptureTelemetrySampleBuilder
             return new FocusCarSelection(null, null, "cam_car_idx_missing");
         }
 
-        return ReadFocusCarSelection(reader, camCarIdx, camCarIdx.Value, "cam_car");
+        return ReadFocusCarSelection(reader, camCarIdx, camCarIdx.Value, "cam_car", carIdxSlotCount);
     }
 
     private static FocusCarSelection ReadFocusCarSelection(
         RawCaptureTelemetryFrameReader reader,
         int? rawCamCarIdx,
         int rawCarIdx,
-        string source)
+        string source,
+        int carIdxSlotCount)
     {
-        if (rawCarIdx is < 0 or >= 64)
+        if (rawCarIdx < 0 || rawCarIdx >= carIdxSlotCount)
         {
             return new FocusCarSelection(rawCamCarIdx, null, $"{source}_idx_invalid");
         }
@@ -1014,7 +1106,10 @@ internal sealed class RawCaptureTelemetrySampleBuilder
             TireCompound: reader.ReadInt32ArrayElement("CarIdxTireCompound", carIdx));
     }
 
-    private static IReadOnlyList<HistoricalCarProximity> ReadNearbyCars(RawCaptureTelemetryFrameReader reader, int referenceCarIdx)
+    private static IReadOnlyList<HistoricalCarProximity> ReadNearbyCars(
+        RawCaptureTelemetryFrameReader reader,
+        int referenceCarIdx,
+        int carIdxSlotCount)
     {
         if (referenceCarIdx < 0)
         {
@@ -1022,7 +1117,7 @@ internal sealed class RawCaptureTelemetrySampleBuilder
         }
 
         var cars = new List<HistoricalCarProximity>();
-        for (var carIdx = 0; carIdx < 64; carIdx++)
+        for (var carIdx = 0; carIdx < carIdxSlotCount; carIdx++)
         {
             if (carIdx == referenceCarIdx)
             {
@@ -1055,7 +1150,10 @@ internal sealed class RawCaptureTelemetrySampleBuilder
         return cars;
     }
 
-    private static IReadOnlyList<HistoricalCarProximity> ReadClassCars(RawCaptureTelemetryFrameReader reader, int referenceCarIdx)
+    private static IReadOnlyList<HistoricalCarProximity> ReadClassCars(
+        RawCaptureTelemetryFrameReader reader,
+        int referenceCarIdx,
+        int carIdxSlotCount)
     {
         if (referenceCarIdx < 0)
         {
@@ -1069,7 +1167,7 @@ internal sealed class RawCaptureTelemetrySampleBuilder
         }
 
         var cars = new List<HistoricalCarProximity>();
-        for (var carIdx = 0; carIdx < 64; carIdx++)
+        for (var carIdx = 0; carIdx < carIdxSlotCount; carIdx++)
         {
             var carClass = reader.ReadInt32ArrayElement("CarIdxClass", carIdx);
             if (carClass != referenceClass)
@@ -1109,10 +1207,12 @@ internal sealed class RawCaptureTelemetrySampleBuilder
         return cars;
     }
 
-    private static IReadOnlyList<HistoricalCarProximity> ReadAllTimingCars(RawCaptureTelemetryFrameReader reader)
+    private static IReadOnlyList<HistoricalCarProximity> ReadAllTimingCars(
+        RawCaptureTelemetryFrameReader reader,
+        int carIdxSlotCount)
     {
         var cars = new List<HistoricalCarProximity>();
-        for (var carIdx = 0; carIdx < 64; carIdx++)
+        for (var carIdx = 0; carIdx < carIdxSlotCount; carIdx++)
         {
             var lapCompleted = reader.ReadInt32ArrayElement("CarIdxLapCompleted", carIdx);
             var lapDistPct = reader.ReadDoubleArrayElement("CarIdxLapDistPct", carIdx);
@@ -1128,6 +1228,8 @@ internal sealed class RawCaptureTelemetrySampleBuilder
                 continue;
             }
 
+            var lastLap = reader.ReadNullableDoubleArrayElement("CarIdxLastLapTime", carIdx);
+            var bestLap = reader.ReadNullableDoubleArrayElement("CarIdxBestLapTime", carIdx);
             cars.Add(new HistoricalCarProximity(
                 CarIdx: carIdx,
                 LapCompleted: hasLapProgress ? lapCompleted!.Value : -1,
@@ -1140,7 +1242,9 @@ internal sealed class RawCaptureTelemetrySampleBuilder
                 TrackSurface: trackSurface,
                 OnPitRoad: reader.ReadBooleanArrayElement("CarIdxOnPitRoad", carIdx),
                 TireCompound: reader.ReadInt32ArrayElement("CarIdxTireCompound", carIdx),
-                SessionFlags: reader.ReadInt32ArrayElement("CarIdxSessionFlags", carIdx)));
+                SessionFlags: reader.ReadInt32ArrayElement("CarIdxSessionFlags", carIdx),
+                LastLapTimeSeconds: IsPositiveFinite(lastLap) ? lastLap : null,
+                BestLapTimeSeconds: IsPositiveFinite(bestLap) ? bestLap : null));
         }
 
         return cars;
@@ -1214,6 +1318,7 @@ internal sealed class RawCaptureTelemetryFrameReader
 {
     private readonly IReadOnlyDictionary<string, TelemetryVariableSchema> _schema;
     private readonly ReadOnlyMemory<byte> _payload;
+    private readonly int _carIdxSlotCount;
 
     public RawCaptureTelemetryFrameReader(
         IReadOnlyDictionary<string, TelemetryVariableSchema> schema,
@@ -1221,7 +1326,15 @@ internal sealed class RawCaptureTelemetryFrameReader
     {
         _schema = schema;
         _payload = payload;
+        _carIdxSlotCount = CarIdxTelemetrySchema.TimingArrayNames
+            .Select(variableName => schema.TryGetValue(variableName, out var field) ? Math.Max(0, field.Count) : 0)
+            .DefaultIfEmpty(0)
+            .Max();
     }
+
+    // Matches the live SDK reader: raw replay must honor the captured schema
+    // rather than reintroducing the former fixed 64-entry CarIdx assumption.
+    public int CarIdxSlotCount => _carIdxSlotCount;
 
     public int ReadInt32(string variableName)
     {

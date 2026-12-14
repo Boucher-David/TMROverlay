@@ -13,7 +13,8 @@ internal sealed record RelativeOverlayViewModel(
         LiveTelemetrySnapshot snapshot,
         DateTimeOffset now,
         int carsAhead,
-        int carsBehind)
+        int carsBehind,
+        bool showPenalties = false)
     {
         snapshot = snapshot with { Models = snapshot.CompleteModels() };
         var availability = OverlayAvailabilityEvaluator.FromSnapshot(snapshot, now);
@@ -23,13 +24,28 @@ internal sealed record RelativeOverlayViewModel(
         }
 
         var sessionKind = OverlayAvailabilityEvaluator.NormalizeSessionKind(availability.SessionKind);
+        if (!OverlaySessionPolicyEvaluator.IsAllowed(RelativeOverlayDefinition.Definition.Id, sessionKind, snapshot))
+        {
+            return Waiting("qualifying unsupported");
+        }
+
         var usesFullRelativeTiming = sessionKind is OverlaySessionKind.Practice or OverlaySessionKind.Race;
         var showLapRelationship = usesFullRelativeTiming;
-        var reference = ReferenceRow(snapshot, showLapRelationship);
+        var penalties = CarRaceControlPenalty.ReadCurrent(snapshot, now, showPenalties);
+        var reference = ReferenceRow(snapshot, showLapRelationship, penalties);
         var relativeRows = RowsForSession(snapshot.Models.Relative.Rows, usesFullRelativeTiming);
         if (reference is null)
         {
             return Waiting("waiting for focus-relative telemetry");
+        }
+
+        var focusCarIdx = snapshot.Models.Reference.FocusCarIdx ?? snapshot.Models.Relative.ReferenceCarIdx;
+        if (sessionKind == OverlaySessionKind.Qualifying
+            && !relativeRows.Any(row => row.CarIdx != focusCarIdx
+                && row.PlacementEvidence.IsUsable
+                && ((row.IsAhead && carsAhead > 0) || (row.IsBehind && carsBehind > 0))))
+        {
+            return Waiting("waiting for shared-track traffic");
         }
 
         var ahead = relativeRows
@@ -39,14 +55,14 @@ internal sealed record RelativeOverlayViewModel(
             .Take(Math.Clamp(carsAhead, 0, 8))
             .OrderByDescending(RelativeSortKey)
             .ThenBy(row => row.CarIdx)
-            .Select(row => ToRow(snapshot, row, direction: RelativeRowDirection.Ahead, showLapRelationship))
+            .Select(row => ToRow(snapshot, row, direction: RelativeRowDirection.Ahead, showLapRelationship, penalties))
             .ToArray();
         var behind = relativeRows
             .Where(row => row.IsBehind)
             .OrderBy(RelativeSortKey)
             .ThenBy(row => row.CarIdx)
             .Take(Math.Clamp(carsBehind, 0, 8))
-            .Select(row => ToRow(snapshot, row, direction: RelativeRowDirection.Behind, showLapRelationship))
+            .Select(row => ToRow(snapshot, row, direction: RelativeRowDirection.Behind, showLapRelationship, penalties))
             .ToArray();
         var rows = ahead.Concat([reference]).Concat(behind).ToArray();
         var status = BuildStatus(snapshot, rows.Count(row => !row.IsReference), relativeRows.Count);
@@ -126,7 +142,8 @@ internal sealed record RelativeOverlayViewModel(
 
     private static RelativeOverlayRowViewModel? ReferenceRow(
         LiveTelemetrySnapshot snapshot,
-        bool showLapRelationship)
+        bool showLapRelationship,
+        IReadOnlyDictionary<int, CarRaceControlPenalty>? penalties)
     {
         var referenceCarIdx = snapshot.Models.Reference.FocusCarIdx
             ?? snapshot.Models.Relative.ReferenceCarIdx
@@ -168,14 +185,16 @@ internal sealed record RelativeOverlayViewModel(
             IsSameClass: true,
             IsPit: timing?.OnPitRoad == true,
             IsPartial: false,
-            LapDeltaToReference: showLapRelationship ? 0 : null);
+            LapDeltaToReference: showLapRelationship ? 0 : null,
+            Penalty: penalties?.GetValueOrDefault(referenceCarIdx.Value));
     }
 
     private static RelativeOverlayRowViewModel ToRow(
         LiveTelemetrySnapshot snapshot,
         LiveRelativeRow row,
         RelativeRowDirection direction,
-        bool showLapRelationship)
+        bool showLapRelationship,
+        IReadOnlyDictionary<int, CarRaceControlPenalty>? penalties)
     {
         var driver = snapshot.Models.DriverDirectory.Drivers.FirstOrDefault(driver => driver.CarIdx == row.CarIdx);
         var scoring = snapshot.Models.Scoring.Rows.FirstOrDefault(scoringRow => scoringRow.CarIdx == row.CarIdx);
@@ -196,7 +215,8 @@ internal sealed record RelativeOverlayViewModel(
             IsSameClass: row.IsSameClass,
             IsPit: row.OnPitRoad == true,
             IsPartial: !row.TimingEvidence.IsUsable && !row.PlacementEvidence.IsUsable,
-            LapDeltaToReference: showLapRelationship ? row.LapDeltaToReference : null);
+            LapDeltaToReference: showLapRelationship ? row.LapDeltaToReference : null,
+            Penalty: penalties?.GetValueOrDefault(row.CarIdx));
     }
 
     private static string BuildStatus(
@@ -428,7 +448,8 @@ internal sealed record RelativeOverlayRowViewModel(
     bool IsSameClass,
     bool IsPit,
     bool IsPartial,
-    int? LapDeltaToReference = null);
+    int? LapDeltaToReference = null,
+    CarRaceControlPenalty? Penalty = null);
 
 internal enum RelativeRowDirection
 {

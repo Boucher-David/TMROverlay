@@ -4,7 +4,9 @@ namespace TmrOverlay.Core.History;
 
 internal static class SessionInfoSummaryParser
 {
-    public static HistoricalSessionContext Parse(string? yaml)
+    public static HistoricalSessionContext Parse(string? yaml) => Parse(yaml, sessionNumber: null);
+
+    public static HistoricalSessionContext Parse(string? yaml, int? sessionNumber)
     {
         if (string.IsNullOrWhiteSpace(yaml))
         {
@@ -12,9 +14,10 @@ internal static class SessionInfoSummaryParser
         }
 
         var parsed = ParseSections(yaml);
-        var selectedSession = SelectSession(parsed);
+        var selectedSession = SelectSession(parsed, sessionNumber);
         var session = selectedSession?.Values ?? EmptyDictionary;
         var driver = SelectDriver(parsed);
+        var exactDriver = SelectExactDriver(parsed);
 
         return new HistoricalSessionContext
         {
@@ -58,6 +61,7 @@ internal static class SessionInfoSummaryParser
                 SessionLaps = ReadString(session, "SessionLaps"),
                 EventType = ReadString(parsed.WeekendInfo, "EventType"),
                 Category = ReadString(parsed.WeekendInfo, "Category"),
+                DCRuleSet = ReadString(parsed.WeekendInfo, "DCRuleSet"),
                 Official = ReadBool(parsed.WeekendInfo, "Official"),
                 TeamRacing = ReadBool(parsed.WeekendInfo, "TeamRacing"),
                 SeriesId = ReadInt(parsed.WeekendInfo, "SeriesID"),
@@ -73,6 +77,20 @@ internal static class SessionInfoSummaryParser
                 TrackPrecipitationPercent = ReadDouble(parsed.WeekendInfo, "TrackPrecipitation"),
                 SessionTrackRubberState = ReadString(session, "SessionTrackRubberState")
             },
+            FuelCapacityRules = new HistoricalFuelCapacityRules
+            {
+                DriverCarMaxFuelPercent = ReadDouble(parsed.DriverInfo, "DriverCarMaxFuelPct"),
+                CarClassMaxFuelPercent = exactDriver is null
+                    ? null
+                    : ReadDouble(exactDriver, "CarClassMaxFuelPct")
+            },
+            PitRouteAssignment = new HistoricalPitRouteAssignment
+            {
+                DriverPitTrackPct = ReadDouble(parsed.DriverInfo, "DriverPitTrkPct"),
+                TrackPitSpeedLimitKph = ReadDouble(parsed.WeekendInfo, "TrackPitSpeedLimit"),
+                TrackNumPitStalls = ReadInt(parsed.WeekendInfo, "TrackNumPitStalls")
+            },
+            DriverCarIdx = ReadInt(parsed.DriverInfo, "DriverCarIdx"),
             Drivers = parsed.Drivers
                 .Select(ToDriver)
                 .Where(driver => driver.CarIdx is not null)
@@ -90,6 +108,10 @@ internal static class SessionInfoSummaryParser
                 .Select(ToResultPosition)
                 .Where(position => position.CarIdx is not null)
                 .ToArray(),
+            SessionFastestLap = selectedSession?.FastestLaps
+                .Select(ToResultPosition)
+                .Where(result => result.CarIdx is >= 0 && result.FastestTimeSeconds is > 0 and < 86400)
+                .MinBy(result => result.FastestTimeSeconds),
             StartingGridPositions = parsed.QualifyResults
                 .Select(ToResultPosition)
                 .Where(position => position.CarIdx is not null)
@@ -111,7 +133,7 @@ internal static class SessionInfoSummaryParser
         var inDrivers = false;
         var inDriverTires = false;
         var inSectors = false;
-        var inResultPositions = false;
+        List<Dictionary<string, string>>? sessionResultRows = null;
         var inQualifyResults = false;
 
         foreach (var rawLine in yaml.Split('\n'))
@@ -138,7 +160,7 @@ internal static class SessionInfoSummaryParser
                 inDrivers = false;
                 inDriverTires = false;
                 inSectors = false;
-                inResultPositions = false;
+                sessionResultRows = null;
                 inQualifyResults = false;
                 continue;
             }
@@ -172,7 +194,7 @@ internal static class SessionInfoSummaryParser
                             FinishCurrentResultPosition();
                             FinishCurrentSession();
                             currentSession = new ParsedSession();
-                            inResultPositions = false;
+                            sessionResultRows = null;
                             if (TryReadKeyValue(trimmed, out var listKey, out var listValue))
                             {
                                 currentSession.Values[listKey] = listValue;
@@ -182,14 +204,15 @@ internal static class SessionInfoSummaryParser
 
                         if (currentSession is not null
                             && indent >= 3
-                            && string.Equals(trimmed, "ResultsPositions:", StringComparison.Ordinal))
+                            && trimmed is "ResultsPositions:" or "ResultsFastestLap:")
                         {
                             FinishCurrentResultPosition();
-                            inResultPositions = true;
+                            sessionResultRows = trimmed == "ResultsPositions:"
+                                ? currentSession.ResultPositions : currentSession.FastestLaps;
                             break;
                         }
 
-                        if (currentSession is not null && inResultPositions)
+                        if (sessionResultRows is not null)
                         {
                             if (indent == 3 && trimmed.StartsWith("- ", StringComparison.Ordinal))
                             {
@@ -212,10 +235,10 @@ internal static class SessionInfoSummaryParser
                             }
 
                             FinishCurrentResultPosition();
-                            inResultPositions = false;
+                            sessionResultRows = null;
                         }
 
-                        if (currentSession is not null && TryReadKeyValue(trimmed, out var activeSessionKey, out var activeSessionValue))
+                        if (currentSession is not null && indent == 3 && TryReadKeyValue(trimmed, out var activeSessionKey, out var activeSessionValue))
                         {
                             currentSession.Values[activeSessionKey] = activeSessionValue;
                         }
@@ -367,7 +390,7 @@ internal static class SessionInfoSummaryParser
         {
             if (currentSession is not null && currentResultPosition is not null)
             {
-                currentSession.ResultPositions.Add(currentResultPosition);
+                sessionResultRows?.Add(currentResultPosition);
                 currentResultPosition = null;
             }
         }
@@ -409,8 +432,14 @@ internal static class SessionInfoSummaryParser
         }
     }
 
-    private static ParsedSession? SelectSession(ParsedSessionInfo parsed)
+    private static ParsedSession? SelectSession(ParsedSessionInfo parsed, int? sessionNumber)
     {
+        if (sessionNumber is >= 0
+            && parsed.Sessions.FirstOrDefault(session => ReadInt(session.Values, "SessionNum") == sessionNumber) is { } frameSession)
+        {
+            return frameSession;
+        }
+
         var currentSessionNum = ReadInt(parsed.SessionInfo, "CurrentSessionNum");
         if (currentSessionNum is not null)
         {
@@ -426,17 +455,17 @@ internal static class SessionInfoSummaryParser
 
     private static IReadOnlyDictionary<string, string> SelectDriver(ParsedSessionInfo parsed)
     {
-        var driverCarIdx = ReadInt(parsed.DriverInfo, "DriverCarIdx");
-        if (driverCarIdx is not null)
-        {
-            var driver = parsed.Drivers.FirstOrDefault(candidate => ReadInt(candidate, "CarIdx") == driverCarIdx);
-            if (driver is not null)
-            {
-                return driver;
-            }
-        }
+        return SelectExactDriver(parsed)
+            ?? parsed.Drivers.FirstOrDefault()
+            ?? EmptyDictionary;
+    }
 
-        return parsed.Drivers.FirstOrDefault() ?? EmptyDictionary;
+    private static IReadOnlyDictionary<string, string>? SelectExactDriver(ParsedSessionInfo parsed)
+    {
+        var driverCarIdx = ReadInt(parsed.DriverInfo, "DriverCarIdx");
+        return driverCarIdx is null
+            ? null
+            : parsed.Drivers.FirstOrDefault(candidate => ReadInt(candidate, "CarIdx") == driverCarIdx);
     }
 
     private static HistoricalSessionDriver ToDriver(IReadOnlyDictionary<string, string> values)
@@ -494,6 +523,7 @@ internal static class SessionInfoSummaryParser
             FastestLap = ReadInt(values, "FastestLap"),
             FastestTimeSeconds = ReadDouble(values, "FastestTime"),
             LastTimeSeconds = ReadDouble(values, "LastTime"),
+            Incidents = ReadInt(values, "Incidents"),
             LapsLed = ReadInt(values, "LapsLed"),
             LapsComplete = ReadInt(values, "LapsComplete"),
             LapsDriven = ReadDouble(values, "LapsDriven"),
@@ -647,5 +677,7 @@ internal static class SessionInfoSummaryParser
         public Dictionary<string, string> Values { get; } = new(StringComparer.OrdinalIgnoreCase);
 
         public List<Dictionary<string, string>> ResultPositions { get; } = [];
+
+        public List<Dictionary<string, string>> FastestLaps { get; } = [];
     }
 }

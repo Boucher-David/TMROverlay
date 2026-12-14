@@ -1,4 +1,7 @@
+using System.Diagnostics;
+using Microsoft.Extensions.Logging;
 using TmrOverlay.App.History;
+using TmrOverlay.App.OverlayBridge;
 using TmrOverlay.App.Overlays;
 using TmrOverlay.App.Overlays.Abstractions;
 using TmrOverlay.App.Overlays.CarRadar;
@@ -9,14 +12,17 @@ using TmrOverlay.App.Overlays.GarageCover;
 using TmrOverlay.App.Overlays.GapToLeader;
 using TmrOverlay.App.Overlays.InputState;
 using TmrOverlay.App.Overlays.PitService;
+using TmrOverlay.App.Overlays.PitWall;
 using TmrOverlay.App.Overlays.Relative;
 using TmrOverlay.App.Overlays.SessionWeather;
 using TmrOverlay.App.Overlays.SimpleTelemetry;
 using TmrOverlay.App.Overlays.Standings;
 using TmrOverlay.App.Overlays.StreamChat;
 using TmrOverlay.App.Overlays.TrackMap;
+using TmrOverlay.App.Performance;
 using TmrOverlay.App.TrackMaps;
 using TmrOverlay.Core.Fuel;
+using TmrOverlay.Core.Fuel.V2;
 using TmrOverlay.Core.History;
 using TmrOverlay.Core.Overlays;
 using TmrOverlay.Core.Settings;
@@ -59,7 +65,15 @@ internal sealed class BrowserOverlayModelFactory
     private const int GapOnTrackSurface = 3;
     private const double TrackMapReloadIntervalSeconds = 10d;
     private readonly SessionHistoryQueryService _historyQueryService;
+    private readonly FuelV2OverlayOptions _fuelV2OverlayOptions;
+    private readonly FuelV2PitServiceTireHistoryQueryService? _fuelV2TireHistoryQueryService;
+    private readonly FuelV2HistoryNormalBurnQueryService? _fuelV2NormalHistoryQueryService;
+    private readonly FuelV2ModelReadinessQueryService? _fuelV2ModelReadinessQueryService;
+    private readonly IOverlayBridgeFuelInputSource _overlayBridgeFuelInputSource;
+    private readonly ILogger<BrowserOverlayModelFactory>? _logger;
+    private readonly AppPerformanceState? _performance;
     private readonly TrackMapStore? _trackMapStore;
+    private readonly PitRejoinProjectionQueryService? _pitRejoinQuery;
     private readonly StreamChatOverlaySource? _streamChatSource;
     private readonly SessionWeatherOverlayViewModel.StatefulBuilder _sessionWeatherBuilder;
     private readonly PitServiceOverlayViewModel.StatefulBuilder _pitServiceBuilder;
@@ -73,7 +87,6 @@ internal sealed class BrowserOverlayModelFactory
     private readonly List<BrowserGapDriverChangeMarker> _gapDriverChanges = [];
     private readonly Dictionary<int, BrowserGapCarRenderState> _gapCarRenderStates = [];
     private readonly Dictionary<int, BrowserGapDriverIdentity> _gapDriverIdentities = [];
-    private readonly List<InputStateTracePoint> _inputTrace = [];
     private HistoricalComboIdentity? _cachedHistoryCombo;
     private SessionHistoryLookupResult? _cachedHistory;
     private DateTimeOffset _cachedHistoryAtUtc;
@@ -85,7 +98,7 @@ internal sealed class BrowserOverlayModelFactory
     private bool _cachedTrackMapIncludeUserMaps;
     private DateTimeOffset _nextTrackMapReloadAtUtc;
     private BrowserGapReferenceContext? _lastGapReferenceContext;
-    private long? _lastGapSequence;
+    private readonly GapHistoryCursor _gapHistory = new();
     private double? _latestGapAxisSeconds;
     private double? _gapTrendStartAxisSeconds;
     private double? _lastGapLapReferenceSeconds;
@@ -97,11 +110,27 @@ internal sealed class BrowserOverlayModelFactory
     public BrowserOverlayModelFactory(
         SessionHistoryQueryService historyQueryService,
         TrackMapStore? trackMapStore = null,
-        StreamChatOverlaySource? streamChatSource = null)
+        StreamChatOverlaySource? streamChatSource = null,
+        FuelV2OverlayOptions? fuelV2OverlayOptions = null,
+        FuelV2PitServiceTireHistoryQueryService? fuelV2TireHistoryQueryService = null,
+        FuelV2HistoryNormalBurnQueryService? fuelV2NormalHistoryQueryService = null,
+        FuelV2ModelReadinessQueryService? fuelV2ModelReadinessQueryService = null,
+        IOverlayBridgeFuelInputSource? overlayBridgeFuelInputSource = null,
+        ILogger<BrowserOverlayModelFactory>? logger = null,
+        AppPerformanceState? performance = null,
+        PitRejoinProjectionQueryService? pitRejoinQuery = null)
     {
         _historyQueryService = historyQueryService;
         _trackMapStore = trackMapStore;
+        _pitRejoinQuery = pitRejoinQuery;
         _streamChatSource = streamChatSource;
+        _fuelV2OverlayOptions = fuelV2OverlayOptions ?? FuelV2OverlayOptions.Disabled;
+        _fuelV2TireHistoryQueryService = fuelV2TireHistoryQueryService;
+        _fuelV2NormalHistoryQueryService = fuelV2NormalHistoryQueryService;
+        _fuelV2ModelReadinessQueryService = fuelV2ModelReadinessQueryService;
+        _overlayBridgeFuelInputSource = overlayBridgeFuelInputSource ?? OverlayBridgeUnavailableFuelInputSource.Instance;
+        _logger = logger;
+        _performance = performance;
         _sessionWeatherBuilder = SessionWeatherOverlayViewModel.CreateStatefulBuilder();
         _pitServiceBuilder = PitServiceOverlayViewModel.CreateStatefulBuilder();
     }
@@ -111,12 +140,69 @@ internal sealed class BrowserOverlayModelFactory
         LiveTelemetrySnapshot snapshot,
         ApplicationSettings settings,
         DateTimeOffset now,
+        out BrowserOverlayModelResponse response,
+        bool? fuelV2 = null)
+    {
+        var started = Stopwatch.GetTimestamp();
+        try
+        {
+            bool found;
+            lock (_buildSync)
+            {
+                found = TryBuildCore(overlayId, snapshot, settings, now, fuelV2 ?? _fuelV2OverlayOptions.Enabled, out response);
+            }
+            if (found && _performance is not null)
+            {
+                _performance.RecordOperation($"overlay.{overlayId}.display_model", started);
+            }
+            return found;
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogError(exception, "Overlay {OverlayId} {Stage} failed.", overlayId, "display-model");
+            if (_performance is not null)
+            {
+                _performance.RecordOperation($"overlay.{overlayId}.display_model", started, succeeded: false);
+            }
+            throw;
+        }
+    }
+
+    public bool TryBuildPitWallPanel(
+        string panelId,
+        string overlayId,
+        LiveTelemetrySnapshot snapshot,
+        ApplicationSettings settings,
+        DateTimeOffset now,
         out BrowserOverlayModelResponse response)
     {
-        lock (_buildSync)
+        if (PitWallBrowserSource.FindPanel(panelId, overlayId) is not { } panel
+            || !TryGetDefinition(overlayId, out var definition))
         {
-            return TryBuildCore(overlayId, snapshot, settings, now, out response);
+            response = null!;
+            return false;
         }
+
+        var saved = OverlayOrDefault(settings, definition);
+        var panelSettings = new OverlaySettings
+        {
+            Id = definition.Id,
+            Enabled = true,
+            Width = definition.DefaultWidth,
+            Height = definition.DefaultHeight,
+            Opacity = definition.Id == TrackMapOverlayDefinition.Definition.Id ? saved.Opacity : 1d,
+            Options = new Dictionary<string, string>(saved.Options, StringComparer.OrdinalIgnoreCase)
+        };
+        if (panel.TrackMapMode is { } mode)
+        {
+            TrackMapModes.Save(panelSettings, mode);
+        }
+
+        return TryBuild(overlayId, snapshot, new ApplicationSettings
+        {
+            General = settings.General,
+            Overlays = [panelSettings]
+        }, now, out response, fuelV2: panel.FuelV2);
     }
 
     private bool TryBuildCore(
@@ -124,13 +210,14 @@ internal sealed class BrowserOverlayModelFactory
         LiveTelemetrySnapshot snapshot,
         ApplicationSettings settings,
         DateTimeOffset now,
+        bool useFuelV2,
         out BrowserOverlayModelResponse response)
     {
         var modelSnapshot = snapshot with { Models = snapshot.CompleteModels() };
         var unitSystem = UnitSystem(settings);
         var sessionKind = OverlayAvailabilityEvaluator.CurrentSessionKind(modelSnapshot);
         if (TryGetDefinition(overlayId, out var hiddenDefinition)
-            && TryBuildHiddenProductModel(hiddenDefinition, modelSnapshot, settings, now, out response))
+            && TryBuildHiddenProductModel(hiddenDefinition, modelSnapshot, settings, now, useFuelV2, out response))
         {
             return true;
         }
@@ -146,7 +233,7 @@ internal sealed class BrowserOverlayModelFactory
         }
         else if (string.Equals(overlayId, FuelCalculatorOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase))
         {
-            model = BuildFuel(modelSnapshot, settings, unitSystem, now);
+            model = BuildFuel(modelSnapshot, settings, unitSystem, now, useFuelV2);
         }
         else if (string.Equals(overlayId, SessionWeatherOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase))
         {
@@ -166,7 +253,8 @@ internal sealed class BrowserOverlayModelFactory
         else if (string.Equals(overlayId, PitServiceOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase))
         {
             var overlay = FindOverlay(settings, PitServiceOverlayDefinition.Definition.Id);
-            var viewModel = _pitServiceBuilder.Build(modelSnapshot, now, unitSystem, overlay);
+            var fuelComparison = PitServiceFuelComparison.From(modelSnapshot, now, LookupHistory, _fuelV2OverlayOptions.Enabled);
+            var viewModel = _pitServiceBuilder.Build(modelSnapshot, now, unitSystem, overlay, fuelComparison);
             var headerItems = HeaderItems(overlay, modelSnapshot, PitServiceOverlayViewModel.HeaderStatus(viewModel.Status), SimpleChromeTone(viewModel.Tone));
             var shouldRender = overlay is null
                 || OverlayContentSizing.HasRenderableContent(PitServiceOverlayDefinition.Definition, overlay, sessionKind);
@@ -176,7 +264,10 @@ internal sealed class BrowserOverlayModelFactory
                 viewModel,
                 headerItems,
                 SourceText(overlay, modelSnapshot, viewModel.Source),
-                shouldRender);
+                shouldRender) with
+            {
+                PitServiceFuelComparison = fuelComparison
+            };
         }
         else if (string.Equals(overlayId, InputStateOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase))
         {
@@ -206,6 +297,13 @@ internal sealed class BrowserOverlayModelFactory
         {
             model = BuildStreamChat(modelSnapshot, settings, now);
         }
+        else if (string.Equals(overlayId, PitWallBrowserSource.Id, StringComparison.OrdinalIgnoreCase))
+        {
+            var pitWall = PitWallViewModel.From(modelSnapshot, now, unitSystem);
+            model = new BrowserOverlayDisplayModel(
+                PitWallBrowserSource.Id, PitWallBrowserSource.Page.Title, pitWall.Status,
+                "iRacing session telemetry", "pit-wall", [], [], [], [], [], PitWall: pitWall);
+        }
 
         if (model is null)
         {
@@ -213,6 +311,7 @@ internal sealed class BrowserOverlayModelFactory
             return false;
         }
 
+        model = ApplySelectedSdkChrome(model, FindOverlay(settings, overlayId), modelSnapshot, unitSystem);
         model = SuppressUnavailableRenderedContent(WithoutOrdinaryOverlayTitle(model));
 
         if (TryGetDefinition(overlayId, out var definition))
@@ -225,12 +324,36 @@ internal sealed class BrowserOverlayModelFactory
 
         model = model with
         {
-            EffectiveSettings = EffectiveSettingsEvidence(model, overlayId, settings, modelSnapshot, now)
+            EffectiveSettings = EffectiveSettingsEvidence(model, overlayId, settings, modelSnapshot, now, useFuelV2)
         };
 
         response = new BrowserOverlayModelResponse(now, model);
         return true;
     }
+
+    private static BrowserOverlayDisplayModel ApplySelectedSdkChrome(
+        BrowserOverlayDisplayModel model, OverlaySettings? overlay, LiveTelemetrySnapshot snapshot, string unitSystem)
+    {
+        if (overlay is null || !OverlayChromeSettings.SupportsSdkChrome(overlay.Id))
+        {
+            return model;
+        }
+
+        var sdkHeaders = OverlayTimingChrome.SdkHeaderItems(overlay, snapshot, unitSystem);
+        var headers = sdkHeaders.Count == 0 ? model.HeaderItems :
+            [.. model.HeaderItems ?? [], .. sdkHeaders.Select(ToBrowserHeaderItem)];
+        var footer = OverlayTimingChrome.FooterItems(overlay, snapshot, unitSystem);
+        return model with
+        {
+            HeaderItems = headers,
+            FooterItems = footer.Count > 0 ? footer : null,
+            ShouldRender = model.ShouldRender || (overlay.Id == "standings"
+                && (ShouldRenderChromeOnlyTable(headers) || footer.Count > 0))
+        };
+    }
+
+    private static BrowserOverlayHeaderItem ToBrowserHeaderItem(OverlayTimingChromeItem item) =>
+        new(item.Key, item.Value) { Source = item.Source, CarIdx = item.CarIdx };
 
     private BrowserOverlayDisplayModel BuildStandings(
         LiveTelemetrySnapshot snapshot,
@@ -252,7 +375,9 @@ internal sealed class BrowserOverlayModelFactory
             now,
             browserSettings.MaximumRows,
             browserSettings.OtherClassRowsPerClass,
-            browserSettings.ClassSeparatorsEnabled);
+            browserSettings.ClassSeparatorsEnabled,
+            browserSettings.ClassStrengthOfFieldEnabled,
+            showPenalties: HasPenaltyColumn(browserSettings.Columns));
         var hasBodyRows = hasRenderableContent && viewModel.Rows.Count > 0;
         var columns = hasBodyRows
             ? BrowserColumnsWithValidationCapacity(browserSettings.Columns)
@@ -270,10 +395,12 @@ internal sealed class BrowserOverlayModelFactory
                     IsPendingGrid: row.IsPendingGrid,
                     CarClassColorHex: row.CarClassColorHex,
                     HeaderTitle: row.IsClassHeader ? row.Driver : null,
-                    HeaderDetail: row.IsClassHeader ? ClassHeaderDetail(row.Gap, row.Interval) : null,
+                    HeaderDetail: row.IsClassHeader ? row.ClassHeaderDetail : null,
+                    DriverChangedAtUtc: row.DriverChangedAtUtc,
                     CellTones: columns
                         .Select(column => StandingsCellTone(row, column.DataKey))
-                        .ToArray()))
+                        .ToArray(),
+                    Penalty: row.Penalty))
                 .ToArray()
             : [];
         var headerItems = HeaderItems(overlay, snapshot, viewModel.Status, viewModel.Rows.Count == 0 ? "waiting" : "info");
@@ -299,12 +426,13 @@ internal sealed class BrowserOverlayModelFactory
         {
             OverlayContentColumnSettings.DataClassPosition => row.IsClassHeader ? string.Empty : row.ClassPosition,
             OverlayContentColumnSettings.DataCarNumber => row.IsClassHeader ? string.Empty : row.CarNumber,
-            OverlayContentColumnSettings.DataDriver => row.Driver,
+            OverlayContentColumnSettings.DataDriver => row.DriverDisplay,
             OverlayContentColumnSettings.DataGap => row.IsClassHeader ? row.Gap : row.Gap,
             OverlayContentColumnSettings.DataInterval => row.Interval,
             OverlayContentColumnSettings.DataFastestLap => row.FastestLap,
             OverlayContentColumnSettings.DataLastLap => row.LastLap,
             OverlayContentColumnSettings.DataPit => row.Pit,
+            OverlayContentColumnSettings.DataPenalty => row.Penalty?.Label ?? string.Empty,
             _ => string.Empty
         };
     }
@@ -347,7 +475,8 @@ internal sealed class BrowserOverlayModelFactory
             snapshot,
             now,
             browserSettings.CarsAhead,
-            browserSettings.CarsBehind);
+            browserSettings.CarsBehind,
+            showPenalties: HasPenaltyColumn(browserSettings.Columns));
         var columns = BrowserColumnsWithValidationCapacity(browserSettings.Columns);
         BrowserOverlayDisplayRow[] rows = viewModel.Rows.Count == 0
             ? []
@@ -369,7 +498,8 @@ internal sealed class BrowserOverlayModelFactory
                         CarClassColorHex: row.ClassColorHex,
                         HeaderTitle: null,
                         HeaderDetail: null,
-                        RelativeLapDelta: row.LapDeltaToReference))
+                        RelativeLapDelta: row.LapDeltaToReference,
+                        Penalty: row.Penalty))
                 .ToArray();
         var headerItems = HeaderItems(overlay, snapshot, viewModel.Status, viewModel.Rows.Count == 0 ? "waiting" : "info");
 
@@ -382,6 +512,11 @@ internal sealed class BrowserOverlayModelFactory
             rows,
             headerItems,
             ShouldRenderTable(columns, rows));
+    }
+
+    private static bool HasPenaltyColumn(IReadOnlyList<OverlayContentBrowserColumn> columns)
+    {
+        return columns.Any(column => column.DataKey == OverlayContentColumnSettings.DataPenalty);
     }
 
     private static BrowserOverlayDisplayRow BrowserPlaceholderRow(int cellCount)
@@ -420,6 +555,7 @@ internal sealed class BrowserOverlayModelFactory
             OverlayContentColumnSettings.DataDriver => row.Driver,
             OverlayContentColumnSettings.DataGap => row.Gap,
             OverlayContentColumnSettings.DataPit => row.IsPit ? "PIT" : string.Empty,
+            OverlayContentColumnSettings.DataPenalty => row.Penalty?.Label ?? string.Empty,
             _ => string.Empty
         };
     }
@@ -428,12 +564,49 @@ internal sealed class BrowserOverlayModelFactory
         LiveTelemetrySnapshot snapshot,
         ApplicationSettings settings,
         string unitSystem,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        bool useFuelV2)
     {
         var overlay = FindOverlay(settings, FuelCalculatorOverlayDefinition.Definition.Id);
         var effectiveOverlay = OverlayOrDefault(settings, FuelCalculatorOverlayDefinition.Definition);
-        const bool showFooter = false;
-        var strategyModel = LiveFuelStrategyModel.From(snapshot, now, LookupHistory);
+        var showFooter = OverlayTimingChrome.FooterItems(effectiveOverlay, snapshot).Count > 0;
+        if (useFuelV2)
+        {
+            var tireHistory = _fuelV2TireHistoryQueryService?.Lookup(
+                snapshot.Context,
+                snapshot.Models.PitService.Request);
+            var normalHistory = _fuelV2NormalHistoryQueryService?.Lookup(snapshot.Context);
+            var modelReadiness = _fuelV2ModelReadinessQueryService?.Lookup(snapshot.Context);
+            var v2ViewModel = FuelV2OverlayViewModel.From(
+                snapshot,
+                unitSystem,
+                now,
+                effectiveOverlay,
+                tireHistory,
+                normalHistory,
+                modelReadiness);
+            var v2HeaderItems = HeaderItems(overlay, snapshot, v2ViewModel.Overlay.Status, SimpleChromeTone(v2ViewModel.Overlay.Tone));
+            return FromSimple(
+                FuelCalculatorOverlayDefinition.Definition.Id,
+                v2ViewModel.Overlay,
+                v2HeaderItems,
+                SourceText(overlay, snapshot, v2ViewModel.Overlay.Source),
+                shouldRender: HasSimpleTelemetryContent(v2ViewModel.Overlay)) with
+            {
+                FuelStrategyEvidence = new BrowserOverlayFuelStrategyEvidence(
+                    AdditionalFuelNeedState: "unavailable",
+                    SuccessCopyRequiresMeasuredNeed: true,
+                    TireService: TireServiceEvidence(v2ViewModel.TireHistory),
+                    HistoricalFuel: HistoricalFuelEvidence(normalHistory),
+                    ModelReadiness: ModelReadinessEvidence(modelReadiness))
+            };
+        }
+
+        var strategyModel = OverlayBridgeFuelStrategyModelResolver.Resolve(
+            snapshot,
+            now,
+            LookupHistory,
+            _overlayBridgeFuelInputSource);
         if (!strategyModel.IsAvailable)
         {
             var waitingHeaderItems = HeaderItems(overlay, snapshot, strategyModel.Status, "waiting");
@@ -463,7 +636,11 @@ internal sealed class BrowserOverlayModelFactory
         var metrics = MetricSectionsFrom(viewModel.MetricSections)
             .SelectMany(section => section.Rows)
             .ToArray();
-        var headerItems = HeaderItems(overlay, snapshot, viewModel.Status, FuelChromeTone(strategyModel.Strategy));
+        var headerItems = HeaderItems(
+            overlay,
+            snapshot,
+            viewModel.Status,
+            FuelLapsWorkbenchViewModel.Enabled || strategyModel.PitFuel is not null ? "info" : FuelChromeTone(strategyModel.Strategy));
 
         return BrowserOverlayDisplayModel.MetricRows(
             FuelCalculatorOverlayDefinition.Definition.Id,
@@ -619,13 +796,9 @@ internal sealed class BrowserOverlayModelFactory
         IReadOnlyList<double> points;
         lock (_gapSync)
         {
-            if (isRace && hasLiveGapData)
-            {
-                RecordGapSnapshot(snapshot, gap, settings);
-            }
-
             if (isRace
                 && hasLiveGapData
+                && RecordGapSnapshot(snapshot, gap, settings)
                 && viewModel.FocusedTrendPointSeconds is { } seconds
                 && ShouldAcceptGapPoint(snapshot, seconds))
             {
@@ -727,7 +900,7 @@ internal sealed class BrowserOverlayModelFactory
     {
         var overlay = FindOverlay(settings, InputStateOverlayDefinition.Definition.Id)
             ?? new OverlaySettings { Id = InputStateOverlayDefinition.Definition.Id };
-        var inputModel = InputStateRenderModelBuilder.Build(snapshot, now, unitSystem, overlay, _inputTrace);
+        var inputModel = InputStateRenderModelBuilder.Build(snapshot, now, unitSystem, overlay);
         return new BrowserOverlayDisplayModel(
             InputStateOverlayDefinition.Definition.Id,
             InputStateOverlayDefinition.Definition.DisplayName,
@@ -755,12 +928,16 @@ internal sealed class BrowserOverlayModelFactory
             OverlayOptionKeys.TrackMapBuildFromTelemetry,
             defaultEnabled: true,
             sessionKind);
-        var trackMap = ReadTrackMap(snapshot.Context.Track, includeUserMaps, now);
-        var viewModel = TrackMapOverlayViewModel.From(snapshot, now, overlay, trackMap);
-        var renderModel = _trackMapRenderBuilder.Build(viewModel, now);
+        var trackMap = TrackMapModes.FromSettings(overlay) == TrackMapModes.Track
+            ? ReadTrackMap(snapshot.Context.Track, includeUserMaps, now)
+            : null;
+        var viewModel = TrackMapOverlayViewModel.From(snapshot, now, overlay, trackMap, _pitRejoinQuery);
+        var renderModel = viewModel.Mode == TrackMapModes.Track
+            ? _trackMapRenderBuilder.Build(viewModel, now)
+            : TrackMapRenderModel.FromViewModel(viewModel);
         var status = viewModel.Status;
         var headerItems = HeaderItems(overlay, snapshot, status, viewModel.IsAvailable ? "info" : "waiting");
-        var shouldRender = viewModel.IsAvailable && renderModel.Primitives.Count > 0;
+        var shouldRender = viewModel.IsAvailable && renderModel.HasContent;
         return new BrowserOverlayDisplayModel(
             TrackMapOverlayDefinition.Definition.Id,
             viewModel.Title,
@@ -778,7 +955,10 @@ internal sealed class BrowserOverlayModelFactory
                 viewModel.ShowSectorBoundaries,
                 viewModel.InternalOpacity,
                 viewModel.IncludeUserMaps,
-                renderModel),
+                renderModel)
+            {
+                LapGroups = viewModel.LapGroups,
+            },
             ShouldRender: shouldRender);
     }
 
@@ -890,18 +1070,17 @@ internal sealed class BrowserOverlayModelFactory
         return Math.Abs(nextSeconds - previousSeconds) <= maximumJump;
     }
 
-    private void RecordGapSnapshot(LiveTelemetrySnapshot snapshot, LiveLeaderGapSnapshot gap, ApplicationSettings settings)
+    private bool RecordGapSnapshot(LiveTelemetrySnapshot snapshot, LiveLeaderGapSnapshot gap, ApplicationSettings settings)
     {
-        if (_lastGapSequence == snapshot.Sequence)
-        {
-            return;
-        }
-
         var modelSnapshot = snapshot with { Models = snapshot.CompleteModels() };
-        _lastGapSequence = snapshot.Sequence;
         var timestamp = snapshot.LastUpdatedAtUtc
             ?? DateTimeOffset.UtcNow;
         var axisSeconds = SelectGapAxisSeconds(timestamp, modelSnapshot.Models.Session.SessionTimeSeconds);
+        if (!_gapHistory.TryAdvance(snapshot, axisSeconds, out var newSession))
+        {
+            return false;
+        }
+
         _latestGapAxisSeconds = axisSeconds;
         if (_gapTrendStartAxisSeconds is null || axisSeconds < _gapTrendStartAxisSeconds.Value)
         {
@@ -910,7 +1089,7 @@ internal sealed class BrowserOverlayModelFactory
 
         var lapReferenceSeconds = GapToLeaderLiveModelAdapter.SelectLapReferenceSeconds(modelSnapshot);
         var context = SelectGapReferenceContext(modelSnapshot);
-        if (_lastGapReferenceContext is not null && _lastGapReferenceContext != context)
+        if (newSession || (_lastGapReferenceContext is not null && _lastGapReferenceContext != context))
         {
             ResetGapReferenceContext(axisSeconds);
         }
@@ -964,6 +1143,7 @@ internal sealed class BrowserOverlayModelFactory
 
         UpdateGapCarRenderStates(modelSnapshot, gap, settings, axisSeconds, lapReferenceSeconds);
         PruneGapSeries(axisSeconds);
+        return true;
     }
 
     private void ResetGapReferenceContext(double axisSeconds)
@@ -2074,10 +2254,9 @@ internal sealed class BrowserOverlayModelFactory
                 continue;
             }
 
-            foreach (var point in points.Where(point =>
-                point.AxisSeconds >= selection.DrawStartSeconds
-                && point.AxisSeconds >= startSeconds
-                && point.AxisSeconds <= endSeconds))
+            foreach (var point in GapToLeaderPresentationRules.LatestVisibleSegment(
+                points, Math.Max(startSeconds, selection.DrawStartSeconds), endSeconds,
+                point => point.AxisSeconds, point => point.StartsSegment))
             {
                 var delta = point.GapSeconds - BrowserGapReferenceAt(referencePoints, point.AxisSeconds);
                 hasLocalComparison |= !selection.State.IsReference && Math.Abs(delta) > 0.001d;
@@ -2093,8 +2272,8 @@ internal sealed class BrowserOverlayModelFactory
         }
 
         var minimumRange = GapFocusScaleMinimumRange();
-        var aheadRange = NiceCeiling(Math.Max(minimumRange, maxAheadSeconds * GapFocusScalePaddingMultiplier));
-        var behindRange = NiceCeiling(Math.Max(minimumRange, maxBehindSeconds * GapFocusScalePaddingMultiplier));
+        var aheadRange = GapToLeaderPresentationRules.ScaleCeiling(Math.Max(minimumRange, maxAheadSeconds * GapFocusScalePaddingMultiplier));
+        var behindRange = GapToLeaderPresentationRules.ScaleCeiling(Math.Max(minimumRange, maxBehindSeconds * GapFocusScalePaddingMultiplier));
         var localRange = Math.Max(aheadRange, behindRange);
         var forceFocusScaleForLappedReference = ShouldForceBrowserFocusScaleForLappedReference(latestReferenceGap);
         if (!forceFocusScaleForLappedReference
@@ -2130,12 +2309,13 @@ internal sealed class BrowserOverlayModelFactory
     {
         var maxGap = selectedSeries
             .Where(selection => _gapSeries.ContainsKey(selection.State.CarIdx))
-            .SelectMany(selection => _gapSeries[selection.State.CarIdx].Where(point => point.AxisSeconds >= selection.DrawStartSeconds))
-            .Where(point => point.AxisSeconds >= startSeconds && point.AxisSeconds <= endSeconds)
+            .SelectMany(selection => GapToLeaderPresentationRules.LatestVisibleSegment(
+                _gapSeries[selection.State.CarIdx], Math.Max(startSeconds, selection.DrawStartSeconds), endSeconds,
+                point => point.AxisSeconds, point => point.StartsSegment))
             .Select(point => point.GapSeconds)
             .DefaultIfEmpty(1d)
             .Max();
-        return NiceCeiling(Math.Max(1d, maxGap));
+        return GapToLeaderPresentationRules.ScaleCeiling(maxGap);
     }
 
     private double GapFocusScaleMinimumReferenceGap()
@@ -2525,26 +2705,6 @@ internal sealed class BrowserOverlayModelFactory
         return false;
     }
 
-    private static double NiceCeiling(double value)
-    {
-        if (value <= 1d)
-        {
-            return 1d;
-        }
-
-        var magnitude = Math.Pow(10d, Math.Floor(Math.Log10(value)));
-        var normalized = value / magnitude;
-        foreach (var step in new[] { 1d, 1.5d, 2d, 3d, 5d, 7.5d, 10d })
-        {
-            if (normalized <= step)
-            {
-                return step * magnitude;
-            }
-        }
-
-        return 10d * magnitude;
-    }
-
     private SessionHistoryLookupResult LookupHistory(HistoricalComboIdentity combo)
     {
         var now = DateTimeOffset.UtcNow;
@@ -2666,11 +2826,12 @@ internal sealed class BrowserOverlayModelFactory
         };
     }
 
-    private static bool TryBuildHiddenProductModel(
+    private bool TryBuildHiddenProductModel(
         OverlayDefinition definition,
         LiveTelemetrySnapshot snapshot,
         ApplicationSettings settings,
         DateTimeOffset now,
+        bool useFuelV2,
         out BrowserOverlayModelResponse response)
     {
         var overlay = FindOverlay(settings, definition.Id) ?? new OverlaySettings
@@ -2683,7 +2844,7 @@ internal sealed class BrowserOverlayModelFactory
                 : 1d
         };
         var sessionKind = OverlayAvailabilityEvaluator.NormalizeSessionKind(OverlayAvailabilityEvaluator.CurrentSessionKind(snapshot));
-        if (ProductHiddenStatus(definition, overlay, sessionKind, snapshot, now) is not { } status)
+        if (ProductHiddenStatus(definition, overlay, sessionKind, snapshot, now, useFuelV2) is not { } status)
         {
             response = null!;
             return false;
@@ -2705,25 +2866,32 @@ internal sealed class BrowserOverlayModelFactory
         model = SuppressUnavailableRenderedContent(WithoutOrdinaryOverlayTitle(model));
         model = model with
         {
-            EffectiveSettings = EffectiveSettingsEvidence(model, definition.Id, settings, snapshot, now)
+            EffectiveSettings = EffectiveSettingsEvidence(model, definition.Id, settings, snapshot, now, useFuelV2)
         };
         response = new BrowserOverlayModelResponse(now, model);
         return true;
     }
 
-    private static string? ProductHiddenStatus(
+    private string? ProductHiddenStatus(
         OverlayDefinition definition,
         OverlaySettings overlay,
         OverlaySessionKind? sessionKind,
         LiveTelemetrySnapshot snapshot,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        bool useFuelV2)
     {
-        if (!overlay.Enabled)
+        var isFuelV2 = IsFuelV2(definition, useFuelV2);
+        if (!OverlayVisibilityPolicy.ShouldShowManagedOverlay(
+                overlay.Enabled,
+                isSessionAllowed: true,
+                hasRequiredContext: true,
+                hasEnabledContent: true,
+                isSettingsPreview: false))
         {
             return "disabled | product hidden";
         }
 
-        if (OverlaySessionPolicyEvaluator.HiddenStatus(definition.Id, sessionKind) is { } sessionStatus)
+        if (OverlaySessionPolicyEvaluator.HiddenStatus(definition.Id, sessionKind, snapshot) is { } sessionStatus)
         {
             return $"hidden | {sessionStatus}";
         }
@@ -2733,14 +2901,19 @@ internal sealed class BrowserOverlayModelFactory
             return "hidden | no enabled content";
         }
 
-        if (!OverlayContentSizing.HasRenderableContent(definition, overlay, sessionKind))
+        var context = LiveLocalStrategyContext.ForOverlayDisplay(snapshot, now, definition, isFuelV2);
+        var hasContent = isFuelV2
+            ? FuelContentPolicy.From(overlay, sessionKind).HasV2RenderableContent(
+                sessionKind, context.RequiresFactualFuelStateOnly)
+            : context.IsActiveLocalPitService && definition.Id == FuelCalculatorOverlayDefinition.Definition.Id
+                ? FuelContentPolicy.From(overlay, sessionKind).ShowFuelState(sessionKind)
+                : OverlayContentSizing.HasRenderableContent(definition, overlay, sessionKind);
+        if (!hasContent
+            && !CanRenderChromeWithoutBodyData(definition, overlay, snapshot))
         {
-            return CanRenderChromeWithoutBodyData(definition, overlay, snapshot, sessionKind)
-                ? null
-                : "hidden | no enabled content";
+            return "hidden | no enabled content";
         }
 
-        var context = LiveLocalStrategyContext.ForRequirement(snapshot, now, definition.ContextRequirement);
         if (!context.IsAvailable)
         {
             return $"hidden | {context.StatusText}";
@@ -2755,15 +2928,26 @@ internal sealed class BrowserOverlayModelFactory
         return null;
     }
 
+    private static bool IsFuelV2(OverlayDefinition definition, bool useFuelV2)
+    {
+        return useFuelV2
+            && string.Equals(
+                definition.Id,
+                FuelCalculatorOverlayDefinition.Definition.Id,
+                StringComparison.OrdinalIgnoreCase);
+    }
+
     private static bool CanRenderChromeWithoutBodyData(
         OverlayDefinition definition,
         OverlaySettings overlay,
-        LiveTelemetrySnapshot snapshot,
-        OverlaySessionKind? sessionKind)
+        LiveTelemetrySnapshot snapshot)
     {
         return string.Equals(definition.Id, StandingsOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase)
-            && OverlayChromeSettings.ShowHeaderTimeRemainingForSession(overlay, sessionKind)
-            && !string.IsNullOrWhiteSpace(OverlayHeaderTimeFormatter.FormatTimeRemaining(snapshot));
+            && (OverlayChromeSettings.ShowHeaderTimeRemaining(overlay, snapshot)
+                    && !string.IsNullOrWhiteSpace(OverlayHeaderTimeFormatter.FormatTimeRemaining(snapshot))
+                || OverlayTimingChrome.LapProgress(overlay, snapshot) is not null
+                || OverlayTimingChrome.SdkHeaderItems(overlay, snapshot, "Metric").Count > 0
+                || OverlayTimingChrome.FooterItems(overlay, snapshot).Count > 0);
     }
 
     private static string HiddenBodyKind(string overlayId)
@@ -2827,25 +3011,32 @@ internal sealed class BrowserOverlayModelFactory
             .ToArray();
     }
 
-    private static BrowserOverlayEffectiveSettings EffectiveSettingsEvidence(
+    private BrowserOverlayEffectiveSettings EffectiveSettingsEvidence(
         BrowserOverlayDisplayModel model,
         string overlayId,
         ApplicationSettings settings,
         LiveTelemetrySnapshot snapshot,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        bool useFuelV2)
     {
         var sessionKind = OverlayAvailabilityEvaluator.NormalizeSessionKind(OverlayAvailabilityEvaluator.CurrentSessionKind(snapshot));
         var session = EffectiveSettingsSessionKey(sessionKind);
         var hasDefinition = TryGetDefinition(overlayId, out var definition);
+        var isPitWall = string.Equals(overlayId, PitWallBrowserSource.Id, StringComparison.OrdinalIgnoreCase);
         var overlay = hasDefinition
             ? OverlayOrDefault(settings, definition)
-            : FindOverlay(settings, overlayId) ?? new OverlaySettings { Id = overlayId };
+            : FindOverlay(settings, overlayId) ?? new OverlaySettings { Id = overlayId, Enabled = isPitWall };
         var clampedScale = Math.Clamp(overlay.Scale, 0.6d, 2d);
         var clampedOpacity = Math.Clamp(overlay.Opacity, 0d, 1d);
         var browserBaseSize = hasDefinition
             ? BrowserOverlayRecommendedSize.For(definition, overlay, sessionKind)
             : new System.Drawing.Size(Math.Max(0, overlay.Width), Math.Max(0, overlay.Height));
-        if (string.Equals(overlayId, FuelCalculatorOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase)
+        if (isPitWall)
+        {
+            var geometry = OverlayGeometryContracts.PitWall;
+            browserBaseSize = new System.Drawing.Size(geometry.SourceWidth, geometry.SourceHeight);
+        }
+        else if (string.Equals(overlayId, FuelCalculatorOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase)
             && model.ShouldRender)
         {
             browserBaseSize = new System.Drawing.Size(
@@ -2855,9 +3046,7 @@ internal sealed class BrowserOverlayModelFactory
         else if (string.Equals(overlayId, StandingsOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase)
             && model.ShouldRender)
         {
-            browserBaseSize = new System.Drawing.Size(
-                browserBaseSize.Width,
-                StandingsBrowserSourceHeight(model, browserBaseSize.Height));
+            browserBaseSize = StandingsBrowserSourceSize(model, browserBaseSize);
         }
         else if (IsSimpleTelemetryModelDrivenSizeOverlay(overlayId)
             && model.ShouldRender)
@@ -2876,14 +3065,20 @@ internal sealed class BrowserOverlayModelFactory
         var browserRootOpacity = hasDefinition
             ? BrowserRootOpacity(definition, overlay)
             : clampedOpacity;
+        var fuelV2SessionNeutral = hasDefinition && IsFuelV2(definition, useFuelV2);
         var effectiveSettings = new List<BrowserOverlayEffectiveSetting>
         {
             new("overlayEnabled", overlay.Enabled),
-            new($"session.{session}.allowed", OverlaySessionPolicyEvaluator.IsAllowed(overlayId, sessionKind)),
+            new($"session.{session}.allowed", OverlaySessionPolicyEvaluator.IsAllowed(overlayId, sessionKind, snapshot)),
             new("general.unitSystem", UnitSystem(settings)),
             new("scalePercent", (int)Math.Round(clampedScale * 100d)),
             new("opacityPercent", (int)Math.Round(clampedOpacity * 100d))
         };
+
+        if (fuelV2SessionNeutral)
+        {
+            effectiveSettings.Add(new BrowserOverlayEffectiveSetting("fuelV2.sessionNeutral", true));
+        }
 
         AddContentEffectiveSettings(effectiveSettings, overlay, sessionKind, session);
         AddOverlaySpecificEffectiveSettings(effectiveSettings, overlayId, overlay, settings, sessionKind, session, now);
@@ -3165,6 +3360,58 @@ internal sealed class BrowserOverlayModelFactory
             AbsurdIntervalCount: timingValues.Count(value => Math.Abs(value) > 600d));
     }
 
+    private static BrowserOverlayTireServiceEvidence TireServiceEvidence(FuelV2TireHistoryCellViewModel cell)
+    {
+        ArgumentNullException.ThrowIfNull(cell);
+        return new BrowserOverlayTireServiceEvidence(
+            State: cell.HasConfirmedExactOutcome
+                ? "confirmed-exact-history"
+                : cell.ShouldRender
+                    ? "requested-only-history"
+                    : "unavailable",
+            Value: cell.Value,
+            Detail: cell.Detail,
+            CanCalibrateServiceTime: cell.CanCalibrateServiceTime,
+            ServiceTimeAdviceExposed: false);
+    }
+
+    private static BrowserOverlayHistoricalFuelEvidence HistoricalFuelEvidence(
+        FuelV2HistoryNormalBurnSelection? selection)
+    {
+        return new BrowserOverlayHistoricalFuelEvidence(
+            State: selection?.IsAvailable == true
+                ? "selected-exact-history"
+                : "unavailable",
+            BurnBucket: selection?.IsAvailable == true
+                ? FuelV2BurnBucketCatalog.Label(FuelV2BurnBucketId.HistoricalNormal)
+                : null,
+            SelectedSessionFamily: selection?.SelectedSessionFamily,
+            AcceptedLapBurnSampleCount: selection?.AcceptedLapBurnSampleCount,
+            CanSeedPlan: selection?.CanSeedPlan == true,
+            CanDriveAdvice: false);
+    }
+
+    private static BrowserOverlayModelReadinessEvidence ModelReadinessEvidence(
+        FuelV2ModelReadiness? readiness)
+    {
+        return new BrowserOverlayModelReadinessEvidence(
+            State: readiness?.IsCollectionComplete == true
+                ? "collection-complete"
+                : readiness?.IsVisible == true
+                    ? "collecting"
+                    : "unavailable-or-not-applicable",
+            IsVisible: readiness?.IsVisible == true,
+            IsCollectionComplete: readiness?.IsCollectionComplete == true,
+            SourceFamilies: readiness?.SourceFamilies ?? [],
+            RowLabels: readiness?.Rows.Select(row => row.Label).ToArray() ?? [],
+            EvidenceSources: readiness?.EvidenceSources?
+                .Select(source => source == FuelV2ModelReadinessEvidenceSource.CurrentSession
+                    ? "current-session"
+                    : "durable-history")
+                .ToArray() ?? [],
+            CurrentSessionEvidenceUpdatedAtUtc: readiness?.CurrentSessionEvidenceUpdatedAtUtc);
+    }
+
     private static BrowserOverlayFuelStrategyEvidence FuelStrategyEvidence(FuelStrategySnapshot? strategy)
     {
         if (strategy is null || !HasTrustedFuelStrategy(strategy) || strategy.AdditionalFuelNeededLiters is null)
@@ -3175,16 +3422,15 @@ internal sealed class BrowserOverlayModelFactory
         }
 
         return new BrowserOverlayFuelStrategyEvidence(
-            AdditionalFuelNeedState: strategy.AdditionalFuelNeededLiters > 0.1d ? "measured" : "not-needed",
+            AdditionalFuelNeedState: FuelStrategyCalculator.NeedsRefuel(strategy.AdditionalFuelNeededLiters)
+                ? "measured"
+                : "not-needed",
             SuccessCopyRequiresMeasuredNeed: true);
     }
 
     private static bool HasTrustedFuelStrategy(FuelStrategySnapshot strategy)
     {
-        return strategy.FuelPerLapLiters is not null
-            && string.Equals(strategy.FuelPerLapSource, "measured green lap", StringComparison.OrdinalIgnoreCase)
-            && strategy.RaceLapsRemaining is not null
-            && strategy.AdditionalFuelNeededLiters is not null;
+        return FuelStrategyCalculator.HasMeasuredRaceFuelNeed(strategy);
     }
 
     private static int FuelBrowserSourceHeight(BrowserOverlayDisplayModel model, int fallbackHeight)
@@ -3201,31 +3447,43 @@ internal sealed class BrowserOverlayModelFactory
             return fallbackHeight;
         }
 
-        var height = OverlayContentSizing.FuelCalculatorHeightForContent(rowCount, sectionCount);
+        var height = OverlayContentSizing.FuelCalculatorHeightForContent(
+            rowCount,
+            sectionCount,
+            clampToDefaultHeight: !IsFuelLapsWorkbenchModel(model));
         var hasVisibleHeader = model.HeaderItems.Any(item => !string.IsNullOrWhiteSpace(item.Value));
         return hasVisibleHeader
             ? height
             : Math.Max(OverlayGeometryContracts.MetricRows.MinimumChromeAdjustedHeight, height - OverlayGeometryContracts.MetricRows.HeaderChromeHeight);
     }
 
-    private static int StandingsBrowserSourceHeight(BrowserOverlayDisplayModel model, int fallbackHeight)
+    private static bool IsFuelLapsWorkbenchModel(BrowserOverlayDisplayModel model)
     {
-        if (!string.Equals(model.OverlayId, StandingsOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase))
+        return FuelLapsWorkbenchViewModel.Enabled
+            && string.Equals(model.Status, "laps workbench", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static System.Drawing.Size StandingsBrowserSourceSize(
+        BrowserOverlayDisplayModel model,
+        System.Drawing.Size fallbackSize)
+    {
+        var header = string.Join(" | ", model.HeaderItems.Select(item => item.Value).Where(value => !string.IsNullOrWhiteSpace(value)));
+        var footer = string.Join("  |  ", (model.FooterItems ?? []).Select(item => item.Value).Where(value => !string.IsNullOrWhiteSpace(value)));
+        var showHeader = header.Length > 0;
+        var showFooter = footer.Length > 0;
+        if (model.Rows.Count == 0)
         {
-            return fallbackHeight;
+            return showHeader || showFooter
+                ? new System.Drawing.Size(
+                    StandingsOverlaySizing.ChromeOnlyWidth(fallbackSize.Width, header, footer),
+                    StandingsOverlaySizing.ChromeOnlyHeight(showHeader, showFooter))
+                : fallbackSize;
         }
 
-        var hasVisibleHeader = model.HeaderItems.Any(item => !string.IsNullOrWhiteSpace(item.Value));
-        if (model.Rows.Count <= 0)
-        {
-            return hasVisibleHeader ? StandingsOverlaySizing.ChromeOnlyClientHeight : fallbackHeight;
-        }
-
-        return StandingsOverlaySizing.TargetClientHeightForRows(
-            model.Rows.Count,
-            fallbackHeight,
-            hasVisibleHeader,
-            showFooter: false);
+        return new System.Drawing.Size(
+            fallbackSize.Width,
+            StandingsOverlaySizing.TargetClientHeightForRows(
+                model.Rows.Count, fallbackSize.Height, showHeader, showFooter));
     }
 
     private static bool IsSimpleTelemetryModelDrivenSizeOverlay(string overlayId)
@@ -3340,9 +3598,19 @@ internal sealed class BrowserOverlayModelFactory
 
     private static string? UnavailableContentPolicy(BrowserOverlayDisplayModel model)
     {
+        if (model.PitWall is { Session: null })
+        {
+            return "chrome-only-placeholder";
+        }
+
         if (!IsUnavailableModel(model))
         {
             return null;
+        }
+
+        if (model.PitWall is not null)
+        {
+            return "section-aware-placeholders";
         }
 
         if (IsSectionAwareUnavailablePlaceholderModel(model))
@@ -3370,7 +3638,7 @@ internal sealed class BrowserOverlayModelFactory
         return string.Equals(model.OverlayId, StandingsOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase)
             && model.ShouldRender
             && model.Rows.Count == 0
-            && model.HeaderItems.Any(item => !string.IsNullOrWhiteSpace(item.Value));
+            && (ShouldRenderChromeOnlyTable(model.HeaderItems) || model.FooterItems?.Count > 0);
     }
 
     private static bool IsUnavailableModel(BrowserOverlayDisplayModel model)
@@ -3417,6 +3685,7 @@ internal sealed class BrowserOverlayModelFactory
             Metrics = [],
             Points = [],
             HeaderItems = [],
+            FooterItems = null,
             Graph = EmptyGraphModel(model.Graph),
             CarRadar = EmptyCarRadarModel(model.CarRadar),
             TrackMap = EmptyTrackMapModel(model.TrackMap),
@@ -3510,6 +3779,7 @@ internal sealed class BrowserOverlayModelFactory
     private static BrowserOverlayDisplayModel WithoutOrdinaryOverlayTitle(BrowserOverlayDisplayModel model)
     {
         if (string.Equals(model.OverlayId, GarageCoverOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase)
+            || model.PitWall is not null
             || string.IsNullOrWhiteSpace(model.Title))
         {
             return model;
@@ -3524,7 +3794,8 @@ internal sealed class BrowserOverlayModelFactory
             + model.Metrics.Count
             + (model.MetricSections?.Sum(section => section.Rows.Count) ?? 0)
             + (model.GridSections?.Sum(section => section.Rows.Count) ?? 0)
-            + (model.StreamChat?.Rows.Count ?? 0);
+            + (model.StreamChat?.Rows.Count ?? 0)
+            + (model.PitWall?.Timing.Count ?? 0);
     }
 
     private static double? TryParseTimingSeconds(string? value)
@@ -3587,6 +3858,14 @@ internal sealed class BrowserOverlayModelFactory
     {
         if (string.Equals(overlayId, StandingsOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase))
         {
+            settings.Add(new(
+                OverlayOptionKeys.StandingsClassStrengthOfFieldEnabled,
+                OverlayContentColumnSettings.ContentEnabledForSession(
+                    overlay,
+                    OverlayOptionKeys.StandingsClassStrengthOfFieldEnabled,
+                    defaultEnabled: false,
+                    sessionKind),
+                session));
             settings.Add(new(
                 "carsInClass",
                 overlay.GetIntegerOption(
@@ -3665,6 +3944,14 @@ internal sealed class BrowserOverlayModelFactory
         else if (string.Equals(overlayId, TrackMapOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase))
         {
             settings.Add(new(
+                OverlayOptionKeys.TrackMapPenaltyBadgesEnabled,
+                OverlayContentColumnSettings.ContentEnabledForSession(
+                    overlay,
+                    OverlayOptionKeys.TrackMapPenaltyBadgesEnabled,
+                    defaultEnabled: false,
+                    sessionKind),
+                session));
+            settings.Add(new(
                 OverlayOptionKeys.TrackMapSectorBoundariesEnabled,
                 OverlayContentColumnSettings.ContentEnabledForSession(
                     overlay,
@@ -3692,7 +3979,6 @@ internal sealed class BrowserOverlayModelFactory
             settings.Add(new(
                 "garage-cover.previewVisible",
                 GarageCoverViewModel.BrowserSettingsFrom(appSettings, now).PreviewVisible));
-            settings.Add(new("Content", true));
         }
 
         if (SupportsSharedChrome(overlayId))
@@ -3701,6 +3987,23 @@ internal sealed class BrowserOverlayModelFactory
                 $"chrome.header.time-remaining.{session}",
                 ChromeTimeRemainingEnabled(overlay, sessionKind),
                 session));
+        }
+
+        if (overlayId == "standings")
+        {
+            settings.Add(new($"chrome.header.lap-progress.{session}", OverlayChromeSettings.ShowHeaderLapProgress(overlay, sessionKind), session));
+        }
+        if (overlayId is "relative" or "standings")
+        {
+            settings.Add(new($"chrome.footer.focus-lap-times.{session}", OverlayChromeSettings.ShowFooterFocusLapTimes(overlay, sessionKind), session));
+        }
+
+        if (OverlayChromeSettings.SupportsSdkChrome(overlayId))
+        {
+            foreach (var option in OverlayChromeSettings.SdkOptions)
+            {
+                settings.Add(new(option.Key(session), OverlayChromeSettings.ShowSdkOption(overlay, sessionKind, option), session));
+            }
         }
     }
 
@@ -3851,6 +4154,11 @@ internal sealed class BrowserOverlayModelFactory
             }
         }
 
+        if (overlay is not null && OverlayTimingChrome.LapProgress(overlay, snapshot) is { } lap)
+        {
+            items.Add(new BrowserOverlayHeaderItem(lap.Key, lap.Value) { Source = lap.Source, CarIdx = lap.CarIdx });
+        }
+
         return items;
     }
 
@@ -3894,11 +4202,6 @@ internal sealed class BrowserOverlayModelFactory
     private static string BrowserStatus(IReadOnlyList<BrowserOverlayHeaderItem> headerItems, string fallback)
     {
         return fallback;
-    }
-
-    private static string ClassHeaderDetail(params string[] parts)
-    {
-        return string.Join(" | ", parts.Where(part => !string.IsNullOrWhiteSpace(part)));
     }
 
     private static string FormatPosition(int? position)
@@ -4022,8 +4325,15 @@ internal sealed record BrowserOverlayDisplayModel(
     bool ShouldRender = true,
     double RootOpacity = 1d,
     BrowserOverlayEffectiveSettings? EffectiveSettings = null,
-    BrowserOverlayFuelStrategyEvidence? FuelStrategyEvidence = null)
+    BrowserOverlayFuelStrategyEvidence? FuelStrategyEvidence = null,
+    PitWallModel? PitWall = null)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<OverlayTimingChromeItem>? FooterItems { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PitServiceFuelComparison? PitServiceFuelComparison { get; init; }
+
     public static BrowserOverlayDisplayModel Table(
         string overlayId,
         string title,
@@ -4144,7 +4454,34 @@ internal sealed record BrowserOverlayTimingSanityEvidence(
 
 internal sealed record BrowserOverlayFuelStrategyEvidence(
     string AdditionalFuelNeedState,
-    bool SuccessCopyRequiresMeasuredNeed);
+    bool SuccessCopyRequiresMeasuredNeed,
+    BrowserOverlayTireServiceEvidence? TireService = null,
+    BrowserOverlayHistoricalFuelEvidence? HistoricalFuel = null,
+    BrowserOverlayModelReadinessEvidence? ModelReadiness = null);
+
+internal sealed record BrowserOverlayTireServiceEvidence(
+    string State,
+    string Value,
+    string Detail,
+    bool CanCalibrateServiceTime,
+    bool ServiceTimeAdviceExposed);
+
+internal sealed record BrowserOverlayHistoricalFuelEvidence(
+    string State,
+    string? BurnBucket,
+    string? SelectedSessionFamily,
+    int? AcceptedLapBurnSampleCount,
+    bool CanSeedPlan,
+    bool CanDriveAdvice);
+
+internal sealed record BrowserOverlayModelReadinessEvidence(
+    string State,
+    bool IsVisible,
+    bool IsCollectionComplete,
+    IReadOnlyList<string> SourceFamilies,
+    IReadOnlyList<string> RowLabels,
+    IReadOnlyList<string> EvidenceSources,
+    DateTimeOffset? CurrentSessionEvidenceUpdatedAtUtc);
 
 internal sealed record BrowserOverlayLayoutEvidence(
     int ContentRowCount,
@@ -4213,7 +4550,11 @@ internal sealed record BrowserTrackMapModel(
     bool ShowSectorBoundaries,
     double InternalOpacity,
     bool IncludeUserMaps,
-    TrackMapRenderModel RenderModel);
+    TrackMapRenderModel RenderModel)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public LiveTrackMapLapGroups? LapGroups { get; init; }
+}
 
 internal sealed record BrowserGarageCoverModel(
     bool ShouldCover,
@@ -4529,12 +4870,23 @@ internal sealed record BrowserOverlayDisplayRow(
     string? HeaderDetail,
     bool IsPlaceholder = false,
     int? RelativeLapDelta = null,
-    IReadOnlyList<string?>? CellTones = null);
+    IReadOnlyList<string?>? CellTones = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    DateTimeOffset? DriverChangedAtUtc = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    CarRaceControlPenalty? Penalty = null);
 
 internal sealed record BrowserOverlayHeaderItem(
     string Key,
     string Value,
-    string Tone = "normal");
+    string Tone = "normal")
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Source { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? CarIdx { get; init; }
+}
 
 internal sealed record BrowserOverlayMetricRow(
     string Label,

@@ -57,9 +57,9 @@ internal static class OverlayHeaderTimeFormatter
         }
 
         var value = seconds.GetValueOrDefault();
-        return IsRacePreGreenCountdown(sessionKind, sessionState)
+        return Math.Ceiling(value) < 3600d
             ? FormatMinutesSeconds(value)
-            : FormatHoursMinutes(value);
+            : FormatHoursMinutesSeconds(value);
     }
 
     private static bool ShouldShowTimeRemaining(
@@ -113,23 +113,17 @@ internal static class OverlayHeaderTimeFormatter
     internal static bool SessionTimeIsUnlimited(HistoricalSessionContext context, LiveSessionModel session)
     {
         return ContainsUnlimited(context.Session.SessionTime)
-            || IsLapLimitedRace(session)
+            || IsLapLimitedRace(context, session)
             || LooksLikeUnlimitedSessionTime(session.SessionTimeTotalSeconds)
             || LooksLikeUnlimitedSessionTime(session.SessionTimeRemainSeconds);
     }
 
-    private static bool IsLapLimitedRace(LiveSessionModel session)
+    private static bool IsLapLimitedRace(HistoricalSessionContext context, LiveSessionModel session)
     {
-        return IsRaceSession(session)
-            && (session.SessionLapsTotal is > 0
-                || session.SessionLapsRemain is >= 0
-                || session.RaceLaps is > 0);
-    }
-
-    private static bool IsRaceSession(LiveSessionModel session)
-    {
-        return string.Equals(session.SessionType, "Race", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(session.SessionName, "Race", StringComparison.OrdinalIgnoreCase);
+        return LiveRaceLapBudgetEstimator.IsRaceSession(context, session)
+            && !LiveRaceLapBudgetEstimator.IsTimedRace(context, session)
+            && (LiveRaceLapBudgetEstimator.ScheduledFixedLapTotal(context, session) is not null
+                || session.SessionLapsRemain is >= 0);
     }
 
     private static bool LooksLikeUnlimitedSessionTime(double? seconds)
@@ -150,14 +144,6 @@ internal static class OverlayHeaderTimeFormatter
         var minutes = totalSeconds / 60;
         var remainingSeconds = totalSeconds % 60;
         return $"{minutes.ToString("00", CultureInfo.InvariantCulture)}:{remainingSeconds.ToString("00", CultureInfo.InvariantCulture)}";
-    }
-
-    private static string FormatHoursMinutes(double seconds)
-    {
-        var totalMinutes = (int)Math.Ceiling(Math.Max(0d, seconds) / 60d);
-        var hours = totalMinutes / 60;
-        var minutes = totalMinutes % 60;
-        return $"{hours.ToString("00", CultureInfo.InvariantCulture)}:{minutes.ToString("00", CultureInfo.InvariantCulture)}";
     }
 
     private static bool IsFinite(double value)

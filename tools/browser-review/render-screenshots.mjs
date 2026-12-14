@@ -16,7 +16,7 @@ import {
   browserOverlayPages,
   overlayGeometry,
   renderOverlayHtml
-} from '../../tests/browser-overlays/browserOverlayAssets.js';
+} from './overlay-assets.js';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const browserChannel = process.env.TMR_PLAYWRIGHT_CHANNEL || undefined;
@@ -37,7 +37,7 @@ const headerChromeOverlayIds = new Set([
   'session-weather',
   'pit-service'
 ]);
-const footerChromeOverlayIds = new Set();
+const footerChromeOverlayIds = headerChromeOverlayIds;
 const v102EvidenceByOverlay = new Map([
   ['standings', ['V102-004', 'V102-008', 'V102-016', 'V102-020', 'V102-023', 'V102-027', 'V102-031', 'V102-049']],
   ['relative', ['V102-005', 'V102-008', 'V102-013', 'V102-014', 'V102-016', 'V102-019', 'V102-020', 'V102-027', 'V102-031']],
@@ -91,6 +91,17 @@ const configuredCanvasCaptureBackdrop = {
   scope: 'configured-canvas-screenshot-only'
 };
 const previewModes = ['practice', 'qualifying', 'race'];
+const bridgeWorkbenchScreenshotCases = [
+  ['current-sector', 'active-team-live'],
+  ['decoder-rejection', 'malformed-cbor'],
+  ['aged-receipt', 'stale-publication']
+];
+const bridgeBrowserSimulationScreenshotCases = [
+  ['current-remote', 'current-remote'],
+  ['held-remote', 'held-remote'],
+  ['terminal-tombstone', 'tombstone'],
+  ['sequence-rejection-retains-prior', 'sequence-rejection']
+];
 const nonHappyPathOverlayVariants = [
   { overlayId: 'fuel-calculator', slug: 'waiting', query: 'fixture=fuel-waiting' },
   { overlayId: 'fuel-calculator', slug: 'calculating', query: 'fixture=fuel-calculating' },
@@ -99,6 +110,8 @@ const nonHappyPathOverlayVariants = [
   { overlayId: 'fuel-calculator', slug: 'stint-targets-off', query: 'fixture=fuel-stint-targets-off' },
   { overlayId: 'fuel-calculator', slug: 'race-information-off', query: 'fixture=fuel-race-information-off' },
   { overlayId: 'fuel-calculator', slug: 'no-data', query: 'fixture=fuel-no-data' },
+  { overlayId: 'standings', slug: 'penalties', query: 'fixture=standings-penalties' },
+  { overlayId: 'standings', slug: 'penalties-missing', query: 'fixture=standings-penalties-missing' },
   { overlayId: 'standings', slug: 'chrome-off', query: 'fixture=chrome-off' },
   { overlayId: 'standings', slug: 'one-class', query: 'fixture=standings-one-class' },
   { overlayId: 'standings', slug: 'two-class', query: 'fixture=standings-two-class' },
@@ -111,8 +124,11 @@ const nonHappyPathOverlayVariants = [
   { overlayId: 'standings', slug: 'no-content', query: 'fixture=standings-no-content' },
   { overlayId: 'standings', slug: 'content-off-chrome-on', query: 'fixture=standings-content-off-chrome-on' },
   { overlayId: 'standings', slug: 'no-results-chrome-on', query: 'fixture=standings-no-results-chrome-on' },
+  { overlayId: 'standings', slug: 'header-footer-empty', query: 'fixture=standings-header-footer-empty' },
   { overlayId: 'standings', slug: 'zero-default-timing', query: 'fixture=standings-zero-default-timing' },
   { overlayId: 'standings', slug: 'min-scale', query: 'fixture=standings-min-scale', minScale: 0.6, scaleTransform: 0.6 },
+  { overlayId: 'relative', slug: 'penalties', query: 'fixture=relative-penalties' },
+  { overlayId: 'relative', slug: 'penalties-missing', query: 'fixture=relative-penalties-missing' },
   { overlayId: 'relative', slug: 'chrome-off', query: 'fixture=chrome-off' },
   { overlayId: 'relative', slug: 'rightmost-evidence', query: 'fixture=rightmost-evidence' },
   { overlayId: 'relative', slug: 'driver-only', query: 'fixture=relative-driver-only' },
@@ -161,7 +177,16 @@ const nonHappyPathOverlayVariants = [
   { overlayId: 'gap-to-leader', slug: 'tire-trend-off', query: 'fixture=gap-tire-trend-off' },
   { overlayId: 'gap-to-leader', slug: 'trend-off', query: 'fixture=gap-trend-off' },
   { overlayId: 'gap-to-leader', slug: 'graph-off', query: 'fixture=gap-graph-off' },
+  { overlayId: 'track-map', slug: 'track-penalties', query: 'fixture=track-map-track-penalties' },
+  { overlayId: 'track-map', slug: 'track-pit-rejoin', query: 'fixture=track-map-track-pit-rejoin' },
+  { overlayId: 'track-map', slug: 'track-pit-rejoin-missing', query: 'fixture=track-map-track-pit-rejoin-missing' },
+  { overlayId: 'track-map', slug: 'rings-penalties', query: 'fixture=track-map-rings-penalties' },
+  { overlayId: 'track-map', slug: 'rows-penalties', query: 'fixture=track-map-rows-penalties' },
+  { overlayId: 'track-map', slug: 'track-penalties-missing', query: 'fixture=track-map-track-penalties-missing' },
   { overlayId: 'track-map', slug: 'no-markers', query: 'fixture=track-map-no-markers' },
+  { overlayId: 'track-map', slug: 'rings', query: 'fixture=track-map-rings' },
+  { overlayId: 'track-map', slug: 'rows', query: 'fixture=track-map-rows' },
+  { overlayId: 'track-map', slug: 'rings-waiting', query: 'fixture=track-map-rings-waiting' },
   { overlayId: 'track-map', slug: 'focus-practice-real-data', query: 'fixture=track-map-focus-practice-real-data' },
   { overlayId: 'track-map', slug: 'player-focus-class-color', query: 'fixture=track-map-player-focus-class-color' },
   { overlayId: 'track-map', slug: 'min-scale', query: 'fixture=track-map-min-scale', minScale: 0.6, scaleTransform: 0.6 },
@@ -259,7 +284,7 @@ try {
   const page = await context.newPage();
   const manifest = [];
 
-  for (const route of screenshotRoutes(args.surface)) {
+  for (const route of args.pitWallReplay ? pitWallReplayRoutes() : screenshotRoutes(args.surface)) {
     await captureRoute(page, route, manifest);
   }
 
@@ -280,6 +305,19 @@ try {
   }
 }
 
+function pitWallReplayRoutes() {
+  const query = new URLSearchParams({ preview: 'race', fixture: 'production-model-replay' });
+  if (args.frame !== null) query.set('frame', args.frame);
+  return ['timing', 'race-analysis', 'track-maps', 'competitor-strategy'].map(layout => {
+    query.set('layout', layout);
+    return overlayRoute(webOverlayScreenshotPath('localhost-overlays', 'pit-wall', `live-${layout}`),
+      `/overlays/pit-wall?${query}`, {
+        surface: 'localhost-overlay', overlayId: 'pit-wall',
+        previewMode: 'race', fixtureVariant: 'production-model-replay', viewport: { width: 1280, height: 1280 }
+      });
+  });
+}
+
 function screenshotRoutes(surface) {
   const routes = [];
   if (surface === 'browser-review' || surface === 'all') {
@@ -297,6 +335,8 @@ function screenshotRoutes(surface) {
       settingsRoute(settingsAppScreenshotPath('update-failed'), '/review/app?update=failed', { tab: 'general', region: 'general', updateStatus: 'failed' }),
       settingsRoute(settingsTabScreenshotPath('support', 'diagnostics'), '/review/app?tab=support', { tab: 'support', region: 'general' }),
       settingsRoute(settingsTabScreenshotPath('support'), '/review/app?tab=support', { tab: 'support', region: 'general', pathAlias: 'windows-settings-support' }),
+      settingsRoute(settingsTabScreenshotPath('pit-wall'), '/review/app?tab=pit-wall', { tab: 'pit-wall', region: 'general' }),
+      settingsRoute(settingsTabScreenshotPath('overlay-bridge'), '/review/app?tab=overlay-bridge', { tab: 'overlay-bridge', region: 'general', comparisonMode: 'browser-review-settings-vs-native-code-path', comparisonLimit: 'Windows-native screenshot requires a Windows run' }),
       settingsRoute(settingsTabScreenshotPath('input-state'), '/review/app?tab=input-state', { tab: 'input-state', overlayId: 'input-state', region: 'general', pathAlias: 'windows-settings-inputs' }),
       settingsRoute(settingsTabScreenshotPath('input-state', 'content'), '/review/app?tab=input-state&region=content', { tab: 'input-state', overlayId: 'input-state', region: 'content', pathAlias: 'windows-settings-inputs-content' }),
       ...settingsComponentRoutes(),
@@ -310,8 +350,12 @@ function screenshotRoutes(surface) {
           `/review/app?preview=${encodeURIComponent(mode)}`,
           { tab: 'general', region: 'general', previewMode: mode }))
     );
+    routes.push(...bridgeWorkbenchScreenshotCases.map(([slug, caseId]) =>
+      bridgeWorkbenchRoute(`bridge-workbench/${slug}.png`, caseId)));
+    routes.push(...bridgeBrowserSimulationScreenshotCases.map(([slug, caseId]) =>
+      bridgeBrowserSimulationRoute(`bridge-browser-simulation/${slug}.png`, caseId)));
 
-    for (const overlayId of overlayIds) {
+    for (const overlayId of overlayIds.filter(id => id !== 'pit-wall')) {
       for (const region of regionsForOverlay(overlayId)) {
         const suffix = region === 'general' ? '' : `-${region}`;
         routes.push(settingsRoute(
@@ -323,6 +367,30 @@ function screenshotRoutes(surface) {
   }
 
   for (const overlayId of overlayIds) {
+    if (overlayId === 'pit-wall') {
+      const viewport = { width: geometry.pitWall.sourceWidth, height: geometry.pitWall.sourceHeight };
+      const cases = [
+        { surface: 'browser-review', prefix: 'browser-overlays', route: '/review/overlays/pit-wall' },
+        { surface: 'localhost', prefix: 'localhost-overlays', route: '/overlays/pit-wall' }
+      ];
+      for (const target of cases.filter(item => surface === 'all' || surface === item.surface)) {
+        for (const slug of ['default', 'spectator', 'delayed', 'waiting', 'tire-decision', 'analysis-layout', 'competitors', 'competitors-waiting']) {
+          const previewMode = slug.endsWith('waiting') ? 'off' : 'race';
+          const query = new URLSearchParams({ preview: previewMode });
+          if (slug !== 'default') query.set('fixture', slug);
+          if (slug === 'analysis-layout') query.set('layout', 'race-analysis');
+          else if (slug.startsWith('competitors')) query.set('layout', 'competitor-strategy');
+          else if (target.surface === 'localhost') query.set('view', 'obs');
+          routes.push(overlayRoute(
+            webOverlayScreenshotPath(target.prefix, overlayId, slug),
+            `${target.route}?${query}`,
+            { surface: target.surface === 'localhost' ? 'localhost-overlay' : 'browser-review-overlay',
+              overlayId, previewMode, fixtureVariant: slug === 'default' ? null : slug,
+              viewport: slug === 'analysis-layout' ? { width: 1280, height: 1280 } : viewport }));
+        }
+      }
+      continue;
+    }
     if (surface === 'browser-review' || surface === 'all') {
       routes.push(overlayRoute(
         webOverlayScreenshotPath('browser-overlays', overlayId, 'default'),
@@ -414,7 +482,7 @@ function withPreview(urlPath, mode) {
 }
 
 function regionsForOverlay(overlayId) {
-  if (overlayId === 'garage-cover') {
+  if (['garage-cover', 'car-radar'].includes(overlayId)) {
     return ['general', 'preview'];
   }
   if (overlayId === 'stream-chat') {
@@ -658,17 +726,67 @@ function installerReviewRoute(relativePath, urlPath, metadata = {}) {
   };
 }
 
+function bridgeWorkbenchRoute(relativePath, caseId) {
+  return {
+    relativePath,
+    urlPath: `/review/bridge/workbench?case=${encodeURIComponent(caseId)}`,
+    selector: '[data-workbench-surface="offline-fixture-evidence"]',
+    viewport: { width: 1280, height: 960 },
+    minBytes: 10_000,
+    surface: 'browser-review-bridge-workbench',
+    renderer: 'overlay-bridge-offline-workbench',
+    sourceContract: 'tools/browser-review/bridge-workbench/fixtures.mjs',
+    moduleAsset: 'tools/browser-review/bridge-workbench/render.mjs',
+    fixtureVariant: caseId,
+    captureMode: 'developer-only-offline-fixture-workbench',
+    comparisonMode: 'browser-only-developer-evidence',
+    comparisonLimit: 'No localhost/OBS or Windows-native runtime exists because this is not a product surface.'
+  };
+}
+
+function bridgeBrowserSimulationRoute(relativePath, caseId) {
+  return {
+    relativePath,
+    urlPath: '/review/bridge/local/receiver',
+    selector: '[data-bridge-browser-simulation="receiver"]',
+    viewport: { width: 960, height: 840 },
+    minBytes: 8_000,
+    surface: 'browser-review-bridge-browser-simulation',
+    renderer: 'overlay-bridge-browser-only-simulation',
+    sourceContract: 'tools/browser-review/bridge-browser-simulation/fixtures.mjs',
+    moduleAsset: 'tools/browser-review/bridge-browser-simulation/render.mjs',
+    fixtureVariant: caseId,
+    captureMode: 'developer-only-browser-to-browser-fixture-simulation',
+    comparisonMode: 'browser-only-developer-evidence',
+    comparisonLimit: 'No localhost/OBS or Windows-native runtime exists because this is not a product surface.',
+    browserSimulationCaseId: caseId
+  };
+}
+
 async function captureRoute(page, route, manifest) {
   await page.setViewportSize(route.viewport);
   const url = `${baseUrl}${route.urlPath}`;
-  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  if (route.browserSimulationCaseId) {
+    await primeBridgeBrowserSimulation(page, route.browserSimulationCaseId, url);
+  } else {
+    await page.goto(url, { waitUntil: 'domcontentloaded' });
+  }
   const element = page.locator(route.selector).first();
   await element.waitFor({ state: 'visible', timeout: 5_000 });
+  if (route.tab === 'car-radar' && route.region === 'preview') {
+    await page.frameLocator('.radar-settings-preview').locator('.radar-v2 svg').waitFor({ state: 'visible' });
+  }
+  if (route.overlayId === 'pit-wall' && ['race-analysis', 'track-maps'].includes(new URL(url).searchParams.get('layout'))) {
+    await page.locator('[data-pit-wall-board][data-panels-ready="true"]').waitFor({ state: 'visible' });
+  }
   await page.waitForTimeout(settleMilliseconds);
   await injectCaptureTransform(page, route);
   const model = await readOverlayModel(route);
   const dom = await readDomDiagnostics(element);
   const runtimeAssets = await readRuntimeAssetEvidence(page, route);
+  const bridgeWorkbenchEvidence = await readBridgeWorkbenchEvidence(page, route);
+  const bridgeBrowserSimulationEvidence = await readBridgeBrowserSimulationEvidence(page, route);
+  const pitWallEvidence = route.overlayId === 'pit-wall' ? await readPitWallEvidence(page) : null;
 
   const screenshotPath = join(outputRoot, route.relativePath);
   mkdirSync(dirname(screenshotPath), { recursive: true });
@@ -732,12 +850,13 @@ async function captureRoute(page, route, manifest) {
     bodyKind: stringOrNull(model?.bodyKind),
     shouldRender: booleanOrNull(model?.shouldRender),
     headerItems: modelHeaderItems(model),
+    footerItems: Array.isArray(model?.footerItems) ? model.footerItems : [],
     effectiveSettings: model?.effectiveSettings || null,
     rowCount: modelRowCount(model, dom.layout),
     metricCount: arrayLength(model?.metrics) + arrayLength(model?.metricSections) + arrayLength(model?.gridSections),
     flagCount: arrayLength(model?.flags?.flags),
     radarShouldRender: booleanOrNull(model?.carRadar?.renderModel?.shouldRender),
-    trackMapMarkerCount: arrayLength(model?.trackMap?.markers),
+    trackMapMarkerCount: arrayLength(model?.trackMap?.renderModel?.markers || model?.trackMap?.markers),
     textSample: dom.textSample,
     contentBounds: dom.contentBounds,
     layout: dom.layout,
@@ -745,11 +864,134 @@ async function captureRoute(page, route, manifest) {
     modelEvidence: modelLayoutEvidence(model, dom.layout, route),
     v102Evidence: v102EvidenceForRoute(route),
     runtimeAssets,
+    bridgeWorkbenchEvidence,
+    bridgeBrowserSimulationEvidence,
+    ...(pitWallEvidence ? { pitWallEvidence } : {}),
     scenarioEvidence: scenarioEvidence(route, model, dom.layout),
     width: artifact.width,
     height: artifact.height,
     bytes: artifact.bytes
   });
+}
+
+async function readPitWallEvidence(page) {
+  return page.locator('[data-pit-wall]').evaluate((workspace) => {
+    const find = name => workspace.querySelector(`[data-pit-wall-${name}]`);
+    const text = element => element?.innerText.trim().replace(/\s+/g, ' ') || '';
+    const board = find('board');
+    const { x, y, width, height } = board.getBoundingClientRect();
+    const strategy = find('tires');
+    const strategyBounds = strategy.getBoundingClientRect();
+    const competitor = workspace.querySelector('[data-workspace-panel="competitor-strategy"]');
+    const competitorBounds = competitor.getBoundingClientRect();
+    return {
+      status: text(find('status')),
+      layout: find('layout').querySelector('[data-layout-choice]')?.value || 'passive',
+      panels: [...board.querySelectorAll('[data-workspace-panel]:not([hidden])')].map(card => {
+        const rect = card.getBoundingClientRect();
+        const frame = card.querySelector('iframe');
+        const overlay = frame?.contentDocument?.querySelector('.overlay');
+        const overlayBounds = overlay?.getBoundingClientRect();
+        const frameBounds = frame?.getBoundingClientRect();
+        const metricBounds = [...(overlay?.querySelectorAll('.value-segment') || [])]
+          .map(cell => cell.getBoundingClientRect());
+        return {
+          id: card.dataset.workspacePanel, live: card.dataset.overlayVisible === 'true',
+          status: text(card.querySelector('[data-panel-status]')),
+          content: text(frame?.contentDocument?.querySelector('#content')).slice(0, 240),
+          metricSegments: metricBounds.length,
+          lastMetricRight: metricBounds.length ? Math.max(...metricBounds.map(cell => cell.right)) : null,
+          overlayWidth: overlayBounds?.width ?? null,
+          frameWidth: frameBounds?.width ?? null,
+          bounds: { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
+        };
+      }),
+      boardVisible: !board.hidden,
+      boardBounds: { x, y, width, height },
+      pinControl: Boolean(find('pin')),
+      timingRows: find('rows').rows.length,
+      pinnedCar: text(find('rows').querySelector('[data-pinned]')),
+      team: text(find('team')),
+      pit: text(find('stop')),
+      tireDecisionVisible: !strategy.hidden,
+      tireStopRecommended: strategy.dataset.action === 'true',
+      tireDecision: text(find('tire-decision')),
+      tireEvidence: text(find('tire-evidence')),
+      tireDecisionBounds: { x: strategyBounds.x, y: strategyBounds.y, width: strategyBounds.width, height: strategyBounds.height },
+      competitor: {
+        visible: !competitor.hidden && !board.hidden,
+        status: text(competitor.querySelector('[data-competitor-status]')),
+        fieldRows: competitor.querySelector('[data-competitor-field]').rows.length,
+        timeline: text(competitor.querySelector('[data-competitor-timeline]')),
+        bounds: { x: competitorBounds.x, y: competitorBounds.y, width: competitorBounds.width, height: competitorBounds.height }
+      }
+    };
+  });
+}
+
+async function primeBridgeBrowserSimulation(page, caseId, receiverUrl) {
+  const producer = await page.context().newPage();
+  try {
+    await producer.goto(
+      `${baseUrl}/review/bridge/local/producer?case=${encodeURIComponent(caseId)}`,
+      { waitUntil: 'domcontentloaded' });
+    await page.goto(receiverUrl, { waitUntil: 'domcontentloaded' });
+    await page.locator('#receiver-status').waitFor({ state: 'visible', timeout: 5_000 });
+    await producer.getByRole('button', { name: 'Publish selected synthetic fixture' }).click();
+    await page.locator('#receiver-status').filter({ hasText: 'Received one synthetic fixture event' })
+      .waitFor({ state: 'visible', timeout: 5_000 });
+  } finally {
+    await producer.close();
+  }
+}
+
+async function readBridgeWorkbenchEvidence(page, route) {
+  if (route.surface !== 'browser-review-bridge-workbench') {
+    return null;
+  }
+
+  return page.evaluate((fixtureVariant) => {
+    const banner = document.querySelector('.boundary-banner');
+    const workbench = document.querySelector('[data-workbench-surface="offline-fixture-evidence"]');
+    const iframes = Array.from(document.querySelectorAll('iframe'));
+    const footer = document.querySelector('.boundary-footer');
+    return {
+      contract: 'overlay-bridge-workbench-evidence/v1',
+      developerOnly: true,
+      fixtureTruth: workbench?.getAttribute('data-workbench-surface') || null,
+      fixtureVariant,
+      offlineBanner: String(banner?.textContent || '').replace(/\s+/g, ' ').trim(),
+      noLiveRuntimeStatement: String(footer?.textContent || '').replace(/\s+/g, ' ').trim(),
+      sandboxedDocumentCount: iframes.filter((frame) => frame.hasAttribute('sandbox')).length,
+      scriptCount: document.querySelectorAll('script').length
+    };
+  }, route.fixtureVariant);
+}
+
+async function readBridgeBrowserSimulationEvidence(page, route) {
+  if (route.surface !== 'browser-review-bridge-browser-simulation') {
+    return null;
+  }
+
+  return page.evaluate((fixtureVariant) => {
+    const shell = document.querySelector('[data-bridge-browser-simulation="receiver"]');
+    const status = document.querySelector('#receiver-status');
+    const decision = document.querySelector('#receiver-decision');
+    const metadata = document.querySelector('#receiver-metadata');
+    return {
+      contract: 'overlay-bridge-browser-simulation-evidence/v1',
+      developerOnly: true,
+      fixtureTruth: String(metadata?.textContent || '').includes('synthetic-browser-simulation-fixture')
+        ? 'synthetic-browser-simulation-fixture'
+        : null,
+      fixtureVariant,
+      receiverRole: shell?.getAttribute('data-bridge-browser-simulation') || null,
+      receiverStatus: String(status?.textContent || '').replace(/\s+/g, ' ').trim(),
+      decisionText: String(decision?.textContent || '').replace(/\s+/g, ' ').trim(),
+      scriptCount: document.querySelectorAll('script').length,
+      usesPersistentState: false
+    };
+  }, route.fixtureVariant);
 }
 
 async function injectCaptureTransform(page, route) {
@@ -939,6 +1181,18 @@ async function readDomDiagnostics(element) {
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, limit) || null;
+    const tableCellTextBounds = (element, bounds) => {
+      const style = window.getComputedStyle(element);
+      const scale = bounds.width / Number.parseFloat(style.width);
+      const left = (Number.parseFloat(style.borderLeftWidth) + Number.parseFloat(style.paddingLeft)) * scale;
+      const right = (Number.parseFloat(style.borderRightWidth) + Number.parseFloat(style.paddingRight)) * scale;
+      return {
+        x: round(bounds.x + left),
+        y: bounds.y,
+        width: round(bounds.width - left - right),
+        height: bounds.height
+      };
+    };
     const textMetricsFor = (element) => {
       const text = textFor(element, 500);
       if (!text) return null;
@@ -1008,18 +1262,18 @@ async function readDomDiagnostics(element) {
       const explicit = element.getAttribute('data-evidence-key');
       if (explicit) return explicit;
 
-      if (element.matches('.field-label, .analysis-copy strong')) {
-        const row = element.closest('.field-row[data-evidence-key], .analysis-control-row[data-evidence-key], .status-row[data-evidence-key]');
+      if (element.matches('.field-label, .analysis-copy strong, .support-bridge-label')) {
+        const row = element.closest('.field-row[data-evidence-key], .analysis-control-row[data-evidence-key], .status-row[data-evidence-key], .support-bridge-row[data-evidence-key]');
         const rowKey = row?.getAttribute('data-evidence-key');
         return rowKey ? `${rowKey}.label` : null;
       }
 
-      if (element.matches('.field-value, .value-code, .support-status, .browser-url, .browser-details span, .analysis-state')) {
+      if (element.matches('.field-value, .value-code, .support-status, .browser-url, .browser-details span, .analysis-state, .support-bridge-value')) {
         const valueContainer = element.closest('[data-evidence-role="value"][data-evidence-key]');
         const valueKey = valueContainer?.getAttribute('data-evidence-key');
         if (valueKey) return valueKey;
 
-        const keyedContainer = element.closest('.browser-details[data-evidence-key], .field-row[data-evidence-key], .status-row[data-evidence-key], .analysis-control-row[data-evidence-key]');
+        const keyedContainer = element.closest('.browser-details[data-evidence-key], .field-row[data-evidence-key], .status-row[data-evidence-key], .analysis-control-row[data-evidence-key], .support-bridge-row[data-evidence-key]');
         const containerKey = keyedContainer?.getAttribute('data-evidence-key');
         return containerKey ? `${containerKey}.value` : null;
       }
@@ -1094,12 +1348,12 @@ async function readDomDiagnostics(element) {
       ['settings-content-body', '.content-body'],
       ['settings-region-tabs', '.region-segments'],
       ['settings-region-segment', '.region-segment'],
-      ['settings-section', '.general-top-grid, .support-stack, .support-grid, .overlay-general-grid, .content-stack, .garage-preview-content, .stream-chat-content, .stream-chat-twitch, .stream-chat-streamlabs'],
+      ['settings-section', '.general-top-grid, .support-stack, .support-grid, .support-bridge-panel, .overlay-general-grid, .content-stack, .garage-preview-content, .stream-chat-content, .stream-chat-twitch, .stream-chat-streamlabs'],
       ['settings-panel', '.panel, .garage-preview-stage, .cover-preview'],
       ['settings-panel-title', '.panel h2'],
-      ['settings-field-row', '.field-row, .status-row, .analysis-control-row, .browser-details'],
-      ['settings-field-label', '.field-label, .analysis-copy strong'],
-      ['settings-field-value', '.field-value, .value-code, .support-status, .analysis-state, .analysis-copy span, .browser-url, .browser-details span'],
+      ['settings-field-row', '.field-row, .status-row, .analysis-control-row, .support-bridge-row, .browser-details'],
+      ['settings-field-label', '.field-label, .analysis-copy strong, .support-bridge-label'],
+      ['settings-field-value', '.field-value, .value-code, .support-status, .analysis-state, .analysis-copy span, .support-bridge-value, .support-lan-url, .browser-url, .browser-details span'],
       ['settings-button', '.action-button, .close-button'],
       ['settings-toggle', '.toggle'],
       ['settings-check', '.check'],
@@ -1112,10 +1366,17 @@ async function readDomDiagnostics(element) {
       ['settings-button-row', '.button-row'],
       ['settings-preview-summary', '.preview-summary, .preview-control-row, .body-lines p'],
       ['settings-preview-stage', '.garage-preview-stage, .cover-preview'],
-      ['settings-preview-image', '.cover-image'],
+      ['settings-preview-image', '.cover-image, .radar-settings-preview'],
       ['settings-matrix', '.matrix-table, .toggle-grid, .chrome-table'],
       ['settings-matrix-row', '.matrix-item, .grid-toggle-row, .chrome-row-label'],
       ['settings-matrix-cell', '.matrix-session, .matrix-visible, .matrix-head, .chrome-check, .chrome-head'],
+      ['bridge-workbench', '[data-workbench-surface="offline-fixture-evidence"]'],
+      ['bridge-workbench-banner', '.boundary-banner'],
+      ['bridge-workbench-heading', '.workbench-heading'],
+      ['bridge-workbench-case-nav', '.case-nav'],
+      ['bridge-workbench-pane', '.pane-card'],
+      ['bridge-workbench-fixture-document', '.pane-card iframe'],
+      ['bridge-workbench-footer', '.boundary-footer'],
       ['installer-window', '.installer-window'],
       ['installer-titlebar', '.installer-titlebar'],
       ['installer-body', '.installer-body'],
@@ -1232,6 +1493,11 @@ async function readDomDiagnostics(element) {
       '.track-map-v2',
       '.garage-cover',
       '.stream-chat-body',
+      '[data-workbench-surface="offline-fixture-evidence"]',
+      '.boundary-banner',
+      '.workbench-heading',
+      '.pane-card',
+      '.boundary-footer',
       'canvas',
       'svg'
     ];
@@ -1250,6 +1516,9 @@ async function readDomDiagnostics(element) {
           className: String(element.className?.baseVal || element.className || '') || null,
           text: textFor(element),
           bounds,
+          ...((role === 'table-header-cell' || role === 'table-cell')
+            ? { textBounds: tableCellTextBounds(element, bounds) }
+            : {}),
           styles: styleFor(element),
           textMetrics: textMetricsFor(element),
           attributes: attributeEvidence(element)
@@ -2020,6 +2289,7 @@ function modelLayoutEvidence(model, layout, route = null) {
         renderedWidth: numberOrNull(rendered?.bounds?.width),
         alignment: stringOrNull(column?.alignment),
         bounds: rendered?.bounds || null,
+        textBounds: rendered?.textBounds || null,
         foreground: rendered?.styles?.color || null,
         background: rendered?.styles?.backgroundColor || null
       };
@@ -2130,6 +2400,7 @@ function tableRowEvidence(row, index, tableRendering) {
     headerTitle: stringOrNull(row?.headerTitle),
     headerDetail: stringOrNull(row?.headerDetail),
     relativeLapDelta: numberOrNull(row?.relativeLapDelta),
+    penalty: row?.penalty ?? null,
     text: rendered?.row?.text || null,
     foreground: rendered?.row?.styles?.color || null,
     background: rendered?.row?.styles?.backgroundColor || null,
@@ -2150,6 +2421,7 @@ function renderedCellEvidence(cell, index, column) {
     foreground: cell?.styles?.color || null,
     background: cell?.styles?.backgroundColor || null,
     bounds: cell?.bounds || null,
+    textBounds: cell?.textBounds || null,
     textMetrics: cell?.textMetrics || null
   };
 }
@@ -2567,13 +2839,21 @@ function trackMapVectorEvidence(renderModel, layout) {
     || findElementBounds(layout, 'content');
   const scale = vectorScale(target, sourceWidth, sourceHeight);
   const strokeScale = vectorStrokeScale(scale);
-  const primitives = (Array.isArray(renderModel.primitives) ? renderModel.primitives : [])
+  const primitives = [...(renderModel.primitives || []), ...(renderModel.pitRejoin?.primitives || [])]
     .map((primitive, index) => vectorPrimitiveEvidence(primitive, index, scale));
   const items = (Array.isArray(renderModel.markers) ? renderModel.markers : [])
     .map((marker, index) => trackMapMarkerEvidence(marker, index, scale));
   const labels = (Array.isArray(renderModel.markers) ? renderModel.markers : [])
     .filter((marker) => stringOrNull(marker?.label))
-    .map((marker) => trackMapMarkerLabelEvidence(marker, scale));
+    .map((marker) => trackMapMarkerLabelEvidence(marker, scale))
+    .concat((renderModel.labels || []).map((label) => ({
+      text: stringOrNull(label.text),
+      bounds: scaleRect(scale, label.bounds),
+      fontSize: scaleScalarEvidence(label.fontSize, strokeScale),
+      bold: Boolean(label.bold),
+      alignment: stringOrNull(label.alignment),
+      color: colorToCss(label.color)
+    })));
 
   return {
     markerCount: arrayLength(renderModel.markers),
@@ -2583,6 +2863,7 @@ function trackMapVectorEvidence(renderModel, layout) {
     width: numberOrNull(renderModel.width),
     height: numberOrNull(renderModel.height),
     mapKind: stringOrNull(renderModel.mapKind),
+    pitRejoin: renderModel.pitRejoin?.evidence || null,
     isAvailable: booleanOrNull(renderModel.isAvailable),
     targetBounds: target || null,
     scaleX: scale?.scaleX || null,
@@ -2658,6 +2939,8 @@ function trackMapMarkerEvidence(marker, index, scale) {
     label: stringOrNull(marker?.label),
     labelColor: colorToCss(marker?.labelColor),
     alertKind: stringOrNull(marker?.alertKind),
+    penalty: marker?.penaltyBadge?.penalty ?? null,
+    penaltyBadgeBounds: marker?.penaltyBadge ? scaleRect(scale, marker.penaltyBadge.bounds) : null,
     alertRingBounds: center && alertRingRadius > 0
       ? rectEvidence({
         x: center.x - alertRingRadius * numberOr(scale?.scaleX, 1),
@@ -2874,7 +3157,9 @@ function scenarioEvidence(route, model, layout = null) {
     comparisonLimit: route.comparisonLimit || null,
     compositingMode: route.compositingMode || null,
     captureBackdrop: route.captureBackdrop || null,
-    fixture: route.surface?.includes('settings')
+    fixture: route.surface === 'browser-review-bridge-workbench'
+      ? 'browser-review-offline-bridge-workbench-fixture'
+      : route.surface?.includes('settings')
       ? 'browser-review-settings-fixture'
       : route.surface?.includes('installer')
         ? 'browser-review-installer-fixture'
@@ -4117,7 +4402,8 @@ function startReviewServer(port) {
       cwd: repoRoot,
       env: {
         ...process.env,
-        TMR_BROWSER_REVIEW_PORT: String(port)
+        TMR_BROWSER_REVIEW_PORT: String(port),
+        ...(args.pitWallReplay ? { TMR_BROWSER_REVIEW_MODEL_REPLAY_ROOT: resolve(args.pitWallReplay) } : {})
       },
       stdio: ['ignore', 'pipe', 'pipe']
     });
@@ -4166,6 +4452,8 @@ function parseArgs(values) {
     output: '',
     port: 0,
     settleMilliseconds: null,
+    pitWallReplay: '',
+    frame: null,
     surface: 'browser-review',
     verbose: false
   };
@@ -4180,6 +4468,10 @@ function parseArgs(values) {
       parsed.port = Number.parseInt(requiredValue(values, ++index, value), 10);
     } else if (value === '--settle-ms') {
       parsed.settleMilliseconds = Number.parseInt(requiredValue(values, ++index, value), 10);
+    } else if (value === '--pit-wall-replay') {
+      parsed.pitWallReplay = requiredValue(values, ++index, value);
+    } else if (value === '--frame') {
+      parsed.frame = requiredValue(values, ++index, value);
     } else if (value === '--surface') {
       parsed.surface = requiredValue(values, ++index, value);
     } else if (value === '--verbose') {

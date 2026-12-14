@@ -21,6 +21,7 @@ internal sealed class HistoryMaintenanceService : IHostedService, IDisposable
     private static readonly IReadOnlyList<IHistorySummaryMigration> SummaryMigrations = [];
 
     private readonly SessionHistoryOptions _options;
+    private readonly SessionHistoryStore _store;
     private readonly AppEventRecorder _events;
     private readonly ILogger<HistoryMaintenanceService> _logger;
     private readonly CancellationTokenSource _maintenanceCancellation = new();
@@ -28,10 +29,12 @@ internal sealed class HistoryMaintenanceService : IHostedService, IDisposable
 
     public HistoryMaintenanceService(
         SessionHistoryOptions options,
+        SessionHistoryStore store,
         AppEventRecorder events,
         ILogger<HistoryMaintenanceService> logger)
     {
         _options = options;
+        _store = store;
         _events = events;
         _logger = logger;
     }
@@ -95,6 +98,19 @@ internal sealed class HistoryMaintenanceService : IHostedService, IDisposable
             return null;
         }
 
+        await _store.WriteLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await RunLockedAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _store.WriteLock.Release();
+        }
+    }
+
+    private async Task<HistoryMaintenanceManifest> RunLockedAsync(CancellationToken cancellationToken)
+    {
         var runAtUtc = DateTimeOffset.UtcNow;
         var files = new List<HistoryMaintenanceFileResult>();
         var compatibleSummariesBySessionDirectory = new Dictionary<string, List<HistoricalSessionSummary>>(StringComparer.OrdinalIgnoreCase);
@@ -131,7 +147,8 @@ internal sealed class HistoryMaintenanceService : IHostedService, IDisposable
             {
                 BackupFile(summaryPath, runAtUtc);
                 summaryFilesBackedUp++;
-                await WriteTextAtomicAsync(summaryPath, result.UpdatedJson, cancellationToken).ConfigureAwait(false);
+                await WriteTextAtomicAsync(summaryPath, result.UpdatedJson, cancellationToken,
+                    File.GetLastWriteTimeUtc(summaryPath)).ConfigureAwait(false);
                 summaryFilesMigrated++;
                 files.Add(new HistoryMaintenanceFileResult(
                     relativePath,
@@ -176,8 +193,26 @@ internal sealed class HistoryMaintenanceService : IHostedService, IDisposable
         foreach (var session in compatibleSummariesBySessionDirectory.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var aggregate = SessionHistoryAggregateBuilder.Rebuild(session.Value, runAtUtc);
             var aggregatePath = Path.Combine(session.Key, "aggregate.json");
+            var existing = await SessionHistoryStore.ReadAggregateAsync(aggregatePath, cancellationToken).ConfigureAwait(false);
+            if (existing is { UntrackedSessionsThroughUtc: { } legacyCutoff }
+                && legacyCutoff > DateTimeOffset.MinValue)
+            {
+                // A legacy receipt can prevent a duplicate without proving the original membership.
+                continue;
+            }
+
+            if (existing is { AggregateVersion: HistoricalDataVersions.AggregateVersionWithoutCaptureReceipts }
+                && existing.SessionCount > session.Value.Select(summary => summary.SourceCaptureId)
+                    .Distinct(StringComparer.OrdinalIgnoreCase).Count())
+            {
+                existing.UntrackedSessionsThroughUtc = existing.UpdatedAtUtc;
+                existing.AggregateVersion = HistoricalDataVersions.AggregateVersion;
+                await SessionHistoryStore.WriteAtomicallyAsync(aggregatePath, existing, cancellationToken).ConfigureAwait(false);
+                continue;
+            }
+
+            var aggregate = SessionHistoryAggregateBuilder.Rebuild(session.Value, runAtUtc);
             await WriteTextAtomicAsync(
                     aggregatePath,
                     JsonSerializer.Serialize(aggregate, JsonOptions),
@@ -387,11 +422,16 @@ internal sealed class HistoryMaintenanceService : IHostedService, IDisposable
     private async Task WriteTextAtomicAsync(
         string path,
         string content,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        DateTime? lastWriteTimeUtc = null)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var tempPath = $"{path}.{Guid.NewGuid():N}.tmp";
         await File.WriteAllTextAsync(tempPath, content, Encoding.UTF8, cancellationToken).ConfigureAwait(false);
+        if (lastWriteTimeUtc is { } timestamp)
+        {
+            File.SetLastWriteTimeUtc(tempPath, timestamp);
+        }
         File.Move(tempPath, path, overwrite: true);
     }
 

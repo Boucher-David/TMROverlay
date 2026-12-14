@@ -19,6 +19,36 @@ They should be updated whenever overlay behavior, telemetry derivation, analysis
 - [Car Radar Logic](car-radar-logic.md)
 - [Gap To Leader Logic](gap-to-leader-logic.md)
 
+## Fuel selected
+
+Eligible overlays offer **Fuel selected** as an opt-in header and footer item. It shows the local car's `PitSvFuel` in the configured units while the SDK fuel-fill selection is set in `PitSvFlags`. A positive amount can remain in the SDK after the checkbox clears, so the item follows the selection flag. The bridge includes the source and car index with the displayed amount.
+
+## Race clock and lap estimates
+
+The shared time header and Session / Weather clock use the race clock when
+session info identifies a timed race. The SDK's unlimited-lap sentinel and
+scored laps completed are separate from a configured lap limit. The optional
+**Laps remaining** header uses the SDK count for a lap-limited race. In a
+timed race, it labels the projection from the overall leader's progress as
+estimated. For spectators, Session / Weather uses the same overall leader
+for both its projected finish lap and remaining laps. Session / Weather and
+Pit Service show the SDK countdown with seconds. The display uses minutes and
+seconds below one hour and includes hours for longer sessions. While a timed
+race is green, Session / Weather's elapsed race time follows the same race
+countdown so the pre-green grid and parade time is outside that value.
+
+## Input State graph
+
+The collector retains up to nine seconds of ordered throttle, brake, clutch, and ABS samples from the local car. A render or LAN request reads the same history for the current telemetry sequence. The trace uses elapsed positions on a fixed time axis and leaves breaks for missing input intervals. Windows and the browser aim for a 33 ms refresh. The browser preserves the backing canvas and both renderers reuse the static grid. Screenshot fixtures continue to support the legacy evenly spaced representation.
+
+## Pit Wall competitor strategy
+
+The shared live telemetry store accumulates public lap and pit observations per entry. The browser workspace shows the field and pages through the selected entry's history via the existing Pit Wall model route. A coverage gap breaks continuity. Time in a pit stall is reported separately from time on pit road, and the current display uses observed timing. Browser review, localhost, and Windows Pit Wall use the same browser renderer. [Competitor strategy behavior](pit-wall-opponent-strategy.md)
+
+## Pit Wall tire strategy
+
+A prominent cell above timing identifies the current tire assessment and its evidence. A verified net stop recommendation gets the strongest accent. The strategy clears with stale or unavailable session telemetry. [Tire strategy logic](wet-to-dry-crossover-proposal.md)
+
 ## Related Analysis Logic
 
 - [Live Model Groundwork](live-model-groundwork.md)
@@ -39,7 +69,7 @@ Competitor overlay analysis remains the product-shape check: small purpose-built
 
 Race-data overlays opt into a shared live-telemetry fade through `OverlayAvailabilityEvaluator`. When the app is disconnected, not collecting, or the latest normalized live snapshot is stale, those overlays fade out instead of retaining stale race state on screen. Native overlays, simple telemetry view models, Garage Cover detection, and localhost routes now use the same connected/collecting/fresh terminology where practical. Status and Stream Chat are not treated as race-data overlays for this policy. Garage Cover is localhost-only and renders only when the overlay is enabled and fresh telemetry reports the Garage screen as visible.
 
-Native overlay visibility also honors descriptor-level context requirements before a managed window is shown. Most race overlays can render against any fresh telemetry focus. Radar and Inputs are local-player in-car surfaces for V1, while Fuel Calculator and Pit Service require the local player to be the current focus and to be in an active in-car or pit context. When those requirements are not met, the overlay remains hidden even if its Visible toggle is on; diagnostics record the requirement, availability, and reason instead of forcing the overlay visible.
+Native overlay visibility also honors descriptor-level context requirements before a managed window is shown. The persisted **Visible** setting is always the outermost authority: settings preview can relax data gates for an enabled overlay, but can never show a disabled one. Most race overlays can render against any fresh telemetry focus. Radar and Inputs are local-player in-car surfaces for V1, while V1 Fuel Calculator and Pit Service require the local player to be the current focus and to be in an active in-car or pit context. The gated factual Fuel V2 presenter alone may show a current Fuel State while a known progress-only focus gap is present, but only when current frame/session data plus usable fuel prove the raw camera is the non-spectator session-declared `DriverCarIdx`; it cannot enable strategy, burn, range, history, or pit advice. This does not promote a raw camera identity into reference, timing, spatial, or strategy data for any other overlay. When the applicable requirement is not met, the overlay remains hidden even if its Visible toggle is on; diagnostics record the requirement, availability, and reason instead of forcing the overlay visible.
 
 The browser review server is now the primary local parity surface for browser UI and broad app-layout review. `/review/app` renders the settings shell with a full overlay validator stage, `/review/settings/general` mirrors the General tab preview surface, `/review/overlays/<overlay-id>` renders browser review pages, and `/overlays/<overlay-id>` renders localhost pages from the same assets used by the Windows localhost server. Localhost overlay pages use `/api/overlay-model/{id}` as their runtime contract and no longer bootstrap from the legacy snapshot helper. This replaces most routine mac harness work for browser layout and JavaScript behavior, but Windows remains authoritative for native overlay windows, focus/topmost/click-through behavior, iRacing SDK capture, installer/update behavior, and real WinForms screenshot artifacts.
 
@@ -51,3 +81,22 @@ When implementation changes:
 2. Search docs, mocks, tests, skills, browser review assets, and localhost routes for old behavior names or old assumptions.
 3. Regenerate screenshots when visual overlay behavior changed.
 4. Run screenshot validation after regenerated artifacts are written.
+
+
+## Per-car race control
+
+Track Map badges and the Standings and Relative Penalty columns use the current frame's normalized `HistoricalTelemetrySample.AllCars[].SessionFlags` from `CarIdxSessionFlags`. Each positive result carries the matched `CarIdx`, label, and original bit field to the overlay display model. The display requires a fresh frame from the current telemetry source and session.
+
+| SDK signal | Mask | Table label | Map symbol |
+| --- | --- | --- | --- |
+| Disqualify | `0x00020000` | Disqualified | `X` |
+| Repair | `0x00100000` | Meatball | `R` |
+| Black | `0x00010000` | Black flag | `B` |
+| Furled | `0x00080000` | Warning | `!` |
+
+When multiple recognized bits are set, the first matching row in the table determines the label. The current corpus has no verified dedicated per-car slowdown channel. A generic black flag keeps its SDK meaning, and ordinary race flags and serviceable alone leave these indicators empty. [iRacing SDK flags reference](https://sajax.github.io/irsdkdocs/telemetry/sessionflags.html)
+
+
+## Active local pit service
+
+Fuel Calculator and Pit Service share a display exception for a confirmed local stop while the camera is away from the player. iRacing can set `IsOnTrack=false` while `IsOnTrackCar`, `OnPitRoad`, `PlayerCarInPitStall`, and `PitstopActive` still confirm local service. The exception requires fresh matching player and non-spectator session identity with usable current fuel. The normalized sample preserves `IsOnTrackCar` from both the live SDK and raw replay for bridge inspection. [Fuel Calculator logic](fuel-calculator-logic.md#active-local-pit-service)

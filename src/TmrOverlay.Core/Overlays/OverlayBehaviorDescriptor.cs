@@ -41,7 +41,7 @@ internal enum OverlaySessionPolicy
     AllSessions,
     RaceOnly,
     KnownSessionRequired,
-    QualifyingUnsupported,
+    OpenQualifyingOnly,
     LocalContextRequired,
     GarageSignalRequired
 }

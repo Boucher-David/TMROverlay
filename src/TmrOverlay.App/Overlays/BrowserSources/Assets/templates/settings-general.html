@@ -28,6 +28,7 @@
       const designWidth = settingsGeometryNumber('designWidth', 1152);
       const designHeight = settingsGeometryNumber('designHeight', 608);
       const state = {
+        lanPreviewEnabled: false,
         selectedTab: initialTab(),
         selectedRegion: initialRegion(),
         reviewComponent: config.reviewComponent || null,
@@ -49,7 +50,16 @@
           canCheckUpdates: config.support?.canCheckUpdates !== false,
           canInstallUpdate: config.support?.canInstallUpdate === true,
           canRestartUpdate: config.support?.canRestartUpdate === true,
-          updatePendingRestart: config.support?.updatePendingRestart === true
+          updatePendingRestart: config.support?.updatePendingRestart === true,
+          bridge: {
+            availability: config.support?.bridge?.availability || 'Unavailable',
+            enabled: config.support?.bridge?.enabled === true,
+            pairingTransport: config.support?.bridge?.pairingTransport || 'Not started — transport not implemented',
+            schema: config.support?.bridge?.schema || 'Not available',
+            connectedPairedClients: config.support?.bridge?.connectedPairedClients || '0 connected',
+            latestFrameAge: config.support?.bridge?.latestFrameAge || 'No frames',
+            lastSafeError: config.support?.bridge?.lastSafeError || 'None reported'
+          }
         }
       };
       normalizeSelectedRegion();
@@ -72,6 +82,8 @@
 
       function knownTab(tabId) {
         return tabId === 'general'
+          || tabId === 'pit-wall'
+          || tabId === 'overlay-bridge'
           || tabId === 'support'
           || config.overlays.some((overlay) => overlay.id === tabId);
       }
@@ -95,7 +107,7 @@
 
       function regionsFor(overlay) {
         if (!overlay) return [];
-        if (overlay.id === 'garage-cover') return ['general', 'preview'];
+        if (['garage-cover', 'car-radar'].includes(overlay.id)) return ['general', 'preview'];
         if (overlay.id === 'stream-chat') return ['general', 'content', 'twitch'];
         return [
           'general',
@@ -172,7 +184,9 @@
         const tabs = [
           { id: 'general', label: 'General' },
           ...config.overlays.map((overlay) => ({ id: overlay.id, label: overlay.title })),
-          { id: 'support', label: 'Diagnostics' }
+          { id: 'pit-wall', label: 'Pit Wall' },
+          { id: 'overlay-bridge', label: 'Overlay Bridge' },
+          { id: 'support', label: 'Support' }
         ];
         return node('aside', 'sidebar', { 'aria-label': 'Settings sections' }, [
           node('nav', 'sidebar-list', {}, tabs.map((tab) => {
@@ -204,6 +218,12 @@
         }
         if (state.selectedTab === 'support') {
           return renderContentShell('Diagnostics', 'Advanced capture and support bundle tools.', null, renderSupportPage());
+        }
+        if (state.selectedTab === 'pit-wall') {
+          return renderContentShell('Pit Wall', 'Live race timing and pit information for a second screen.', null, [renderPitWallPage()]);
+        }
+        if (state.selectedTab === 'overlay-bridge') {
+          return renderContentShell('Overlay Bridge', 'Read-only bridge health; no transport is active.', null, renderOverlayBridgePage());
         }
         const overlay = currentOverlay();
         if (!overlay) {
@@ -340,9 +360,57 @@
                   ])
                 )))
               ])
+            ]),
+            panel('LAN Telemetry Debugging', 'support-lan-panel', [
+              node('label', 'support-lan-enable', {}, [
+                checkbox(state.lanPreviewEnabled, enabled => {
+                  state.lanPreviewEnabled = enabled;
+                  render();
+                }, { 'aria-label': 'Enable LAN Telemetry Debugging', 'data-evidence-key': 'support.lan.enabled' }),
+                'Enable'
+              ]),
+              node('code', 'support-lan-url', { 'data-evidence-key': 'support.lan.url' }, [state.lanPreviewEnabled
+                ? 'http://192.0.2.10:8765/' : 'Off · Enable on a trusted home network.']),
+              button('Copy', () => copyTextToClipboard('http://192.0.2.10:8765/'), {
+                'data-evidence-key': 'support.lan.copy', disabled: !state.lanPreviewEnabled
+              })
             ])
           ])
         ];
+      }
+
+      function renderOverlayBridgePage() {
+        const bridge = state.support.bridge;
+        const leftRows = [
+          ['Availability', bridge.availability, 'availability'],
+          ['Enabled', bridge.enabled ? 'Enabled' : 'Disabled', 'enabled'],
+          ['Pairing / transport', bridge.pairingTransport, 'pairing-transport'],
+          ['Schema version/hash', bridge.schema, 'schema']
+        ];
+        const rightRows = [
+          ['Paired clients', bridge.connectedPairedClients, 'paired-clients'],
+          ['Latest frame', bridge.latestFrameAge, 'latest-frame']
+        ];
+        return [
+          panel('Overlay Bridge', 'support-bridge-panel', [
+            node('div', 'support-bridge-grid', {}, [
+              node('div', 'support-bridge-column', {}, leftRows.map(([label, value, key]) => bridgeStatusRow(label, value, key))),
+              node('div', 'support-bridge-column', {}, rightRows.map(([label, value, key]) => bridgeStatusRow(label, value, key)))
+            ]),
+            bridgeStatusRow('Last safe error', bridge.lastSafeError, 'last-safe-error', { fullWidth: true }),
+            node('div', 'support-bridge-description', {}, [
+              node('p', '', { 'data-evidence-key': 'support.bridge.inactive-notice' }, ['No listener, pairing, credentials, or telemetry sharing is active in this build.']),
+              node('p', '', { 'data-evidence-key': 'support.bridge.allowlist-notice' }, ['Future sharing is read-only and will require an explicit allowlist.'])
+            ])
+          ])
+        ];
+      }
+
+      function bridgeStatusRow(label, value, key, { fullWidth = false } = {}) {
+        return node('div', `support-bridge-row${fullWidth ? ' full-width' : ''}`, { 'data-evidence-key': `support.bridge.${key}` }, [
+          node('span', 'support-bridge-label', { 'data-evidence-key': `support.bridge.${key}.label`, 'data-evidence-role': 'label' }, [label]),
+          node('strong', 'support-bridge-value', { 'data-evidence-key': `support.bridge.${key}.value`, 'data-evidence-role': 'value' }, [value])
+        ]);
       }
 
       function renderOverlayRegion(overlay) {
@@ -354,7 +422,7 @@
           case 'footer':
             return renderChrome(overlay, 'Footer', overlay.footerRows || []);
           case 'preview':
-            return renderGarageCoverPreview(overlay);
+            return overlay.id === "car-radar" ? renderRadarPreview() : renderGarageCoverPreview(overlay);
           case 'twitch':
             return renderStreamChatTwitch(overlay);
           case 'streamlabs':
@@ -376,7 +444,7 @@
           persistSettings({ kind: 'number', overlayId: overlay.id, key: 'scalePercent', value: percent });
           render();
         }), `${overlay.id}.general.scale`));
-        if (overlay.showOpacity) {
+        if (overlay.showOpacity && (overlay.id !== 'track-map' || trackMapMode(overlay) === 'Track')) {
           const opacityLabel = overlay.id === 'track-map' ? 'Map fill' : 'Opacity';
           const minimumOpacity = overlay.id === 'track-map' ? 0 : 20;
           controls.push(row(opacityLabel, percentSlider(opacityLabel, overlay.opacityPercent, minimumOpacity, 100, 'magenta', (percent) => {
@@ -404,6 +472,21 @@
           panels.push(browserSourcePanel(overlay));
         }
         return node('div', overlay.id === 'garage-cover' ? 'overlay-general-grid garage' : 'overlay-general-grid', {}, panels);
+      }
+
+      function renderRadarPreview() {
+        const width = overlaySizeNumber('carRadarWidth', 300);
+        const height = overlaySizeNumber('carRadarHeight', 300);
+        return node('div', 'content-stack garage-preview-content', {}, [
+          node('div', 'garage-preview-stage', { 'data-evidence-key': 'car-radar.preview.stage' }, [
+            node('iframe', 'radar-settings-preview', {
+              title: 'Car Radar preview',
+              src: '/review/overlays/car-radar?preview=race&fixture=car-radar-both-sides',
+              width: String(width), height: String(height), tabindex: '-1',
+              'data-evidence-key': 'car-radar.preview.image'
+            }, [])
+          ])
+        ]);
       }
 
       function renderGarageCoverPreview(overlay) {
@@ -478,9 +561,9 @@
       function renderOverlayContent(overlay) {
         if (overlay.id === 'stream-chat') return renderStreamChatContent(overlay);
         if (overlay.id === 'track-map') {
-          return node('div', 'content-stack', {}, [
-            contentMatrix('Content Display', overlay.contentRows || [])
-          ]);
+          const rows = (overlay.contentRows || []).filter((row) =>
+            row.key !== 'track-map.sector-boundaries.enabled' || trackMapMode(overlay) === 'Track');
+          return node('div', 'content-stack', {}, [contentMatrix('Content Display', rows)]);
         }
         if (overlay.id === 'standings') {
           return node('div', 'content-stack standings-content', {}, [
@@ -558,7 +641,7 @@
         const chromeSessions = chromeSessionLabels(overlay);
         const matrixKind = settingsMatrixKind(overlay, title.toLowerCase());
         return panel(title, 'chrome-panel', [
-          node('div', 'chrome-table', { style: sessionColumnStyle(chromeSessions), ...matrixAttrs(matrixKind) }, [
+          node('div', rows.length > settingsGeometryNumber('chromeMatrixCompactAfterRows', 10) ? 'chrome-table compact' : 'chrome-table', { style: sessionColumnStyle(chromeSessions), ...matrixAttrs(matrixKind) }, [
             node('div', 'chrome-head item', matrixAttrs(matrixKind, -1, 0, '__header__', 'item'), ['Item']),
             ...chromeSessions.map((label, columnIndex) => node('div', 'chrome-head', matrixAttrs(matrixKind, -1, columnIndex + 1, '__header__', sessionKey(label)), [label])),
             ...rows.flatMap((rowItem, rowIndex) => [
@@ -630,6 +713,14 @@
       }
 
       function overlaySpecificControlRows(overlay) {
+        if (overlay.id === 'track-map') {
+          return [row('Map type', choice(['Track', 'Rings', 'Rows'], trackMapMode(overlay), (mode) => {
+            overlay.trackMapMode = mode;
+            persistSettings({ kind: 'trackMapMode', overlayId: overlay.id, trackMapMode: mode });
+            render();
+          }, 'provider-choice'), 'track-map.general.map-type')];
+        }
+
         if (overlay.id === 'standings') {
           return [
             row('Cars in class', stepper(formatCarCount(overlay.carsInClass), 1, 24, overlay.carsInClass, (value) => {
@@ -726,7 +817,7 @@
       function settingsMatrixKind(overlay, region) {
         if (!overlay?.id) return null;
         if (overlay.id === 'stream-chat' && region === 'twitch') return 'stream-chat.twitch';
-        if (region === 'header') return `${overlay.id}.header`;
+        if (region === 'header' || region === 'footer') return `${overlay.id}.${region}`;
         if (region === 'content') return `${overlay.id}.content`;
         return null;
       }
@@ -759,6 +850,19 @@
                 persistSettings({ kind: 'content', overlayId: overlay?.id, key: item.key, label: item.label, enabled: isOn });
                 render();
               }, matrixAttrs(matrixKind, rowIndex, 1, contentKey(item), 'visible'))])
+        ]);
+      }
+
+      function renderPitWallPage() {
+        const url = new URL(config.pitWallRoute, window.location.origin).href;
+        const pitWall = geometry.pitWall;
+        return panel('Browser Source', 'browser-source-panel', [
+          node('code', 'browser-url', { 'data-evidence-key': 'pit-wall.browser-source.url' }, [url]),
+          node('div', 'browser-details', {}, [`OBS size ${pitWall.sourceWidth} x ${pitWall.sourceHeight}`]),
+          node('div', 'button-row small', {}, [
+            button('Open', () => window.open(url, '_blank', 'noopener'), { 'data-evidence-key': 'pit-wall.browser-source.open' }),
+            button('Copy URL', event => copyBrowserSourceUrl(url, event.currentTarget), { 'data-evidence-key': 'pit-wall.browser-source.copy' })
+          ])
         ]);
       }
 
@@ -846,6 +950,10 @@
         for (const suffix of sessionKeys(session)) {
           overlay.content[`${contentKey(item)}.${suffix}`] = enabled;
         }
+      }
+
+      function trackMapMode(overlay) {
+        return ['Rings', 'Rows'].includes(overlay.trackMapMode) ? overlay.trackMapMode : 'Track';
       }
 
       function choice(options, selected, onChange, extraClass = '') {
@@ -1340,13 +1448,13 @@
           return false;
         }
 
-        return chromeEnabledReadonly(overlay, 'Header', 'Time remaining', sizingSession(overlay));
+        return (overlay.headerRows || []).some(label => chromeEnabledReadonly(overlay, 'Header', label, sizingSession(overlay)));
       }
 
       function chromeEnabledReadonly(overlay, area, label, session) {
         const key = area.toLowerCase();
         const sessionSuffix = sessionKey(session);
-        return overlay?.chrome?.[key]?.[label]?.[sessionSuffix] !== false;
+        return overlay?.chrome?.[key]?.[label]?.[sessionSuffix] ?? (key === 'header' && label === 'Time remaining');
       }
 
       function sizingSession(overlay) {
@@ -1381,13 +1489,15 @@
             'Previous interval': tableGeometryNumber('standingsPreviousIntervalWidth', 60),
             'Fastest lap': tableGeometryNumber('standingsFastestLapWidth', 70),
             'Last lap': tableGeometryNumber('standingsLastLapWidth', 70),
-            'Pit status': tableGeometryNumber('standingsPitStatusWidth', 48)
+            'Pit status': tableGeometryNumber('standingsPitStatusWidth', 48),
+            Penalty: tableGeometryNumber('penaltyStatusWidth', 108)
           },
           relative: {
             'Relative position': tableGeometryNumber('relativePositionWidth', 48),
             Driver: tableGeometryNumber('relativeDriverWidth', 240),
             'Relative delta': tableGeometryNumber('relativeDeltaWidth', 70),
-            'Pit status': tableGeometryNumber('relativePitStatusWidth', 48)
+            'Pit status': tableGeometryNumber('relativePitStatusWidth', 48),
+            Penalty: tableGeometryNumber('penaltyStatusWidth', 108)
           }
         }[overlayId] || {};
       }
@@ -1599,7 +1709,7 @@
         overlay.chrome ||= {};
         overlay.chrome[key] ||= {};
         overlay.chrome[key][label] ||= {};
-        return overlay.chrome[key][label][sessionKey(session)] !== false;
+        return chromeEnabledReadonly(overlay, area, label, session);
       }
 
       function setChromeEnabled(overlay, area, label, session, enabled) {

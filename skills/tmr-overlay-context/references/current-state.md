@@ -1,10 +1,10 @@
 # Current State
 
-Last updated: 2026-05-19
+Last updated: 2026-12-13
 
 ## Project Goal
 
-`tmrOverlay` is being built as a Windows-native iRacing companion. The product direction has shifted from always-on raw capture toward live telemetry analysis plus compact historical session summaries. Raw capture remains available as an opt-in diagnostic/development mode.
+`tmrOverlay` uses a Windows tray collector for iRacing and a browser-based Pit Wall for race timing and strategy. It keeps compact historical session summaries and supports opt-in raw capture for diagnostics and development.
 
 ## Implemented So Far
 
@@ -28,13 +28,19 @@ Last updated: 2026-05-19
 
 - `src/TmrOverlay.App/Shell/NotifyIconApplicationContext.cs`
   - owns the tray icon
+  - opens Pit Wall in the browser on startup and on tray double-click
+  - loads the legacy native overlay manager only when the desktop workspace is chosen or the browser cannot open
   - exposes:
     - open latest capture
     - open capture root
     - open logs
     - create diagnostics bundle
     - exit
-  - shows the overlay form on startup
+
+- `src/TmrOverlay.App/Overlays/BrowserSources/Assets/`
+  - hosts the Pit Wall panel catalogue, layout controls, setup, and shared panel renderers
+  - renders workspace panels from one batch of models tied to the same collected snapshot
+  - saves panel arrangements in the browser and sends units, raw capture, and LAN debugging changes to the local collector
 
 ### On-screen feedback
 
@@ -64,8 +70,8 @@ Last updated: 2026-05-19
 - `src/TmrOverlay.App/Overlays/SettingsPanel/`
   - wide 1240x680 settings window with a WinForms Design V2 shell, TMR logo, `Tech Mates Racing Overlay` title bar, outrun-style sidebar tabs, and card-style settings regions so the Windows main app can be compared directly against browser review and localhost behavior
   - the settings window is recentered whenever it opens and does not persist user-dragged placement between runs
-  - opens on startup and can be reopened from the tray menu
-  - acts as the main UI; clicking its `X` or otherwise closing it through the user close path exits the application instead of hiding the app to the tray
+  - opens from Legacy Desktop Workspace in the tray menu or when browser startup is unavailable
+  - closing the optional Windows settings window through its user close path exits the application
   - uses normal desktop/taskbar/Alt+Tab behavior by default, but temporarily promotes itself above product overlays while active so Settings remains clickable; product overlays keep their own always-on-top setting and remain click-through/no-activate where appropriate
   - sidebar tabs include General, user-facing overlay tabs ordered by common race workflow, and Support last
   - General exposes a metric/imperial unit selector; user-facing font selection stays hidden while native/browser/localhost parity remains a theme-level concern
@@ -73,7 +79,7 @@ Last updated: 2026-05-19
   - Support is task-oriented for teammate handoff: visible app version/build metadata, diagnostic telemetry capture first, diagnostics bundle actions, compact current state, and storage shortcuts without exposing advanced collection internals as normal teammate controls
   - first-run/no-iRacing waiting states are worded as expected idle states in Support instead of active failures
   - per-overlay tabs expose visibility, scale, opacity, descriptor-driven overlay-specific display options, V2 content-toggle matrices, current shared header controls such as time remaining, empty footer regions where no footer controls are active, and recommended OBS source sizes when those controls make sense for that overlay; content/header/footer session columns show Practice, Qualifying, and Race, with Practice also writing the Test setting keys
-  - opening the radar settings tab previews the radar overlay only when the overlay is enabled, so the tab no longer overrides the `Visible` checkbox
+  - the Car Radar Preview tab draws a synthetic example inside Settings. Desktop Radar visibility uses the normal in-car context
   - visibility, scale, opacity, unit, and display-option changes are coalesced briefly before save/apply so checkbox bursts do not recursively rebuild overlays; content/header/footer session gates are rechecked against live session type
 
 - Design V2 overlay styling:
@@ -578,7 +584,7 @@ Treat the docs as schema/reference material, not as a ready-made real-world data
 7. Identify remaining v1/legacy overlay slices and choose the next safe model-v2 migration target without pulling fuel/gap analysis products into the simple-overlay path prematurely.
 8. Keep collecting radar diagnostics for suppressed non-local focus, local progress-missing, side-without-placement, and multiclass cases before expanding beyond local in-car radar.
 9. Harden Track Map after first real usage: current-map quality/status, manual rebuild/replace UX, bundled map QA, confidence/stale/pit-lane screenshot states, and pit-lane-aware live markers when reliable telemetry exists.
-10. Decide the Overlay Bridge v2 shape for teammate-to-teammate data sharing: enable/disable, allowed peers, schema version, connection health, and which normalized model-v2 context should become the trusted peer contract.
+10. Build the v1.3 Overlay Bridge developer foundation: a Windows-published, read-only live monitor/client boundary with explicit enablement, allowed peers, schema version, connection health, and normalized model-v2 contracts. Keep it separate from localhost/OBS, raw capture, and simulator commands; Fuel Calculator V2 is the following v1.4 milestone.
 11. Expand Stream Chat beyond the current Streamlabs-widget localhost source and public Twitch channel modes when needed, keeping provider auth, moderation, rate limits, and offline preview states separate from iRacing telemetry.
 12. Treat overlay builder as a later creator/development platform on top of design-v2 primitives and the bridge schema, not as a prerequisite for the first hand-authored production overlays.
 13. Improve historical aggregation and confidence/source tracking as more user sessions are collected.

@@ -34,6 +34,11 @@ internal sealed record FuelCalculatorViewModel(
         int maximumRows,
         OverlaySettings? contentSettings = null)
     {
+        if (FuelLapsWorkbenchViewModel.Enabled)
+        {
+            return FuelLapsWorkbenchViewModel.Create();
+        }
+
         var content = FuelContentPolicy.From(contentSettings, strategy.SessionKind);
         return new FuelCalculatorViewModel(
             Status: DisplayStatus(strategy),
@@ -50,9 +55,52 @@ internal sealed record FuelCalculatorViewModel(
         int maximumRows,
         OverlaySettings? contentSettings = null)
     {
+        if (FuelLapsWorkbenchViewModel.Enabled)
+        {
+            return FuelLapsWorkbenchViewModel.Create();
+        }
+
+        if (model.PitFuel is { } pitFuel)
+        {
+            return FromLocalPitFuel(model, pitFuel, unitSystem, contentSettings);
+        }
+
         return model.Strategy is { } strategy
             ? From(strategy, model.History, showAdvice, unitSystem, maximumRows, contentSettings)
             : Waiting(model.Status);
+    }
+
+    private static FuelCalculatorViewModel FromLocalPitFuel(
+        LiveFuelStrategyModel model,
+        LocalPitFuelDisplay pitFuel,
+        string unitSystem,
+        OverlaySettings? contentSettings)
+    {
+        var content = FuelContentPolicy.From(contentSettings, pitFuel.SessionKind);
+        if (!content.ShowFuelState(pitFuel.SessionKind))
+        {
+            return Waiting("no enabled fuel content");
+        }
+
+        var fuel = FormatFuelVolume(pitFuel.CurrentFuelLiters, unitSystem);
+        var range = FuelStrategyCalculator.FormatNumber(pitFuel.EstimatedRangeLaps, " laps");
+        var segments = new List<SimpleTelemetryMetricSegmentViewModel>
+        {
+            Segment("Current", fuel, SimpleTelemetryTone.Info)
+        };
+        if (range != "--")
+        {
+            segments.Add(Segment("Est. range", range, SimpleTelemetryTone.Info));
+        }
+
+        return new FuelCalculatorViewModel(
+            model.Status,
+            fuel,
+            "source: local fuel during active pit service",
+            range == "--" ? [] : [new FuelDisplayRow("Est. range", range, string.Empty)],
+            [new SimpleTelemetryMetricSectionViewModel(
+                "Fuel State",
+                [new SimpleTelemetryRowViewModel("Fuel", fuel, SimpleTelemetryTone.Info) { Segments = segments }])]);
     }
 
     private static string BuildOverview(FuelStrategySnapshot strategy, string unitSystem)
@@ -379,7 +427,8 @@ internal sealed record FuelCalculatorViewModel(
 
     private static bool ShouldDisplayStint(FuelStintEstimate stint)
     {
-        return stint.LengthLaps > 0.05d
+        return stint.TargetLaps == 0
+            || stint.LengthLaps > 0.05d
             || string.Equals(stint.Source, "finish", StringComparison.OrdinalIgnoreCase);
     }
 
@@ -456,7 +505,8 @@ internal sealed record FuelCalculatorViewModel(
     {
         var segments = new List<SimpleTelemetryMetricSegmentViewModel>
         {
-            Segment("Laps", FormatStintLaps(stint), SimpleTelemetryTone.Info),
+            Segment("Laps", FormatStintLaps(stint),
+                stint.TargetLaps == 0 ? SimpleTelemetryTone.Warning : SimpleTelemetryTone.Info),
             Segment("Target", FormatStintTarget(stint, unitSystem), StintTargetTone(stint)),
             Segment("Save", FormatSaving(stint.RequiredFuelSavingLitersPerLap, known: true, unitSystem), SavingTone(stint.RequiredFuelSavingLitersPerLap, known: true))
         };
@@ -501,8 +551,13 @@ internal sealed record FuelCalculatorViewModel(
 
     private static string FormatStintLaps(FuelStintEstimate stint)
     {
+        if (stint.TargetLaps == 0)
+        {
+            return "Pit due";
+        }
+
         return stint.TargetLaps is { } targetLaps
-            ? $"{targetLaps} laps"
+            ? $"{targetLaps} {Pluralize("lap", targetLaps)}"
             : FormatLaps(stint.LengthLaps);
     }
 
@@ -528,7 +583,19 @@ internal sealed record FuelCalculatorViewModel(
 
     private static string FormatFuelNeed(double? liters, string unitSystem)
     {
-        return liters is null ? Calculating : liters is > 0.1d ? $"+{FormatFuelVolume(liters, unitSystem)}" : "Covered";
+        if (liters is not { } needed || !double.IsFinite(needed))
+        {
+            return Calculating;
+        }
+
+        if (!FuelStrategyCalculator.NeedsRefuel(needed))
+        {
+            return "Covered";
+        }
+
+        var number = FormatFuelNumber(needed, unitSystem);
+        var unit = FuelVolumeSuffix(unitSystem);
+        return number == "0.0" ? $"<0.1 {unit}" : $"+{number} {unit}";
     }
 
     private static string FormatFuelNeed(FuelStrategySnapshot strategy, string unitSystem)
@@ -586,7 +653,7 @@ internal sealed record FuelCalculatorViewModel(
             return SimpleTelemetryTone.Waiting;
         }
 
-        return strategy.AdditionalFuelNeededLiters > 0.1d
+        return FuelStrategyCalculator.NeedsRefuel(strategy.AdditionalFuelNeededLiters)
             ? SimpleTelemetryTone.Warning
             : SimpleTelemetryTone.Success;
     }
@@ -598,7 +665,7 @@ internal sealed record FuelCalculatorViewModel(
 
     private static SimpleTelemetryTone StintTone(FuelStintEstimate stint)
     {
-        return stint.RequiredFuelSavingLitersPerLap is > 0.01d
+        return stint.TargetLaps == 0 || stint.RequiredFuelSavingLitersPerLap is > 0.01d
             ? SimpleTelemetryTone.Warning
             : SimpleTelemetryTone.Info;
     }
@@ -718,9 +785,7 @@ internal sealed record FuelCalculatorViewModel(
 
     private static bool HasTrustedStrategy(FuelStrategySnapshot strategy)
     {
-        return HasTrustedBurn(strategy)
-            && strategy.RaceLapsRemaining is not null
-            && strategy.AdditionalFuelNeededLiters is not null;
+        return FuelStrategyCalculator.HasMeasuredRaceFuelNeed(strategy);
     }
 
     private static bool HasTrustedBurn(FuelStrategySnapshot strategy)
@@ -817,8 +882,27 @@ internal sealed record FuelContentPolicy(
     bool ShowRaceFuel,
     bool ShowStintTargets,
     bool ShowFuelRange,
-    bool ShowFuelUsage)
+    bool ShowFuelUsage,
+    bool ShowModelReadiness)
 {
+    // Fuel State is a factual capacity/current-fuel readout. It deliberately
+    // reuses the existing persisted Fuel block in Race and Fuel Range block in
+    // Test/Practice/Qualifying, so V2 does not invent another user setting.
+    public bool ShowFuelState(OverlaySessionKind? sessionKind)
+    {
+        return OverlayAvailabilityEvaluator.NormalizeSessionKind(sessionKind) == OverlaySessionKind.Race
+            ? ShowRaceFuel
+            : ShowFuelRange;
+    }
+
+    public bool HasV2RenderableContent(
+        OverlaySessionKind? sessionKind,
+        bool factualStateOnly)
+    {
+        return ShowFuelState(sessionKind)
+            || (!factualStateOnly && (ShowFuelUsage || ShowFuelRange || (IsTestOrPractice(sessionKind) && ShowModelReadiness)));
+    }
+
     public static FuelContentPolicy From(OverlaySettings? settings, OverlaySessionKind? sessionKind)
     {
         if (settings is null
@@ -841,7 +925,8 @@ internal sealed record FuelContentPolicy(
             ShowRaceFuel: Enabled(OverlayContentColumnSettings.FuelCalculatorRaceFuelBlockId),
             ShowStintTargets: Enabled(OverlayContentColumnSettings.FuelCalculatorStintTargetsBlockId),
             ShowFuelRange: Enabled(OverlayContentColumnSettings.FuelCalculatorRangeBlockId),
-            ShowFuelUsage: Enabled(OverlayContentColumnSettings.FuelCalculatorUsageBlockId));
+            ShowFuelUsage: Enabled(OverlayContentColumnSettings.FuelCalculatorUsageBlockId),
+            ShowModelReadiness: Enabled(OverlayContentColumnSettings.FuelCalculatorModelReadinessBlockId));
     }
 
     private static FuelContentPolicy AllEnabled { get; } = new(
@@ -849,7 +934,13 @@ internal sealed record FuelContentPolicy(
         ShowRaceFuel: true,
         ShowStintTargets: true,
         ShowFuelRange: true,
-        ShowFuelUsage: true);
+        ShowFuelUsage: true,
+        ShowModelReadiness: true);
+
+    private static bool IsTestOrPractice(OverlaySessionKind? sessionKind)
+    {
+        return OverlayAvailabilityEvaluator.NormalizeSessionKind(sessionKind) == OverlaySessionKind.Practice;
+    }
 }
 
 internal sealed record FuelDisplayRow(string Label, string Value, string Advice);

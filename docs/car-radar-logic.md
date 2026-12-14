@@ -45,6 +45,12 @@ The snapshot is usable only when:
 
 Stale snapshots are treated as unavailable so old traffic does not remain painted.
 
+## Live capture validation
+
+The LAN feed carries the interpreted Radar model and the most recent native Design V2 Radar draw. The draw records its exact SDK tick and session-info update, the source `CarLeftRight` value, the local car and camera focus, the interpreted sides, the car rectangles and warning arc, and the canvas size, opacity, and DPI. An older draw can be matched to the raw capture even when the latest browser model has advanced.
+
+Use `tools/analysis/validate_live_debug_regressions.py` with `--require native-radar-painted-sides --require native-radar-raw-signal` on a recording from a local driver's traffic pass. It verifies the sides actually drawn against the interpretation and matching SDK frame. With no captured production Radar draw, the check reports insufficient evidence. Settings preview activity is excluded. Optional desktop crops remain the evidence for final pixels.
+
 ## Live Proximity Input
 
 `LiveProximitySnapshot.From` derives local-only proximity from the current telemetry sample. `LiveRaceModelBuilder.BuildSpatial` then projects the same local radar contract into model v2 so the Windows radar reads `LiveSpatialModel` rather than the legacy `LiveProximitySnapshot` slice.
@@ -156,7 +162,7 @@ Data review note from the May 2026 capture analysis:
 The radar fades in when any current signal exists:
 
 - Overlay error.
-- Settings preview mode.
+- An explicit fixture preview in screenshot capture.
 - Left side occupancy with an attached close spatial candidate.
 - Right side occupancy with an attached close spatial candidate.
 - At least one car in radar range.
@@ -164,7 +170,7 @@ The radar fades in when any current signal exists:
 
 It fades out when no signal exists.
 
-Settings preview mode is enabled while the radar settings tab is selected. Preview mode forces the radar visible even if normal visibility rules would hide it.
+The Preview tab inside Car Radar Settings draws a synthetic example in the Settings window. The desktop Radar follows its normal overlay visibility rules when the user views or edits Settings.
 
 The Windows form clips the overlay window to a circular region, uses a black transparency key instead of the old fuchsia key, and drives form opacity to zero when the radar has fully faded. That is a defensive transparency fallback: if the WinForms transparency key fails in a particular desktop/compositor path, the backing window is no longer purple and the hidden radar still fades out completely.
 

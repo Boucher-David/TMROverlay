@@ -153,7 +153,7 @@ internal sealed class IbtAnalysisService
         {
             try
             {
-                if (HasAnalysisStatus(captureDirectory))
+                if (!NeedsAnalysis(captureDirectory))
                 {
                     continue;
                 }
@@ -171,7 +171,7 @@ internal sealed class IbtAnalysisService
                     CaptureId: FirstNonEmpty(manifest?.CaptureId, Path.GetFileName(captureDirectory)),
                     CollectionId: manifest?.CollectionId,
                     StartedAtUtc: manifest?.StartedAtUtc,
-                    Reason: "missing_ibt_analysis_status"));
+                    Reason: HasAnalysisStatus(captureDirectory) ? "retry_ibt_analysis_status" : "missing_ibt_analysis_status"));
             }
             catch
             {
@@ -187,22 +187,53 @@ internal sealed class IbtAnalysisService
 
     public bool HasSuccessfulAnalysis(string captureDirectory)
     {
-        var statusPath = Path.Combine(captureDirectory, _options.OutputDirectoryName, StatusFileName);
-        if (!File.Exists(statusPath))
+        return ReadAnalysisStatus(captureDirectory) is { } status && IbtAnalysisStatus.IsUsableSuccess(status.Status);
+    }
+
+    public bool NeedsAnalysis(string captureDirectory)
+    {
+        var status = ReadAnalysisStatus(captureDirectory);
+        return status is null || IsWaitingForStableCandidate(status);
+    }
+
+    private static bool IsWaitingForStableCandidate(IbtAnalysisStatusDocument status) =>
+        status is { Status: IbtAnalysisStatus.Skipped, Reason: "no_matching_ibt_candidate" }
+        && status.CandidateSelection?.RejectedCounts.GetValueOrDefault("still_writing") > 0;
+
+    public string? FindCompletedTrackMapSource(string captureDirectory)
+    {
+        if (ReadAnalysisStatus(captureDirectory) is not
+            {
+                Status: IbtAnalysisStatus.Succeeded,
+                SessionMatch.TrackMatched: true,
+                Source: { } source
+            })
         {
-            return false;
+            return null;
         }
 
+        var original = new FileInfo(source.Path);
+        if (original.Exists && original.Length == source.Bytes && original.LastWriteTimeUtc == source.LastWriteAtUtc.UtcDateTime)
+        {
+            return original.FullName;
+        }
+
+        var copy = new FileInfo(Path.Combine(captureDirectory, _options.OutputDirectoryName, Path.GetFileName(source.Path)));
+        return copy.Exists && copy.Length == source.Bytes ? copy.FullName : null;
+    }
+
+    private IbtAnalysisStatusDocument? ReadAnalysisStatus(string captureDirectory)
+    {
+        var statusPath = Path.Combine(captureDirectory, _options.OutputDirectoryName, StatusFileName);
         try
         {
-            var status = JsonSerializer.Deserialize<IbtAnalysisStatusDocument>(
-                File.ReadAllText(statusPath),
-                JsonOptions);
-            return status is not null && IbtAnalysisStatus.IsUsableSuccess(status.Status);
+            return File.Exists(statusPath)
+                ? JsonSerializer.Deserialize<IbtAnalysisStatusDocument>(File.ReadAllText(statusPath), JsonOptions)
+                : null;
         }
-        catch
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
         {
-            return false;
+            return null;
         }
     }
 
@@ -224,7 +255,16 @@ internal sealed class IbtAnalysisService
         timeout.CancelAfter(TimeSpan.FromMilliseconds(_options.MaxAnalysisMilliseconds));
         try
         {
-            return await Task.Run(() => WriteCore(captureDirectory, timeout.Token), timeout.Token).ConfigureAwait(false);
+            var result = await Task.Run(() => WriteCore(captureDirectory, timeout.Token), timeout.Token).ConfigureAwait(false);
+            if (_options.MinStableAgeSeconds <= _options.MaxAnalysisMilliseconds / 2000
+                && ReadAnalysisStatus(captureDirectory) is { } status
+                && IsWaitingForStableCandidate(status))
+            {
+                await Task.Delay(TimeSpan.FromSeconds(_options.MinStableAgeSeconds), timeout.Token).ConfigureAwait(false);
+                result = await Task.Run(() => WriteCore(captureDirectory, timeout.Token), timeout.Token).ConfigureAwait(false);
+            }
+
+            return result;
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {

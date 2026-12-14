@@ -1,32 +1,37 @@
 # TmrOverlay
 
-TmrOverlay is a Windows companion app for iRacing. It runs as a tray application, reads live iRacing telemetry, and renders small purpose-built overlays for racing, streaming, and support workflows.
+TmrOverlay is an iRacing companion with a Windows tray collector and a browser-based Pit Wall. It reads live telemetry for race timing, maps, and strategy. The workspace also has an OBS view.
 
 The production app is Windows-only because it talks to iRacing through the SDK. The browser review UI is the primary local parity surface for localhost/OBS behavior and generated review screenshots; the tracked macOS harness is deprecated secondary native-shell scaffolding for cases that still need it.
+
+New to the codebase? The [repository map](docs/repo-surface.md) shows where to find an overlay, change its design, reuse a telemetry model, or run a review.
 
 TmrOverlay is not affiliated with or endorsed by iRacing.
 
 ## Current Status
 
-This project is at the private-team V1.0 candidate stage. Expect active teammate-driven changes to overlay behavior, release packaging, diagnostics, and internal data contracts while the first team release is validated.
+See [version history](VERSION.md) for the active branch target and [Git tags](https://github.com/Boucher-David/TMROverlay/tags) for published milestones.
 
 Current releases focus on:
 
 - reliable Windows install/update flow
 - clear settings and support surfaces
 - standings, relative, radar, flags, track map, fuel, and race-state overlays
-- local OBS/localhost routes
+- local Pit Wall workspace and OBS view
 - diagnostic capture and support bundles that help validate behavior from real sessions
 
 ## Features
 
-- **Settings app:** a fixed-size WinForms control surface for overlay visibility, scale, opacity where useful, units, content/header/footer controls, OBS localhost size hints, update state, support actions, and diagnostics.
+- **Legacy Desktop Workspace:** optional WinForms settings for standalone overlays, content/header/footer controls, OBS size hints, and Windows support workflows.
 - **Native overlays:** Standings, Relative, Track Map, Fuel Calculator, Flags, Session / Weather, Pit Service, Input / Car State, local in-car Radar, Gap To Leader, and Stream Chat.
-- **Localhost overlays:** OBS routes for capture workflows, including Standings, Relative, Fuel, Session / Weather, Pit Service, Inputs, Radar, Gap To Leader, Track Map, Stream Chat, and Garage Cover.
-- **Garage Cover:** a localhost privacy cover for OBS that hides garage/setup details with a user-imported image or a fail-closed fallback.
 - **Telemetry model:** normalized live snapshot models for timing, relative, spatial/radar, weather, fuel/pit, race events, inputs, race projection, and track-map state.
 - **Local history:** compact per-car/track/session summaries for fuel and stint context without making raw telemetry the normal data path.
 - **Diagnostics:** support bundles, rolling logs, performance snapshots, model parity evidence, live overlay diagnostics, and opt-in raw capture for deeper investigation.
+- **Pit Wall:** the Windows collector opens the browser workspace on startup. Add,
+  move, and resize race panels, save layouts, and open Setup for units, raw
+  capture, and LAN debugging. The tray opens the workspace again and offers a
+  legacy desktop workspace for remaining Windows controls. [Pit Wall usage](docs/pit-wall-overlay.md)
+- **SteamVR Flags pilot:** opt in to a small flag panel for iRacing sessions running through SteamVR/OpenVR. [VR setup and hardware checks](docs/vr-support-assessment.md)
 - **Release channel:** Velopack installer/update assets from public GitHub Releases, with a portable zip kept as a fallback.
 
 ## Install
@@ -36,7 +41,7 @@ Windows builds are published from GitHub Actions on version tags.
 1. Open the latest GitHub Release.
 2. Prefer the Velopack MSI installer for normal installs and upgrades.
 3. Use the portable `TmrOverlay-<version>-win-x64.zip` only as a fallback or support artifact.
-4. Start TmrOverlay and open the settings window from the tray icon.
+4. Start TmrOverlay. Pit Wall opens in your browser and can be reopened from the tray icon.
 
 ## Upgrade
 
@@ -58,7 +63,9 @@ That app-data root contains settings, history, logs, diagnostics, forensics pack
 
 Durable app data is protected by versioned release snapshots under `fixtures/data-contracts/`. Each future durable schema change should keep the previous released snapshot loading through current code and should add a new snapshot when the release changes the persisted contract. See [docs/data-contracts.md](docs/data-contracts.md).
 
-Raw telemetry capture is opt-in. Use the Support checkbox or a `TelemetryCapture:RawCaptureEnabled=true` configuration override when a tester intentionally needs raw evidence. Normal diagnostics are compact summaries and logs; diagnostics bundles intentionally exclude raw `telemetry.bin` and source `.ibt` files. Fuel V2 calibration capture is a compact diagnostics sidecar under `fuel-v2-capture/`; selected derived facts are promoted separately into `history/user/fuel-v2/` while `FuelV2History:UseForStrategy=false`, so V1 fuel strategy does not consume them.
+Enhanced raw telemetry capture and the factual Fuel V2 overlay are opt-in. Enable enhanced capture in Support or set `TMR_TelemetryCapture__RawCaptureEnabled=true`. Set `TMR_FuelV2Overlay__Enabled=true` before starting the app to try the factual Fuel V2 display. The default Fuel display and live strategy still use V1. The enabled V2 overlay remains factual-only: it has no lower-half strategy, pit request, or fuel-add advice. In Test and Practice it can show a temporary Model Readiness matrix for exact car/layout evidence and hides that matrix once the factual collection goals are complete; it is not strategy permission. A narrowly verified grid/pit fallback may show only current/max Fuel State when the session-declared non-spectator driver exactly matches the raw camera but progress focus is absent. Normal diagnostics are compact summaries and logs; diagnostics bundles intentionally exclude raw `telemetry.bin` and source `.ibt` files. Fuel V2 calibration capture writes compact, source-qualified session sidecars under `fuel-v2-capture/`; format-7 retains stationary-service observations plus two-sample-confirmed local pit-entry/stall/exit route checkpoints, session-declared pit-location/pit-speed provenance, and requested tire shape with actual total/side/axle/corner counters when exposed. It records a shared cumulative/low-water refill signal and distinguishes a genuine request mutation from iRacing's normal post-service request clear. It never uses team-wide pit state or invents a pit-stall ordinal. Exact tire history can say an outcome was observed; service timing remains unadvised until a later qualified learner has a separately verified execution-rule source and comparable component-shape evidence. Selected derived facts are promoted separately into `history/user/fuel-v2/`. Fuel V2 history is grouped by exact car + exact track layout and explicit session family; clean Offline Testing is a separate quality-gated `test` family that is practice-like but never relabeled as race. Race length and fuel-cap/BoP facts stay contextual for the future live selector. Version-1 mixed connection records are retained as diagnostic-only legacy evidence. `FuelV2History:UseForStrategy` remains inactive in this branch, so V1 fuel strategy does not consume any Fuel V2 history.
+
+The Test/Practice matrix is collection guidance, not strategy permission: it checks a stopped pit route, small/large measured fills, fuel-only and fuel-with-tires samples, plus exact `1 tire`/front/rear/left/right/four-tire service outcomes. A continuous no-stall pit-lane pass is retained as optional travel calibration and never keeps the matrix visible. Raw requests and `DCRuleSet` stay stored provenance rather than user-facing readiness cells.
 
 Streamlabs widget URLs and other private local settings are redacted from diagnostics bundles.
 
@@ -92,19 +99,21 @@ The Windows app is the production runtime:
 
 - `src/TmrOverlay.App/` contains the WinForms app, tray shell, overlays, telemetry collector, diagnostics, release update service, and localhost server.
 - `src/TmrOverlay.Core/` contains platform-neutral settings, overlay metadata, live telemetry models, history models, post-race analysis models, and fuel logic.
-- `tests/TmrOverlay.App.Tests/` contains xUnit tests for non-UI behavior.
+- `tests/TmrOverlay.Core.Tests/` contains portable xUnit tests for model calculations and replay. Run `dotnet test tests/TmrOverlay.Core.Tests` on macOS or Windows with the .NET 8 SDK.
+- `tests/TmrOverlay.App.Tests/` contains xUnit tests for the Windows app and its integration with the shared models.
 - `.github/workflows/windows-dotnet.yml` is the Windows CI and release-packaging gate.
 
 Terminology going forward:
 
 - **Browser** means the local review UI you open directly in a browser, such as `/review/app` or `/review/overlays/<overlay-id>`.
-- **Localhost** means the OBS source URL a user can add to OBS, such as `/overlays/<overlay-id>`.
+- **Localhost** means pages served by the Windows collector, including the Pit Wall and its OBS view.
 - **Native** means the Windows application and Windows overlay windows.
 
 The browser review server is the preferred non-Windows overlay development loop:
 
 - `npm run review:browser` serves fixture-backed browser review URLs from the same assets used by localhost pages.
-- Review routes are available under `/review/app`, `/review/settings/general`, `/review/overlays/<overlay-id>`, and `/overlays/<overlay-id>`.
+- Review routes are available under `/review/app`, `/review/settings/general`, `/review/overlays/<overlay-id>`, and `/overlays/<overlay-id>`. The developer-only Overlay Bridge workbench is separately available at `/review/bridge/workbench`; it contains synthetic offline fixture evidence only and is neither a localhost/OBS route nor a live relay/client. A separate, browser-only local simulation starts at `/review/bridge/local/workbench`: open its receiver and producer links in two local browser documents, then publish a sanitized fixture. It uses `BroadcastChannel` only, has no persistence or app/Core integration, and displays expected Core decisions rather than executing them.
+- `tools/TmrOverlay.OverlayBridgeWorkbench` is a separate, Core-backed local developer tool: it binds only to `127.0.0.1`, serves synthetic producer/receiver pages, and invokes the virtual-circuit, ephemeral-mTLS, frame/decode, admission, and composition seams. It is not part of the app, browser-review server, localhost/OBS routes, release solution, or production transport. Run its `--self-test` before manually opening the two pages; its tool README records the strict no-telemetry/no-secret/no-Oracle boundary.
 - Asset changes are read from source and trigger browser reloads through lightweight polling.
 - This validates browser layout, JavaScript behavior, and localhost parity; Windows CI or a real Windows run still owns native focus, topmost, click-through, and iRacing SDK behavior.
 
@@ -116,12 +125,14 @@ The macOS harness is deprecated secondary scaffolding:
 - Localhost route screenshots, including supported OBS route aliases, are produced separately with `npm run screenshots:localhost` and uploaded by CI under `localhost-screenshots`.
 - Legacy tracked review screenshots still live under `mocks/`, but they are not a release parity gate. Use `--profile legacy-mock-slices` or `--profile legacy-contact-sheets` only when deliberately auditing those retired mock assets.
 - Windows-rendered screenshots are generated by CI from real WinForms forms and uploaded under `windows-overlay-screenshots`; installer menu screenshots are uploaded under `windows-installer-screenshots`. CI also publishes a `windows-screenshots` bundle with both sets for side-by-side collection. For local Windows collection, pass an MSI path as the second argument to `tools/TmrOverlay.WindowsScreenshots` to write installer screenshots under the same output folder's `installer/` subfolder.
+- Pull-request runs upload a short-lived `tmroverlay-pr-<number>-v<version>-r<run>-a<attempt>-<sha>-installer` artifact containing the MSI created by the Velopack dry run, alongside the portable test-build artifact. It is for manual tester installation only; it is not a GitHub Release asset or an in-app updater channel.
 - Code changes that add or materially change overlays, settings tabs/regions, preview modes, browser routes, localhost routes, or native renderer paths must update the screenshot generator and `tools/validate_overlay_screenshots.py` coverage expectations in the same pass.
 
 Useful local validation:
 
 ```bash
 npm run test:browser
+npm run test:bridge # focused browser-to-browser synthetic fixture simulation
 npm run test:localhost
 npm run test:evidence-contract # separate semantic evidence/provenance lane
 npm run test:browser:install # first run only, when Playwright's Chromium cache is missing
@@ -139,18 +150,11 @@ For a combined local browser-review plus localhost capture, use `npm run screens
 
 On Windows, also run the full .NET restore/build/test gate before relying on local changes. On non-Windows machines, the C# scanner is only a fallback; CI must still prove the real WinForms build.
 
-## Localhost OBS Sources
+## Pit Wall in a browser or OBS
 
-The localhost overlay server is enabled by default for local OBS/capture workflows. It listens on the configured local port and serves overlay pages such as:
+Open `http://localhost:8765/overlays/pit-wall` on the Windows PC. For OBS, use `http://localhost:8765/overlays/pit-wall?view=obs` at 1280 × 720. Use the configured port if it differs from `8765`. The Windows collector supplies the normalized iRacing data for both views. [Pit Wall guide](docs/pit-wall-overlay.md)
 
-- `/overlays/standings`
-- `/overlays/relative`
-- `/overlays/fuel-calculator`
-- `/overlays/track-map`
-- `/overlays/stream-chat`
-- `/overlays/garage-cover`
-
-The localhost pages consume normalized app snapshots from localhost. They do not talk to iRacing directly. Overlay Bridge, a future trusted peer/client data-sharing boundary, is intentionally separate from these local OBS routes.
+The TypeScript for the Pit Wall batch and saved layout lives under `src/TmrOverlay.Web/pit-wall`. Run `npm run build:web` after editing it and include the generated JavaScript with the change. The Windows package serves that JavaScript directly.
 
 For local design and functionality review without Windows/iRacing, run:
 

@@ -1,11 +1,15 @@
 using System.Diagnostics;
 using System.Drawing;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using TmrOverlay.App.Brand;
 using TmrOverlay.App.Diagnostics;
 using TmrOverlay.App.Events;
+using TmrOverlay.App.Localhost;
 using TmrOverlay.App.Overlays;
+using TmrOverlay.App.Overlays.BrowserSources;
+using TmrOverlay.App.Overlays.SteamVr;
 using TmrOverlay.App.Performance;
 using TmrOverlay.App.Storage;
 using TmrOverlay.App.Telemetry;
@@ -25,7 +29,10 @@ internal sealed class NotifyIconApplicationContext : ApplicationContext
     private readonly SynchronizationContext? _uiContext;
     private readonly TelemetryCaptureOptions _options;
     private readonly TelemetryCaptureState _state;
-    private readonly OverlayManager _overlayManager;
+    private readonly IServiceProvider _services;
+    private OverlayManager? _legacyOverlayManager;
+    private readonly LocalhostOverlayState _localhostOverlays;
+    private readonly SteamVrFlagsSession _steamVrFlags;
     private readonly NotifyIcon _notifyIcon;
     private readonly ToolStripMenuItem _statusItem;
     private readonly ToolStripMenuItem _captureItem;
@@ -47,7 +54,9 @@ internal sealed class NotifyIconApplicationContext : ApplicationContext
         ILogger<NotifyIconApplicationContext> logger,
         TelemetryCaptureOptions options,
         TelemetryCaptureState state,
-        OverlayManager overlayManager)
+        IServiceProvider services,
+        LocalhostOverlayState localhostOverlays,
+        SteamVrFlagsSession steamVrFlags)
     {
         _applicationLifetime = applicationLifetime;
         _storageOptions = storageOptions;
@@ -59,8 +68,9 @@ internal sealed class NotifyIconApplicationContext : ApplicationContext
         _uiContext = SynchronizationContext.Current;
         _options = options;
         _state = state;
-        _overlayManager = overlayManager;
-        _overlayManager.ApplicationExitRequested += OnOverlayManagerApplicationExitRequested;
+        _services = services;
+        _localhostOverlays = localhostOverlays;
+        _steamVrFlags = steamVrFlags;
 
         _statusItem = new ToolStripMenuItem("Waiting for iRacing")
         {
@@ -88,14 +98,17 @@ internal sealed class NotifyIconApplicationContext : ApplicationContext
             _rootItem.Text = "Open Raw Capture Root";
         }
         var logsItem = new ToolStripMenuItem("Open Logs", null, (_, _) => OpenDirectory(_storageOptions.LogsRoot));
-        var settingsItem = new ToolStripMenuItem("Open Settings", null, (_, _) => _overlayManager.OpenSettingsOverlay());
+        var settingsItem = new ToolStripMenuItem("Legacy Desktop Workspace", null, (_, _) => OpenLegacyWorkspace());
+        var pitWallItem = new ToolStripMenuItem("Open Pit Wall", null, (_, _) => OpenPitWallOrSettings());
         _disableOverlaysItem = new ToolStripMenuItem("Disable All Overlays", null, (_, _) => DisableAllOverlays());
         var diagnosticsItem = new ToolStripMenuItem("Create Diagnostics Bundle", null, (_, _) => CreateDiagnosticsBundle());
         var exitItem = new ToolStripMenuItem("Exit", null, (_, _) => ExitApplication());
 
         var contextMenu = new ContextMenuStrip();
+        contextMenu.Opening += (_, _) => pitWallItem.Enabled = _localhostOverlays.ListeningPrefix is not null;
         contextMenu.Items.AddRange(
         [
+            pitWallItem,
             _statusItem,
             new ToolStripSeparator(),
             _captureItem,
@@ -120,9 +133,9 @@ internal sealed class NotifyIconApplicationContext : ApplicationContext
             Text = "Tech Mates Racing Overlay",
             Visible = true
         };
-        _notifyIcon.DoubleClick += (_, _) => OpenCapture();
+        _notifyIcon.DoubleClick += (_, _) => OpenPitWallOrSettings();
         _releaseUpdates.StateChanged += ReleaseUpdatesStateChanged;
-        _overlayManager.ShowStartupOverlays();
+        OpenPitWallOrSettings();
 
         _refreshTimer = new System.Windows.Forms.Timer
         {
@@ -145,8 +158,11 @@ internal sealed class NotifyIconApplicationContext : ApplicationContext
             _refreshTimer.Stop();
             _refreshTimer.Dispose();
             _releaseUpdates.StateChanged -= ReleaseUpdatesStateChanged;
-            _overlayManager.ApplicationExitRequested -= OnOverlayManagerApplicationExitRequested;
-            _overlayManager.Dispose();
+            if (_legacyOverlayManager is { } manager)
+            {
+                manager.ApplicationExitRequested -= OnOverlayManagerApplicationExitRequested;
+                manager.Dispose();
+            }
             _notifyIcon.Visible = false;
             _notifyIcon.Dispose();
         }
@@ -159,7 +175,7 @@ internal sealed class NotifyIconApplicationContext : ApplicationContext
         var snapshot = _state.Snapshot();
         RefreshUpdateMenu();
         _rootItem.Text = snapshot.RawCaptureEnabled ? "Open Capture Root" : "Open Raw Capture Root";
-        _disableOverlaysItem.Enabled = _overlayManager.HasEnabledManagedOverlays();
+        _disableOverlaysItem.Enabled = _steamVrFlags.IsEnabled || _legacyOverlayManager?.HasEnabledManagedOverlays() == true;
 
         if (!string.IsNullOrWhiteSpace(snapshot.LastError))
         {
@@ -210,9 +226,10 @@ internal sealed class NotifyIconApplicationContext : ApplicationContext
 
     private void DisableAllOverlays()
     {
-        var disabledCount = _overlayManager.DisableManagedOverlays();
+        _steamVrFlags.Disable();
+        var disabledCount = _legacyOverlayManager?.DisableManagedOverlays() ?? 0;
         _disableOverlaysItem.Enabled = false;
-        _logger.LogInformation("Disabled {OverlayCount} overlays from tray menu.", disabledCount);
+        _logger.LogInformation("Disabled {OverlayCount} managed overlays from tray menu.", disabledCount);
     }
 
     private void ReleaseUpdatesStateChanged(object? sender, EventArgs e)
@@ -364,6 +381,52 @@ internal sealed class NotifyIconApplicationContext : ApplicationContext
             });
             _logger.LogError(exception, "Failed to create diagnostics bundle.");
         }
+    }
+
+    private void OpenPitWallOrSettings()
+    {
+        try
+        {
+            if (_localhostOverlays.ListeningPrefix is not null)
+            {
+                OpenPitWall();
+                return;
+            }
+        }
+        catch (System.ComponentModel.Win32Exception exception)
+        {
+            _logger.LogWarning(exception, "Could not open the Pit Wall browser.");
+        }
+
+        OpenLegacyWorkspace();
+    }
+
+    private void OpenLegacyWorkspace()
+    {
+        if (_legacyOverlayManager is { } manager)
+        {
+            manager.OpenSettingsOverlay();
+            return;
+        }
+
+        _legacyOverlayManager = _services.GetRequiredService<OverlayManager>();
+        _legacyOverlayManager.ApplicationExitRequested += OnOverlayManagerApplicationExitRequested;
+        _legacyOverlayManager.ShowStartupOverlays();
+    }
+
+    private void OpenPitWall()
+    {
+        if (_localhostOverlays.ListeningPrefix is not { } prefix
+            || !BrowserOverlayCatalog.TryGetRouteForOverlayId("pit-wall", out var route))
+        {
+            return;
+        }
+
+        Process.Start(new ProcessStartInfo
+        {
+            FileName = new Uri(new Uri(prefix), route).AbsoluteUri,
+            UseShellExecute = true
+        });
     }
 
     private static void OpenDirectory(string path)

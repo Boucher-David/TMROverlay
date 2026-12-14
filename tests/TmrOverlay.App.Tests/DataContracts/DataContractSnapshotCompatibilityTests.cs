@@ -8,6 +8,8 @@ using TmrOverlay.App.Settings;
 using TmrOverlay.App.Storage;
 using TmrOverlay.App.Telemetry;
 using TmrOverlay.App.TrackMaps;
+using TmrOverlay.Core.Fuel.V2;
+using TmrOverlay.Core.OverlayBridge;
 using TmrOverlay.Core.History;
 using TmrOverlay.Core.Overlays;
 using TmrOverlay.Core.Settings;
@@ -19,6 +21,8 @@ namespace TmrOverlay.App.Tests.DataContracts;
 public sealed class DataContractSnapshotCompatibilityTests
 {
     private const string V0190SnapshotRelativePath = "fixtures/data-contracts/v0.19.0";
+    private const string V123SnapshotRelativePath = "fixtures/data-contracts/v1.2.3";
+    private const string V130SnapshotRelativePath = "fixtures/data-contracts/v1.3.0";
     private const int V0190SettingsVersion = 11;
     private const int V0190SharedContractVersion = 1;
     private const int V0190SummaryVersion = 1;
@@ -30,6 +34,11 @@ public sealed class DataContractSnapshotCompatibilityTests
     private const int V0190TrackMapGenerationVersion = 1;
     private const int V0190RawCaptureManifestFormatVersion = 1;
     private const int V0190RuntimeStateVersion = 1;
+    private const int V130FuelV2SummaryVersion = 5;
+    private const int CurrentFuelV2SummaryVersion = 7;
+    private const int CurrentFuelV2ManifestVersion = 5;
+    private const int CurrentFuelV2AggregateVersion = 3;
+    private const int V130RoomAuthorityFormatVersion = 1;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -78,6 +87,289 @@ public sealed class DataContractSnapshotCompatibilityTests
         Assert.Contains("SummaryVersion: int", historySchema);
         Assert.Contains("HistoricalSessionAggregate", historySchema);
         Assert.Contains("PostRaceAnalysis", historySchema);
+    }
+
+    [Fact]
+    public async Task V123AndV130FuelV2HistorySnapshots_RetainLegacyAndRebuildCurrentHistory()
+    {
+        var root = TempRoot("tmr-data-contract-fuel-v2-history");
+        try
+        {
+            var storage = CreateStorage(root);
+            var historyRoot = Path.Combine(storage.UserHistoryRoot, "fuel-v2");
+            CopyDirectory(V123SnapshotPath("history", "fuel-v2"), historyRoot);
+
+            using var v123Document = JsonDocument.Parse(File.ReadAllText(V123SnapshotPath("data-contract.json")));
+            using var v130Document = JsonDocument.Parse(File.ReadAllText(V130SnapshotPath("data-contract.json")));
+            Assert.Equal("v1.2.3", v123Document.RootElement.GetProperty("release").GetString());
+            Assert.Equal("v1.3.0", v130Document.RootElement.GetProperty("release").GetString());
+            Assert.Equal(
+                1,
+                v123Document.RootElement.GetProperty("durableContracts").GetProperty("fuelV2History").GetProperty("summaryVersion").GetInt32());
+            Assert.Equal(
+                V130FuelV2SummaryVersion,
+                v130Document.RootElement.GetProperty("durableContracts").GetProperty("fuelV2History").GetProperty("summaryVersion").GetInt32());
+            Assert.Equal(CurrentFuelV2SummaryVersion, FuelV2HistoryDataVersions.SummaryVersion);
+            Assert.Equal(CurrentFuelV2SummaryVersion, FuelV2HistoryDataVersions.ImportModelVersion);
+            Assert.Equal(CurrentFuelV2ManifestVersion, FuelV2HistoryDataVersions.ManifestVersion);
+            Assert.Equal(CurrentFuelV2AggregateVersion, FuelV2HistoryDataVersions.AggregateVersion);
+
+            var v130SummaryPath = V130SnapshotPath(
+                "history",
+                "fuel-v2",
+                "cars",
+                "car-id-1",
+                "tracks",
+                "track-id-2-config-46756c6c",
+                "sessions",
+                "race",
+                "summaries",
+                "sha256-v130-example.json");
+            var v130Summary = JsonSerializer.Deserialize<FuelV2HistorySummary>(
+                File.ReadAllText(v130SummaryPath),
+                JsonOptions)
+                ?? throw new InvalidOperationException("v1.3.0 Fuel V2 history summary did not deserialize.");
+            var options = new FuelV2HistoryOptions
+            {
+                Enabled = true,
+                UseForStrategy = false,
+                ResolvedHistoryRoot = historyRoot
+            };
+            var store = new FuelV2HistoryStore(options);
+            var legacySummaryPath = Path.Combine(
+                historyRoot,
+                "cars",
+                "legacy-car",
+                "tracks",
+                "legacy-track",
+                "sessions",
+                "race",
+                "summaries",
+                "legacy-v123.json");
+            var legacySummaryBeforeMaintenance = File.ReadAllText(legacySummaryPath);
+
+            await store.MaintainAsync(CancellationToken.None);
+
+            var legacyOnlyManifest = JsonSerializer.Deserialize<FuelV2HistoryManifest>(
+                File.ReadAllText(Path.Combine(historyRoot, "manifest.json")),
+                JsonOptions);
+            var legacyOnlyAggregate = JsonSerializer.Deserialize<FuelV2HistoryAggregate>(
+                File.ReadAllText(Path.Combine(
+                    historyRoot,
+                    "cars",
+                    "legacy-car",
+                    "tracks",
+                    "legacy-track",
+                    "sessions",
+                    "race",
+                    "aggregate.json")),
+                JsonOptions);
+            Assert.NotNull(legacyOnlyManifest);
+            Assert.NotNull(legacyOnlyAggregate);
+            Assert.Equal(FuelV2HistoryDataVersions.ManifestVersion, legacyOnlyManifest.ManifestVersion);
+            Assert.Equal(1, legacyOnlyManifest.SummaryCount);
+            Assert.Equal(1, legacyOnlyManifest.LegacyUnclassifiedSummaryCount);
+            Assert.Equal(1, legacyOnlyAggregate.LegacyUnclassifiedSessionCount);
+            Assert.Equal(FuelV2HistoryDataVersions.AggregateVersion, legacyOnlyAggregate.AggregateVersion);
+            Assert.Equal(legacySummaryBeforeMaintenance, File.ReadAllText(legacySummaryPath));
+
+            await store.SaveAsync(v130Summary, CancellationToken.None);
+
+            var manifest = JsonSerializer.Deserialize<FuelV2HistoryManifest>(
+                File.ReadAllText(Path.Combine(historyRoot, "manifest.json")),
+                JsonOptions);
+            var aggregate = JsonSerializer.Deserialize<FuelV2HistoryAggregate>(
+                File.ReadAllText(Path.Combine(
+                    store.GetSessionDirectory(v130Summary.Scope.Combo),
+                    "aggregate.json")),
+                JsonOptions);
+            Assert.NotNull(manifest);
+            Assert.NotNull(aggregate);
+            Assert.Equal(FuelV2HistoryDataVersions.ManifestVersion, manifest.ManifestVersion);
+            Assert.False(manifest.UseForStrategy);
+            Assert.Equal(2, manifest.SummaryCount);
+            Assert.Equal(1, manifest.ClassifiedSummaryCount);
+            Assert.Equal(1, manifest.LegacyUnclassifiedSummaryCount);
+            Assert.Equal(0, manifest.UnclassifiedV2SummaryCount);
+            Assert.Equal(0, manifest.UnreadableSummaryCount);
+            Assert.Equal(2, manifest.AggregateCount);
+            Assert.Equal(1, aggregate.SummaryCount);
+            Assert.Equal(1, aggregate.ClassifiedSessionCount);
+            Assert.Equal(1, aggregate.AcceptedLapFuelPerLapLiters.SampleCount);
+            Assert.Equal(3.1d, aggregate.AcceptedLapFuelPerLapLiters.Mean);
+            Assert.Equal(legacySummaryBeforeMaintenance, File.ReadAllText(legacySummaryPath));
+
+            Assert.Contains("ManifestVersion: 1", File.ReadAllText(V123SnapshotPath("schemas", "fuel-v2-history.txt")));
+            Assert.Contains("SessionOccurrenceSupportsReconnectDeduplication: bool", File.ReadAllText(V130SnapshotPath("schemas", "fuel-v2-history.txt")));
+        }
+        finally
+        {
+            DeleteIfExists(root);
+        }
+    }
+
+    [Fact]
+    public async Task FrozenClassifiedFormatTwoFuelV2Summary_RemainsByteStableAndSelectableAfterMaintenance()
+    {
+        var root = TempRoot("tmr-data-contract-fuel-v2-format-two");
+        try
+        {
+            var storage = CreateStorage(root);
+            var options = new FuelV2HistoryOptions
+            {
+                Enabled = true,
+                UseForStrategy = false,
+                ResolvedHistoryRoot = Path.Combine(storage.UserHistoryRoot, "fuel-v2")
+            };
+            var store = new FuelV2HistoryStore(options);
+            var sourcePath = V130SnapshotPath(
+                "history",
+                "fuel-v2",
+                "cars",
+                "car-id-1",
+                "tracks",
+                "track-id-2-config-46756c6c",
+                "sessions",
+                "race",
+                "summaries",
+                "sha256-v130-example.json");
+            var frozen = JsonNode.Parse(File.ReadAllText(sourcePath))!.AsObject();
+            frozen["summaryVersion"] = 2;
+            frozen["importModelVersion"] = 2;
+            frozen.Remove("stationaryServiceObservations");
+            frozen["sourceVersions"]!["captureFormatVersion"] = 2;
+            var frozenJson = frozen.ToJsonString(JsonOptions);
+            var summary = JsonSerializer.Deserialize<FuelV2HistorySummary>(frozenJson, JsonOptions)
+                ?? throw new InvalidOperationException("Frozen Fuel V2 format-2 summary did not deserialize.");
+            var summaryPath = FuelV2HistoryStore.SummaryPath(
+                Path.Combine(store.GetSessionDirectory(summary.Scope.Combo), "summaries"),
+                summary);
+            Directory.CreateDirectory(Path.GetDirectoryName(summaryPath)!);
+            File.WriteAllText(summaryPath, frozenJson);
+
+            await store.MaintainAsync(CancellationToken.None);
+
+            Assert.Equal(frozenJson, File.ReadAllText(summaryPath));
+            var query = new FuelV2HistoryNormalBurnQueryService(options, store);
+            var selection = query.Lookup(new HistoricalSessionContext
+            {
+                Car = new HistoricalCarIdentity { CarId = 1, CarPath = "example-car" },
+                Track = new HistoricalTrackIdentity { TrackId = 2, TrackName = "test-track", TrackConfigName = "Full" },
+                Session = new HistoricalSessionIdentity { SessionType = "Race" },
+                Conditions = new HistoricalSessionInfoConditions()
+            });
+            Assert.True(selection.IsAvailable);
+            Assert.Equal(3.1d, selection.Burn?.Value);
+        }
+        finally
+        {
+            DeleteIfExists(root);
+        }
+    }
+
+    [Fact]
+    public async Task FrozenClassifiedFormatSixFuelV2Summary_RemainsByteStableAndSelectableAfterMaintenance()
+    {
+        var root = TempRoot("tmr-data-contract-fuel-v2-format-six");
+        try
+        {
+            var storage = CreateStorage(root);
+            var options = new FuelV2HistoryOptions
+            {
+                Enabled = true,
+                UseForStrategy = false,
+                ResolvedHistoryRoot = Path.Combine(storage.UserHistoryRoot, "fuel-v2")
+            };
+            var store = new FuelV2HistoryStore(options);
+            var frozenJson = File.ReadAllText(V130SnapshotPath(
+                "compatibility",
+                "fuel-v2-format6-summary.json"));
+            var summary = JsonSerializer.Deserialize<FuelV2HistorySummary>(frozenJson, JsonOptions)
+                ?? throw new InvalidOperationException("Frozen Fuel V2 format-6 summary did not deserialize.");
+            var summaryPath = FuelV2HistoryStore.SummaryPath(
+                Path.Combine(store.GetSessionDirectory(summary.Scope.Combo), "summaries"),
+                summary);
+            Directory.CreateDirectory(Path.GetDirectoryName(summaryPath)!);
+            File.WriteAllText(summaryPath, frozenJson);
+
+            await store.MaintainAsync(CancellationToken.None);
+
+            Assert.Equal(frozenJson, File.ReadAllText(summaryPath));
+            var summaries = store.ReadExactSummaries(summary.Scope.Combo);
+            Assert.Equal(FuelV2HistorySummaryReadStatus.Available, summaries.Status);
+            var retained = Assert.Single(summaries.Summaries);
+            Assert.Equal(6, retained.SummaryVersion);
+            Assert.Equal(6, retained.ImportModelVersion);
+            Assert.True(Assert.Single(retained.PitRouteObservations).HasCompleteRoute);
+
+            var query = new FuelV2HistoryNormalBurnQueryService(options, store);
+            var selection = query.Lookup(new HistoricalSessionContext
+            {
+                Car = new HistoricalCarIdentity { CarId = 1, CarPath = "example-car" },
+                Track = new HistoricalTrackIdentity { TrackId = 2, TrackName = "test-track", TrackConfigName = "Full" },
+                Session = new HistoricalSessionIdentity { SessionType = "Race" },
+                Conditions = new HistoricalSessionInfoConditions()
+            });
+            Assert.True(selection.IsAvailable);
+            Assert.Equal(3.1d, selection.Burn?.Value);
+        }
+        finally
+        {
+            DeleteIfExists(root);
+        }
+    }
+
+    [Fact]
+    public void FormatSevenFuelV2Summary_RejectsLegacyRequestTransitionFallback()
+    {
+        var root = TempRoot("tmr-data-contract-fuel-v2-format-seven-request-transition");
+        try
+        {
+            var storage = CreateStorage(root);
+            var options = new FuelV2HistoryOptions
+            {
+                Enabled = true,
+                UseForStrategy = false,
+                ResolvedHistoryRoot = Path.Combine(storage.UserHistoryRoot, "fuel-v2")
+            };
+            var store = new FuelV2HistoryStore(options);
+            var malformedV7 = JsonNode.Parse(File.ReadAllText(V130SnapshotPath(
+                "history",
+                "fuel-v2",
+                "cars",
+                "car-id-1",
+                "tracks",
+                "track-id-2-config-46756c6c",
+                "sessions",
+                "race",
+                "summaries",
+                "sha256-v130-example.json")))!.AsObject();
+            malformedV7["summaryVersion"] = CurrentFuelV2SummaryVersion;
+            malformedV7["importModelVersion"] = CurrentFuelV2SummaryVersion;
+            // The format-5 fixture has a stationary observation but no
+            // requestChangeClassification property. Its deserialization
+            // default is legacy-unspecified, which is compatible only with
+            // pre-v7 summaries.
+            var summary = JsonSerializer.Deserialize<FuelV2HistorySummary>(
+                malformedV7.ToJsonString(JsonOptions),
+                JsonOptions)
+                ?? throw new InvalidOperationException("Malformed Fuel V2 format-7 summary did not deserialize.");
+            var summaryPath = FuelV2HistoryStore.SummaryPath(
+                Path.Combine(store.GetSessionDirectory(summary.Scope.Combo), "summaries"),
+                summary);
+            Directory.CreateDirectory(Path.GetDirectoryName(summaryPath)!);
+            File.WriteAllText(summaryPath, malformedV7.ToJsonString(JsonOptions));
+
+            var read = store.ReadExactSummaries(summary.Scope.Combo);
+
+            Assert.Equal(FuelV2HistorySummaryReadStatus.Unreadable, read.Status);
+            Assert.Empty(read.Summaries);
+            Assert.Equal(1, read.IgnoredUnreadableSummaryCount);
+        }
+        finally
+        {
+            DeleteIfExists(root);
+        }
     }
 
     [Fact]
@@ -227,14 +519,16 @@ public sealed class DataContractSnapshotCompatibilityTests
             contract.OverlayOptionDefaults["stream-chat"][OverlayOptionKeys.StreamChatShowEmotes]);
     }
 
-    [Fact]
-    public async Task V0190HistorySnapshot_RunsThroughCurrentMaintenanceAndQuery()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task V0190HistorySnapshot_RunsThroughCurrentMaintenanceAndQuery(bool includeAggregate)
     {
         var root = TempRoot("tmr-data-contract-history");
         try
         {
             var storage = CreateStorage(root);
-            MaterializeHistorySamples(storage.UserHistoryRoot);
+            MaterializeHistorySamples(storage.UserHistoryRoot, includeAggregate);
             var options = new SessionHistoryOptions
             {
                 Enabled = true,
@@ -243,6 +537,7 @@ public sealed class DataContractSnapshotCompatibilityTests
             };
             var service = new HistoryMaintenanceService(
                 options,
+                new SessionHistoryStore(options),
                 new AppEventRecorder(storage),
                 NullLogger<HistoryMaintenanceService>.Instance);
 
@@ -253,7 +548,7 @@ public sealed class DataContractSnapshotCompatibilityTests
             Assert.Equal(1, manifest.SummaryFilesCompatible);
             Assert.Equal(0, manifest.SummaryFilesMigrated);
             Assert.Equal(0, manifest.SummaryFilesSkipped);
-            Assert.Equal(2, manifest.AggregateFilesRebuilt);
+            Assert.Equal(includeAggregate ? 1 : 2, manifest.AggregateFilesRebuilt);
 
             var combo = SnapshotCombo();
             var aggregatePath = Path.Combine(
@@ -270,11 +565,11 @@ public sealed class DataContractSnapshotCompatibilityTests
                 JsonOptions);
             Assert.NotNull(aggregate);
             Assert.Equal(HistoricalDataVersions.AggregateVersion, aggregate.AggregateVersion);
-            Assert.Equal(1, aggregate.SessionCount);
-            Assert.Equal(1, aggregate.BaselineSessionCount);
-            Assert.Equal(3d, aggregate.FuelPerLapLiters.Mean!.Value);
-            Assert.Equal(18d, aggregate.LocalDriverStintLaps.Mean!.Value);
-            Assert.Equal(18d, aggregate.TeammateDriverStintLaps.Mean!.Value);
+            Assert.Equal(includeAggregate ? 999 : 1, aggregate.SessionCount);
+            Assert.Equal(includeAggregate ? 999 : 1, aggregate.BaselineSessionCount);
+            Assert.Equal(includeAggregate ? null : 3d, aggregate.FuelPerLapLiters.Mean);
+            Assert.Equal(includeAggregate ? null : 18d, aggregate.LocalDriverStintLaps.Mean);
+            Assert.Equal(includeAggregate ? null : 18d, aggregate.TeammateDriverStintLaps.Mean);
 
             var radarPath = Path.Combine(storage.UserHistoryRoot, "cars", combo.CarKey, "radar-calibration.json");
             var radar = JsonSerializer.Deserialize<HistoricalCarRadarCalibrationAggregate>(
@@ -288,7 +583,7 @@ public sealed class DataContractSnapshotCompatibilityTests
             var query = new SessionHistoryQueryService(options).Lookup(combo);
             Assert.True(query.HasAnyData);
             Assert.NotNull(query.PreferredAggregate);
-            Assert.Equal(3d, query.PreferredAggregate.FuelPerLapLiters.Mean!.Value);
+            Assert.Equal(includeAggregate ? null : 3d, query.PreferredAggregate.FuelPerLapLiters.Mean);
         }
         finally
         {
@@ -349,6 +644,40 @@ public sealed class DataContractSnapshotCompatibilityTests
         Assert.False(runtime.StoppedCleanly);
     }
 
+    [Fact]
+    public void V130OverlayBridgeAuthoritySnapshot_RehydratesPublicOnlySignedPolicy()
+    {
+        var manifest = RequiredObject(JsonNode.Parse(File.ReadAllText(V130SnapshotPath("data-contract.json"))));
+        var authority = RequiredObject(RequiredObject(manifest["durableContracts"])["overlayBridgeRoomAuthority"]);
+        Assert.Equal("v1.3.0", RequiredString(manifest, "release"));
+        Assert.Equal(V130RoomAuthorityFormatVersion, RequiredInt(authority, "formatVersion"));
+
+        var record = JsonSerializer.Deserialize<OverlayBridgeRoomAuthorityPersistenceRecord>(
+            File.ReadAllText(V130SnapshotPath("overlay-bridge", "room-authority.json")),
+            JsonOptions);
+        Assert.NotNull(record);
+        Assert.True(OverlayBridgeRoomAuthorityState.TryFromPersistenceRecord(record, out var state, out var recordError));
+        Assert.Equal(OverlayBridgeRoomAuthorityStateError.None, recordError);
+        var persistedState = Assert.IsType<OverlayBridgeRoomAuthorityState>(state);
+        var owner = OverlayBridgeDeviceIdentity.Create(
+            persistedState.OwnerDeviceId,
+            persistedState.OwnerSubjectPublicKeyInfo.Span);
+
+        Assert.True(persistedState.TryRehydrate(owner, out var signedPolicy, out var stateError));
+        Assert.Equal(OverlayBridgeRoomAuthorityStateError.None, stateError);
+        Assert.NotNull(signedPolicy);
+        Assert.Equal(1, signedPolicy!.Policy.PolicyEpoch);
+        Assert.Equal("snapshot-room", signedPolicy.Policy.RoomId);
+        Assert.Equal("snapshot-instance", signedPolicy.Policy.RoomInstanceId);
+        Assert.Empty(signedPolicy.Policy.ApprovedDevices);
+        Assert.Empty(persistedState.RevokedMembers);
+
+        var schema = Normalize(File.ReadAllText(V130SnapshotPath("schemas", "overlay-bridge-room-authority.txt")));
+        Assert.Contains("OverlayBridgeRoomAuthorityPersistenceRecord", schema);
+        Assert.Contains("HighestPolicyEpoch: long", schema);
+        Assert.Contains("SignedPolicySignature: byte[]", schema);
+    }
+
     private static JsonObject ReadSnapshotManifest()
     {
         return RequiredObject(JsonNode.Parse(File.ReadAllText(SnapshotPath("data-contract.json"))));
@@ -376,7 +705,22 @@ public sealed class DataContractSnapshotCompatibilityTests
 
     private static string SnapshotPath(params string[] parts)
     {
-        var root = FindRepoRootDirectory(V0190SnapshotRelativePath);
+        return SnapshotPathFromRoot(V0190SnapshotRelativePath, parts);
+    }
+
+    private static string V123SnapshotPath(params string[] parts)
+    {
+        return SnapshotPathFromRoot(V123SnapshotRelativePath, parts);
+    }
+
+    private static string V130SnapshotPath(params string[] parts)
+    {
+        return SnapshotPathFromRoot(V130SnapshotRelativePath, parts);
+    }
+
+    private static string SnapshotPathFromRoot(string relativeRoot, params string[] parts)
+    {
+        var root = FindRepoRootDirectory(relativeRoot);
         var allParts = new string[parts.Length + 1];
         allParts[0] = root;
         Array.Copy(parts, 0, allParts, 1, parts.Length);
@@ -416,7 +760,7 @@ public sealed class DataContractSnapshotCompatibilityTests
         }
     }
 
-    private static void MaterializeHistorySamples(string userHistoryRoot)
+    private static void MaterializeHistorySamples(string userHistoryRoot, bool includeAggregate)
     {
         var summaryPath = SnapshotPath("history", "samples", "session-summary.json");
         var summary = JsonSerializer.Deserialize<HistoricalSessionSummary>(
@@ -437,10 +781,13 @@ public sealed class DataContractSnapshotCompatibilityTests
             summaryPath,
             Path.Combine(summariesDirectory, $"{SessionHistoryPath.Slug(summary.SourceCaptureId)}.json"),
             overwrite: true);
-        File.Copy(
-            SnapshotPath("history", "samples", "aggregate.json"),
-            Path.Combine(sessionDirectory, "aggregate.json"),
-            overwrite: true);
+        if (includeAggregate)
+        {
+            File.Copy(
+                SnapshotPath("history", "samples", "aggregate.json"),
+                Path.Combine(sessionDirectory, "aggregate.json"),
+                overwrite: true);
+        }
 
         var radarPath = Path.Combine(userHistoryRoot, "cars", summary.Combo.CarKey, "radar-calibration.json");
         Directory.CreateDirectory(Path.GetDirectoryName(radarPath)!);

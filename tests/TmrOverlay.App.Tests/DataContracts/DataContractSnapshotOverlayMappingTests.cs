@@ -173,7 +173,7 @@ public sealed class DataContractSnapshotOverlayMappingTests
         Assert.Contains(pitServiceModel.Sections.SelectMany(section => section.Rows), row => row.Label == "Pressure");
 
         var inputState = Overlay(settings, "input-state");
-        var inputModel = InputStateRenderModelBuilder.Build(live, now, settings.General.UnitSystem, inputState, []);
+        var inputModel = InputStateRenderModelBuilder.Build(live, now, settings.General.UnitSystem, inputState);
         Assert.True(inputModel.ShowBrakeTrace);
         Assert.True(inputModel.ShowSpeed);
         Assert.True(inputModel.HasGraph);

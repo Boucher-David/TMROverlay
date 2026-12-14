@@ -25,6 +25,7 @@ public sealed class BrowserOverlayPageRendererTests
     [InlineData("/overlays/gap-to-leader", "gap-to-leader")]
     [InlineData("/overlays/track-map", "track-map")]
     [InlineData("/overlays/flags", "flags")]
+    [InlineData("/overlays/pit-wall", "pit-wall")]
     [InlineData("/overlays/stream-chat", "stream-chat")]
     [InlineData("/overlays/garage-cover", "garage-cover")]
     public void TryRender_RendersKnownOverlayRoutes(string route, string expectedId)
@@ -86,7 +87,8 @@ public sealed class BrowserOverlayPageRendererTests
             Assert.Contains("\"refreshIntervalMilliseconds\":100", html);
             Assert.Contains("primitive?.kind", html);
             Assert.Contains("rgba(${red},${green},${blue},${alpha.toFixed(3)})", html);
-            Assert.Contains("aria-label=\"Track map\"", html);
+            Assert.Contains("aria-label=\"${escapeHtml(description)}\"", html);
+            Assert.Contains("'Track map'", html);
         }
         if (expectedId == "flags")
         {
@@ -233,9 +235,14 @@ public sealed class BrowserOverlayPageRendererTests
         {
             Assert.True(BrowserOverlayPageRenderer.TryRender(page.CanonicalRoute, out var html));
             Assert.Contains("fetchOverlayModel(overlayId)", html);
-            Assert.Contains(
-                $"fetchOverlayModel('{page.Id}')",
-                html);
+            Assert.Contains(page.Id == "pit-wall"
+                ? "/api/overlay-model/pit-wall?"
+                : $"fetchOverlayModel('{page.Id}')", html);
+            if (page.Id == "pit-wall")
+            {
+                Assert.Contains("pitWallPanels", html);
+                Assert.Contains("/api/pit-wall/setup", html);
+            }
             Assert.DoesNotContain("apiPath('/api/snapshot')", html);
             Assert.DoesNotContain("latestSample", html);
             Assert.DoesNotContain("window.TmrBrowserModel", html);
@@ -286,23 +293,18 @@ public sealed class BrowserOverlayPageRendererTests
     }
 
     [Fact]
-    public void RenderIndex_ListsCanonicalRoutes()
+    public void RenderIndex_OffersOnlyPitWallAndItsObsView()
     {
         var html = BrowserOverlayPageRenderer.RenderIndex(8765);
 
-        Assert.Contains("TMR Localhost Overlays", html);
-        Assert.Contains("/overlays/standings", html);
-        Assert.Contains("/overlays/fuel-calculator", html);
-        Assert.Contains("/overlays/flags", html);
-        Assert.Contains("/overlays/session-weather", html);
-        Assert.Contains("/overlays/pit-service", html);
-        Assert.Contains("/overlays/input-state", html);
-        Assert.Contains("/overlays/car-radar", html);
-        Assert.Contains("/overlays/track-map", html);
-        Assert.Contains("/overlays/stream-chat", html);
-        Assert.Contains("/overlays/garage-cover", html);
-        Assert.DoesNotContain("/overlays/calculator", html);
-        Assert.DoesNotContain("/overlays/inputs", html);
+        Assert.Contains("TMR Pit Wall", html);
+        Assert.Contains("href=\"/overlays/pit-wall\"", html);
+        Assert.Contains("href=\"/overlays/pit-wall?view=obs\"", html);
+        Assert.Equal(new[] { "/overlays/pit-wall" }, BrowserOverlayPageRenderer.PublicRoutes);
+        foreach (var route in BrowserOverlayPageRenderer.Routes.Except(BrowserOverlayPageRenderer.PublicRoutes))
+        {
+            Assert.DoesNotContain(route, html);
+        }
     }
 
     private static SharedOverlayContractSnapshot LoadSharedContractForTests()

@@ -1,6 +1,6 @@
 # TmrOverlay V1 Overlay Showcase
 
-This folder is a shareable media packet for teammates and product review. It uses curated, feature-rich browser-review states, including real-derived scenarios when available, but it is separate from screenshot validation artifacts and should not be treated as browser/native/localhost parity proof.
+This packet shows Pit Wall, standalone overlays, and the legacy desktop settings for teammates and product review. It uses browser-review scenarios, including real-derived examples where available. Browser, localhost, and Windows parity evidence is collected in the separate screenshot validation suite.
 
 Source screenshots come from the deterministic browser-review screenshot suite. Refresh this packet after regenerating and validating browser-review screenshots:
 
@@ -12,6 +12,8 @@ npm run media:packet
 
 | Item | Image | Shows |
 | --- | --- | --- |
+| Pit Wall | [app/00-pit-wall.png](app/00-pit-wall.png) | Browser startup workspace with multiclass timing, watched-car context, pit service, and recent events. |
+| Pit Wall Race Analysis | [app/00-pit-wall-race-analysis.png](app/00-pit-wall-race-analysis.png) | Configurable race layout with gap history, track map, weather, and fuel panels. |
 | Settings - General | [app/01-settings-general.png](app/01-settings-general.png) | Shared units, update status, and deterministic preview controls. |
 | Settings - Standings | [app/02-settings-standings.png](app/02-settings-standings.png) | Standings overlay visibility, sizing, browser source, and preview controls. |
 | Settings - Relative | [app/03-settings-relative.png](app/03-settings-relative.png) | Relative overlay visibility, row count, sizing, browser source, and preview controls. |
@@ -26,6 +28,7 @@ npm run media:packet
 | Settings - Session / Weather | [app/12-settings-session-weather.png](app/12-settings-session-weather.png) | Session and weather overlay visibility, content, sizing, browser source, and preview controls. |
 | Settings - Pit Service | [app/13-settings-pit-service.png](app/13-settings-pit-service.png) | Pit service overlay visibility, tire grid content, sizing, browser source, and preview controls. |
 | Settings - Diagnostics | [app/14-settings-diagnostics.png](app/14-settings-diagnostics.png) | Enhanced iRacing telemetry capture, bundle actions, and data analysis opt-out controls. |
+| Settings - Overlay Bridge | [app/15-settings-overlay-bridge.png](app/15-settings-overlay-bridge.png) | Overlay Bridge support status, local developer foundation, and deliberately deferred remote-room controls. |
 | Standings | [overlays/01-standings-race.png](overlays/01-standings-race.png) | Multi-class race standings with class headers, focus row, gaps, laps, and pit state. |
 | Relative | [overlays/02-relative-race.png](overlays/02-relative-race.png) | Nearby cars around the focus driver with lap relationship coloring and compact empty-row spacing. |
 | Fuel Calculator | [overlays/03-fuel-calculator-race.png](overlays/03-fuel-calculator-race.png) | Race stint plan, current fuel, stop count, and measured/history-backed burn evidence. |

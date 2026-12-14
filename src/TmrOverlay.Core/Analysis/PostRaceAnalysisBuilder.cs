@@ -4,6 +4,9 @@ namespace TmrOverlay.Core.Analysis;
 
 internal static class PostRaceAnalysisBuilder
 {
+    public static string IdFor(HistoricalSessionSummary summary) =>
+        $"{summary.FinishedAtUtc:yyyyMMdd-HHmmss}-{summary.SourceCaptureId}";
+
     public static PostRaceAnalysis Build(HistoricalSessionSummary summary)
     {
         var track = FirstNonEmpty(summary.Track.TrackDisplayName, summary.Track.TrackName, summary.Combo.TrackKey);
@@ -52,7 +55,7 @@ internal static class PostRaceAnalysisBuilder
 
         return new PostRaceAnalysis
         {
-            Id = $"{summary.FinishedAtUtc:yyyyMMdd-HHmmss}-{summary.SourceCaptureId}",
+            Id = IdFor(summary),
             CreatedAtUtc = DateTimeOffset.UtcNow,
             FinishedAtUtc = summary.FinishedAtUtc,
             SourceId = summary.SourceCaptureId,

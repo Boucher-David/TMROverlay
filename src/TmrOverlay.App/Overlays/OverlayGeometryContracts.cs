@@ -26,6 +26,8 @@ internal static class OverlayGeometryContracts
 
     public static TableGeometryContract TableGeometry => Current.TableGeometry;
 
+    public static PitWallGeometryContract PitWall => Current.PitWall;
+
     public static string BrowserJson()
     {
         return BrowserOverlayAssets.Contract("overlay-geometry.json");
@@ -43,6 +45,7 @@ internal static class OverlayGeometryContracts
         var settings = SettingsGeometry;
         var variables = new Dictionary<string, string>
         {
+            ["--tmr-standings-footer-height"] = Px(overlaySizes.StandingsChromeOnlyFooterHeight),
             ["--tmr-gap-panel-padding-x"] = Px(gap.BrowserPanelPaddingX),
             ["--tmr-gap-panel-padding-y"] = Px(gap.BrowserPanelPaddingY),
             ["--tmr-metric-min-simple-height"] = Px(metrics.MinimumSimpleTelemetryHeight),
@@ -165,6 +168,20 @@ internal static class OverlayGeometryContracts
             ["--tmr-settings-preview-panel-height"] = Px(settings.PreviewPanelHeight),
             ["--tmr-settings-preview-panel-margin-top"] = Px(settings.PreviewPanelMarginTop),
             ["--tmr-settings-support-panel-height"] = Px(settings.SupportPanelHeight),
+            ["--tmr-settings-support-lan-panel-height"] = Px(settings.SupportLanPanelHeight),
+            ["--tmr-settings-support-lan-row-offset-y"] = Px(settings.SupportLanRowOffsetY),
+            ["--tmr-settings-support-lan-url-width"] = Px(settings.SupportLanUrlWidth),
+            ["--tmr-settings-support-lan-toggle-width"] = Px(settings.SupportLanToggleWidth),
+            ["--tmr-settings-support-bridge-column-width"] = Px(settings.SupportBridgeColumnWidth),
+            ["--tmr-settings-support-bridge-column-gap"] = Px(settings.SupportBridgeColumnGap),
+            ["--tmr-settings-support-bridge-row-height"] = Px(settings.SupportBridgeRowHeight),
+            ["--tmr-settings-support-bridge-row-stride"] = Px(settings.SupportBridgeRowStride),
+            ["--tmr-settings-support-bridge-label-width"] = Px(settings.SupportBridgeLabelWidth),
+            ["--tmr-settings-support-bridge-value-width"] = Px(settings.SupportBridgeValueWidth),
+            ["--tmr-settings-support-bridge-error-row-offset-y"] = Px(settings.SupportBridgeErrorRowOffsetY),
+            ["--tmr-settings-support-bridge-description-offset-y"] = Px(settings.SupportBridgeDescriptionOffsetY),
+            ["--tmr-settings-support-bridge-description-line-height"] = Px(settings.SupportBridgeDescriptionLineHeight),
+            ["--tmr-settings-support-bridge-description-line-stride"] = Px(settings.SupportBridgeDescriptionLineStride),
             ["--tmr-settings-overlay-controls-panel-height"] = Px(settings.OverlayControlsPanelHeight),
             ["--tmr-settings-garage-overlay-controls-panel-height"] = Px(settings.GarageOverlayControlsPanelHeight),
             ["--tmr-settings-browser-source-panel-width"] = Px(settings.BrowserSourcePanelWidth),
@@ -237,6 +254,9 @@ internal static class OverlayGeometryContracts
             ["--tmr-settings-matrix-header-height"] = Px(settings.MatrixHeaderHeight),
             ["--tmr-settings-matrix-row-height"] = Px(settings.MatrixRowHeight),
             ["--tmr-settings-matrix-row-gap"] = Px(settings.MatrixRowGap),
+            ["--tmr-settings-chrome-matrix-compact-row-height"] = Px(settings.ChromeMatrixCompactRowHeight),
+            ["--tmr-settings-chrome-matrix-compact-row-gap"] = Px(settings.ChromeMatrixCompactRowGap),
+            ["--tmr-settings-chrome-matrix-compact-check-size"] = Px(settings.ChromeMatrixCompactCheckSize),
             ["--tmr-settings-matrix-panel-bottom-padding"] = Px(settings.MatrixPanelBottomPadding),
             ["--tmr-settings-matrix-column-gap"] = Px(settings.MatrixColumnGap),
             ["--tmr-settings-matrix-check-size"] = Px(settings.MatrixCheckSize),
@@ -386,9 +406,51 @@ internal sealed record OverlayGeometryContract(
     InputStateGeometryContract InputState,
     FlagsGeometryContract Flags,
     CanvasOverlaysGeometryContract CanvasOverlays,
+    TrackMapLapGroupsGeometryContract TrackMapLapGroups,
     SettingsGeometryContract SettingsGeometry,
     OverlaySizesGeometryContract OverlaySizes,
-    TableGeometryContract TableGeometry);
+    TableGeometryContract TableGeometry,
+    PitWallGeometryContract PitWall);
+
+internal sealed record TrackMapLapGroupsGeometryContract(
+    int RowLeft,
+    int RowRight,
+    int LeadRowY,
+    int LappedRowY,
+    int RowPitStripY,
+    int RowSummaryY,
+    int RingCenterX,
+    int RingCenterY,
+    int OuterRadius,
+    int InnerRadius,
+    int RingStartDegrees,
+    int RingSweepDegrees,
+    int RingLegendY,
+    int RingSummaryY,
+    int LabelFontSize,
+    int DetailFontSize,
+    int LabelHeight,
+    int PitStripHeight,
+    int RingPitStripWidth,
+    int RowPitStripWidth,
+    int StartFinishTickRadius,
+    int DistanceTickRadius,
+    int GroupOverlapDistance);
+
+internal sealed record PitWallGeometryContract(
+    int SourceWidth,
+    int SourceHeight,
+    int OuterPadding,
+    int PanelGap,
+    int PanelPadding,
+    int PanelRadius,
+    int MinimumPanelWidth,
+    int TimingRows,
+    int RecentEvents,
+    int WorkspaceColumns,
+    int WorkspaceRowHeight,
+    int WorkspaceMinimumRows,
+    int WorkspaceMaximumRows);
 
 internal sealed record GapGraphGeometryContract(
     float FrameInsetX,
@@ -461,7 +523,13 @@ internal sealed record MetricRowsGeometryContract(
     float MetricGridCellInset,
     float MetricGridCellGap,
     float MetricGridCellMinimumWidth,
-    float MetricGridCellHeight);
+    float MetricGridCellHeight,
+    int MaximumMetricSegmentColumns,
+    int FuelV2ComparisonSegmentCount,
+    int FuelV2WorkbenchWidth,
+    int FuelV2WorkbenchLabelColumnWidth,
+    int FuelV2WorkbenchSegmentedRowHeight,
+    int FuelV2WorkbenchValueSegmentMinimumHeight);
 
 internal sealed record StreamChatGeometryContract(
     float OverlayWidth,
@@ -625,6 +693,12 @@ internal sealed record FlagsGeometryContract(
 internal sealed record CanvasOverlaysGeometryContract(
     int TrackMapWidth,
     int TrackMapHeight,
+    int TrackMapPenaltyBadgeDiameter,
+    int TrackMapPenaltyBadgeGap,
+    int TrackMapPenaltyBadgeFontSize,
+    int TrackMapPitRejoinDiameter,
+    int TrackMapPitRejoinOutlineWidth,
+    int TrackMapPitRejoinRangeWidth,
     int CarRadarWidth,
     int CarRadarHeight,
     int GarageCoverWidth,
@@ -684,6 +758,20 @@ internal sealed record SettingsGeometryContract(
     int PreviewPanelHeight,
     int PreviewPanelMarginTop,
     int SupportPanelHeight,
+    int SupportLanPanelHeight,
+    int SupportLanRowOffsetY,
+    int SupportLanUrlWidth,
+    int SupportLanToggleWidth,
+    int SupportBridgeColumnWidth,
+    int SupportBridgeColumnGap,
+    int SupportBridgeRowHeight,
+    int SupportBridgeRowStride,
+    int SupportBridgeLabelWidth,
+    int SupportBridgeValueWidth,
+    int SupportBridgeErrorRowOffsetY,
+    int SupportBridgeDescriptionOffsetY,
+    int SupportBridgeDescriptionLineHeight,
+    int SupportBridgeDescriptionLineStride,
     int OverlayControlsPanelHeight,
     int GarageOverlayControlsPanelHeight,
     int BrowserSourcePanelWidth,
@@ -852,6 +940,10 @@ internal sealed record SettingsGeometryContract(
     int CompactMatrixHeadingMarginBottom,
     int CompactMatrixLegendGap,
     int CompactMatrixRowHeight,
+    int ChromeMatrixCompactAfterRows,
+    int ChromeMatrixCompactRowHeight,
+    int ChromeMatrixCompactRowGap,
+    int ChromeMatrixCompactCheckSize,
     int ActionButtonMinimumWidth,
     int ActionButtonHeight,
     int ActionButtonGap,
@@ -875,6 +967,11 @@ internal sealed record OverlaySizesGeometryContract(
     int StandingsWidth,
     int StandingsBrowserReviewWidth,
     int StandingsHeight,
+    int StandingsChromeOnlyHeaderHeight,
+    int StandingsChromeOnlyFooterHeight,
+    int StandingsChromeOnlyMinimumWidth,
+    int StandingsChromeOnlyWidthReserve,
+    int StandingsChromeOnlyCharacterWidth,
     int RelativeWidth,
     int RelativeHeight,
     int GapToLeaderWidth,
@@ -905,6 +1002,12 @@ internal sealed record OverlaySizesGeometryContract(
 
 internal sealed record TableGeometryContract(
     int BrowserWidthPadding,
+    int CompactCellMaxWidth,
+    int MediumCellMaxWidth,
+    int CompactCellInsetX,
+    int MediumCellInsetX,
+    int WideCellInsetX,
+    int RightmostCellInsetMin,
     int StandingsClassPositionWidth,
     int StandingsCarNumberWidth,
     int StandingsDriverWidth,
@@ -917,6 +1020,9 @@ internal sealed record TableGeometryContract(
     int RelativeDriverWidth,
     int RelativeDeltaWidth,
     int RelativePitStatusWidth,
+    int PenaltyStatusWidth,
+    int PenaltyStatusMinimumWidth,
+    int PenaltyStatusMaximumWidth,
     int RelativeMinimumHeight,
     int RelativeHeightChrome,
     int RelativeRowHeight,

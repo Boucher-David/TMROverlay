@@ -13,25 +13,34 @@ Use `docs/model-v2-future-branches.md` for session-handoff notes, current model-
 
 ## Current Branch Target
 
-### v1.2.4 - Overlay Visibility And Renderer Parity Stability
+### v1.3.0 - Browser Pit Wall and Overlay Bridge
 
-Status: active implementation on branch `v1.2.4`.
+Status: active implementation on branch `v1.3-overlay-bridge`.
 
 Suggested squash title:
 
 ```text
-[v1.2.4] Stabilize overlay visibility and renderer parity
+[v1.3.0] Launch the browser Pit Wall and add live telemetry debugging
 ```
 
 Suggested squash body:
 
 ```text
-- Centralize the descriptor-owned session visibility rules used by Windows native, localhost/OBS, browser review, and diagnostics, while retaining legacy persisted `ShowIn*` settings as compatible no-op data.
-- Fix browser-review session-content precedence, stale Track Map clearing after an unavailable poll, missing shared geometry variables, and Fuel's blank-header height drift across native and browser surfaces.
-- Preserve browser-visible Standings and Relative row semantics in the native table adapter, including pit rows, pending-grid rows, placeholder slots, and fastest-lap tones.
-- Add focused session-policy, renderer-contract, and native adapter tests; update scenario evidence and settings/Gap logic documentation.
-- User-data compatibility: no durable user-data or raw-capture format changes. Existing settings remain readable without a migration.
+- Open Pit Wall as the default Windows startup surface. Arrange and save race panels in the browser, manage capture and LAN debugging in Setup, and retain remaining Windows controls in the optional desktop workspace.
+- Add a private LAN debug stream with raw iRacing frames, interpreted overlay models, performance, and errors. Preserve raw session context for replay and record post-session processing evidence.
+- Improve standings, relative, gap history, session clocks, track maps, radar, and pit-service displays using live capture and deterministic playback evidence. Add rings and rows map options, pit rejoin, and an opt-in SteamVR Flags pilot.
+- Bring forward opt-in Fuel V2 strategy development with simulation coverage for mixed race lengths, cautions, multiclass pace, different fuel services, and spotter context. Add a competitor strategy layout with observed lap pace, stint history, class gaps, and pit visits.
+- Retain the local Overlay Bridge workbenches and release gates for paired team telemetry. Preserve prior settings, history, and raw-capture formats and keep portable Windows and MSI upgrade checks in CI.
 ```
+
+## Next Planned Milestone
+
+### v1.4.0 - Fuel Calculator V2
+
+The former `v1.3` Fuel V2 implementation is now available for opt-in testing
+on the active development branch. The v1.4 release remains the Fuel V2
+promotion milestone. See [Fuel Calculator V2](docs/fuel-calculator-v2.md) for
+evidence, validation and rollout details.
 
 ## Merged Mainline Milestones
 

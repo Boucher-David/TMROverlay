@@ -5,6 +5,15 @@ import { fileURLToPath } from 'node:url';
 export const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const browserAssetRoot = resolve(repoRoot, 'src/TmrOverlay.App/Overlays/BrowserSources/Assets');
 
+const trackMapLapGroupFixture = JSON.parse(readFileSync(
+  resolve(repoRoot, 'fixtures/screenshot-scenarios/track-map-lap-groups.json'), 'utf8'));
+
+export const trackMapPitRejoinFixture = JSON.parse(readFileSync(
+  resolve(repoRoot, 'fixtures/screenshot-scenarios/track-map-pit-rejoin.json'), 'utf8'));
+
+export const carRaceControlPenaltyFixture = JSON.parse(readFileSync(
+  resolve(repoRoot, 'fixtures/screenshot-scenarios/car-race-control-penalty.json'), 'utf8'));
+
 export const pages = {
   standings: pageDefinition('standings', 'Standings', '/overlays/standings', {
     bodyClass: 'standings-page',
@@ -41,7 +50,7 @@ export const pages = {
     bodyClass: 'input-state-page',
     renderWhenTelemetryUnavailable: true,
     fadeWhenTelemetryUnavailable: true,
-    refreshIntervalMilliseconds: 50,
+    refreshIntervalMilliseconds: 33,
     modelRoute: '/api/overlay-model/input-state',
     settingsRoute: '/api/input-state',
     settingsProperty: 'inputStateSettings'
@@ -72,6 +81,12 @@ export const pages = {
     renderWhenTelemetryUnavailable: true,
     fadeWhenTelemetryUnavailable: true,
     modelRoute: '/api/overlay-model/flags'
+  }),
+  'pit-wall': pageDefinition('pit-wall', 'Pit Wall', '/overlays/pit-wall', {
+    bodyClass: 'pit-wall-page',
+    renderWhenTelemetryUnavailable: true,
+    refreshIntervalMilliseconds: 500,
+    modelRoute: '/api/overlay-model/pit-wall'
   }),
   'garage-cover': pageDefinition('garage-cover', 'Garage Cover', '/overlays/garage-cover', {
     bodyClass: 'garage-cover-page',
@@ -124,6 +139,8 @@ export function renderOverlayIndexHtml(port = 8765) {
     .map((page) => `<a href="${page.route}">${page.title}</a>`)
   ].join('\n');
   return assetText('templates/index.html')
+    .replaceAll('{{INDEX_TITLE}}', 'TMR Browser Review')
+    .replace('{{INDEX_DESCRIPTION}}', 'Review Pit Wall and individual panel renderers on localhost port {{PORT}}.')
     .replace('{{PORT}}', String(port))
     .replace('{{LINKS}}', links)
     .replace('{{INDEX_CSS}}', assetText('styles/index.css'));
@@ -376,7 +393,13 @@ export function renderOverlayHtml(name) {
   const overlayScript = assetText('scripts/overlay-shell.js')
     .replace('{{PAGE_JSON}}', JSON.stringify(page.page))
     .replace('{{GEOMETRY_JSON}}', overlayGeometryJson())
-    .replace('{{MODULE_SCRIPT}}', assetText(`modules/${page.module}.js`));
+    .replace('{{MODULE_SCRIPT}}', assetText(`modules/${page.module}.js`))
+    .replace('{{PIT_WALL_PANELS}}', () => assetText('contracts/pit-wall-panels.json'))
+    .replace('{{PIT_WALL_CONTRACTS}}', () => assetText('scripts/pit-wall-contracts.js'))
+    .replace('{{PIT_WALL_LAYOUT}}', () => assetText('scripts/pit-wall-layout.js'))
+    .replace('{{PIT_WALL_SETUP}}', () => assetText('scripts/pit-wall-setup.js'))
+    .replace('{{PIT_WALL_DIAGNOSTICS}}', () => assetText('scripts/pit-wall-diagnostics.js'))
+    .replace('{{PIT_WALL_COMPETITORS}}', () => assetText('scripts/pit-wall-competitors.js'));
 
   return assetText('templates/overlay.html')
     .replaceAll('{{TITLE}}', page.title)
@@ -415,6 +438,7 @@ function geometryCssVariables() {
     '--tmr-metric-fuel-non-race-height': px(metricRows.fuelNonRaceHeight),
     '--tmr-metric-header-height': px(metricRows.headerChromeHeight),
     '--tmr-metric-footer-height': px(metricRows.footerChromeHeight),
+    '--tmr-standings-footer-height': px(overlaySizes.standingsChromeOnlyFooterHeight),
     '--tmr-metric-body-gap': px(metricRows.bodyGap),
     '--tmr-metric-content-padding-x': px(metricRows.contentPaddingX),
     '--tmr-metric-content-padding-top': px(metricRows.contentPaddingTop),
@@ -449,6 +473,10 @@ function geometryCssVariables() {
     '--tmr-metric-grid-cell-gap': px(metricRows.metricGridCellGap),
     '--tmr-metric-grid-cell-min-width': px(metricRows.metricGridCellMinimumWidth),
     '--tmr-metric-grid-cell-height': px(metricRows.metricGridCellHeight),
+    '--tmr-metric-fuel-v2-workbench-width': px(metricRows.fuelV2WorkbenchWidth),
+    '--tmr-metric-fuel-v2-workbench-label-column-width': px(metricRows.fuelV2WorkbenchLabelColumnWidth),
+    '--tmr-metric-fuel-v2-workbench-segmented-row-height': px(metricRows.fuelV2WorkbenchSegmentedRowHeight),
+    '--tmr-metric-fuel-v2-workbench-value-segment-minimum-height': px(metricRows.fuelV2WorkbenchValueSegmentMinimumHeight),
     '--tmr-stream-chat-overlay-width': px(streamChat.overlayWidth),
     '--tmr-stream-chat-overlay-height': px(streamChat.overlayHeight),
     '--tmr-stream-chat-header-height': px(streamChat.headerHeight),
@@ -598,10 +626,24 @@ function settingsAppConfig({ previewMode = 'off', selectedTab = 'general', selec
       canCheckUpdates: reviewState?.support?.canCheckUpdates ?? true,
       canInstallUpdate: reviewState?.support?.canInstallUpdate ?? false,
       canRestartUpdate: reviewState?.support?.canRestartUpdate ?? false,
-      updatePendingRestart: reviewState?.support?.updatePendingRestart ?? false
+      updatePendingRestart: reviewState?.support?.updatePendingRestart ?? false,
+      bridge: reviewState?.support?.bridge ?? unavailableOverlayBridgeReviewState()
     },
     sessionLabels: ['Practice', 'Qualifying', 'Race'],
+    pitWallRoute: browserOverlayPage('pit-wall').route,
     overlays: settingsAppOverlays(reviewState, normalizedPreviewMode)
+  };
+}
+
+function unavailableOverlayBridgeReviewState() {
+  return {
+    availability: 'Unavailable',
+    enabled: false,
+    pairingTransport: 'Not started — transport not implemented',
+    schema: 'Not available',
+    connectedPairedClients: '0 connected',
+    latestFrameAge: 'No frames',
+    lastSafeError: 'None reported'
   };
 }
 
@@ -646,6 +688,7 @@ function settingsOverlayDefinition(id, reviewState = null, previewMode = 'off') 
     opacityPercent: overlayState.opacityPercent ?? (id === 'track-map' ? 0 : 100),
     showScale: true,
     showOpacity: !noOpacity,
+    trackMapMode: overlayState.trackMapMode || 'Track',
     showSessionFilters: !noSessionFilters && id !== 'garage-cover',
     supportsChrome,
     content: overlayState.content || {},
@@ -677,14 +720,31 @@ function settingsOverlayDefinition(id, reviewState = null, previewMode = 'off') 
   };
 }
 
-function settingsHeaderRows(id) {
-  return ['standings', 'relative', 'fuel-calculator', 'gap-to-leader', 'session-weather', 'pit-service'].includes(id)
-    ? ['Time remaining']
-    : [];
+export const sdkChromeOptions = {
+  header: [
+    ['session-type', 'Session type'], ['race-length', 'Race length'], ['laps-remaining', 'Laps remaining'],
+    ['track-name', 'Track name'], ['weather', 'Weather'], ['track-temperature', 'Track temperature'],
+    ['air-temperature', 'Air temperature'], ['rain', 'Rain'], ['wind', 'Wind'], ['track-usage', 'Track usage'],
+    ['sim-clock', 'Sim clock'], ['local-clock', 'Local clock'], ['fuel-selected', 'Fuel selected']
+  ],
+  footer: [
+    ['last-lap', 'Last lap'], ['best-lap', 'Best lap'], ['last-3-laps', 'Last 3 laps'],
+    ['session-fastest', 'Session fastest'], ['session-best-delta', 'Live delta to session best'], ['incidents', 'Incidents'], ['fuel-selected', 'Fuel selected']
+  ]
+};
+
+function supportsSdkChrome(id) {
+  return ['standings', 'relative', 'fuel-calculator', 'gap-to-leader', 'session-weather', 'pit-service'].includes(id);
 }
 
-function settingsFooterRows(_id) {
-  return [];
+function settingsHeaderRows(id) {
+  if (!supportsSdkChrome(id)) return [];
+  return ['Time remaining', ...(id === 'standings' ? ['Lap progress'] : []), ...sdkChromeOptions.header.map(([, label]) => label)];
+}
+
+function settingsFooterRows(id) {
+  if (!supportsSdkChrome(id)) return [];
+  return [...(['standings', 'relative'].includes(id) ? ['Focus lap times'] : []), ...sdkChromeOptions.footer.map(([, label]) => label)];
 }
 
 function providerLabelFromState(provider) {
@@ -921,13 +981,15 @@ function tableColumnWidths(id) {
       'Previous interval': tableGeometryNumber('standingsPreviousIntervalWidth', 60),
       'Fastest lap': tableGeometryNumber('standingsFastestLapWidth', 70),
       'Last lap': tableGeometryNumber('standingsLastLapWidth', 70),
-      'Pit status': tableGeometryNumber('standingsPitStatusWidth', 48)
+      'Pit status': tableGeometryNumber('standingsPitStatusWidth', 48),
+      Penalty: tableGeometryNumber('penaltyStatusWidth', 108)
     },
     relative: {
       'Relative position': tableGeometryNumber('relativePositionWidth', 48),
       Driver: tableGeometryNumber('relativeDriverWidth', 240),
       'Relative delta': tableGeometryNumber('relativeDeltaWidth', 70),
-      'Pit status': tableGeometryNumber('relativePitStatusWidth', 48)
+      'Pit status': tableGeometryNumber('relativePitStatusWidth', 48),
+      Penalty: tableGeometryNumber('penaltyStatusWidth', 108)
     }
   }[id] || {};
 }
@@ -1138,14 +1200,17 @@ function settingsContentRows(id, overlayState = {}) {
         enabled('Previous interval'),
         enabled('Fastest lap'),
         enabled('Last lap'),
-        enabled('Pit status')
+        enabled('Pit status'),
+        enabled('Penalty', false),
+        enabled('Class strength of field', false)
       ];
     case 'relative':
       return [
         enabled('Relative position'),
         enabled('Driver'),
         enabled('Relative delta'),
-        enabled('Pit status', false)
+        enabled('Pit status', false),
+        enabled('Penalty', false)
       ];
     case 'gap-to-leader':
       return [
@@ -1165,11 +1230,13 @@ function settingsContentRows(id, overlayState = {}) {
         enabled('Fuel', true, { key: 'fuel-calculator.race.fuel.enabled' }),
         enabled('Stint targets', true, { key: 'fuel-calculator.race.stint-targets.enabled' }),
         enabled('Fuel range', true, { key: 'fuel-calculator.range.fuel.enabled' }),
-        enabled('Fuel usage', true, { key: 'fuel-calculator.usage.enabled' })
+        enabled('Fuel usage', true, { key: 'fuel-calculator.usage.enabled' }),
+        enabled('Model readiness', true, { key: 'fuel-calculator.model-readiness.enabled' })
       ];
     case 'track-map':
       return [
-        enabled('Sector boundaries')
+        enabled('Sector boundaries'),
+        enabled('Penalty badges', false)
       ];
     case 'stream-chat':
       return [
@@ -1196,6 +1263,11 @@ function settingsContentRows(id, overlayState = {}) {
         enabled('Speed')
       ];
     case 'car-radar':
+      return [];
+    case 'garage-cover':
+      // Garage Cover's image/preview controls are general browser-source
+      // controls, not a renderable content matrix. Do not surface a fake
+      // toggle that cannot alter the model.
       return [];
     case 'flags':
       return [
@@ -1291,14 +1363,17 @@ function settingsContentOptionKey(id, label) {
       'Previous interval': 'standings.content.standings.interval.enabled',
       'Fastest lap': 'standings.content.standings.fastest-lap.enabled',
       'Last lap': 'standings.content.standings.last-lap.enabled',
+      Penalty: 'standings.content.standings.penalty.enabled',
       'Pit status': 'standings.content.standings.pit.enabled',
       'Multiclass sections': 'standings.class-separators.enabled',
-      'Class separators': 'standings.class-separators.enabled'
+      'Class separators': 'standings.class-separators.enabled',
+      'Class strength of field': 'standings.class-strength-of-field.enabled'
     },
     relative: {
       'Relative position': 'relative.content.relative.position.enabled',
       Driver: 'relative.content.relative.driver.enabled',
       'Relative delta': 'relative.content.relative.gap.enabled',
+      Penalty: 'relative.content.relative.penalty.enabled',
       'Pit status': 'relative.content.relative.pit.enabled'
     },
     'fuel-calculator': {
@@ -1306,10 +1381,12 @@ function settingsContentOptionKey(id, label) {
       Fuel: 'fuel-calculator.race.fuel.enabled',
       'Stint targets': 'fuel-calculator.race.stint-targets.enabled',
       'Fuel range': 'fuel-calculator.range.fuel.enabled',
-      'Fuel usage': 'fuel-calculator.usage.enabled'
+      'Fuel usage': 'fuel-calculator.usage.enabled',
+      'Model readiness': 'fuel-calculator.model-readiness.enabled'
     },
     'track-map': {
       'Sector boundaries': 'track-map.sector-boundaries.enabled',
+      'Penalty badges': 'track-map.penalty-badges.enabled',
       'Local map building': 'track-map.build-from-telemetry'
     },
     'input-state': {
@@ -1465,6 +1542,9 @@ function defaultDisplayModel(page, live, settings) {
     case 'flags':
       model = flagsDisplayModel(page, live, settings);
       break;
+    case 'pit-wall':
+      model = pitWallReviewModel('waiting');
+      break;
     case 'garage-cover':
       model = garageCoverDisplayModel(page, live, settings);
       break;
@@ -1480,6 +1560,63 @@ function defaultDisplayModel(page, live, settings) {
   }
 
   return withBrowserRootOpacity(model, page.page.id, settings);
+}
+
+export function pitWallReviewModel(variant = 'current', competitorCar = 10, competitorPage = 0) {
+  const delayed = variant === 'delayed';
+  const waiting = variant === 'waiting' || variant === 'competitors-waiting';
+  const hasTiming = !delayed && !waiting;
+  const status = delayed ? 'Timing delayed' : waiting ? 'Waiting for iRacing' : 'Timing current';
+  const timing = hasTiming ? [
+    { carIdx: 21, carNumber: '12', driverName: 'Maya Lee', carClass: 1, className: 'GTP', overallPosition: 1, classPosition: 1, classGapSeconds: 0, lastLapSeconds: 71.214, completedLaps: 26, onPitRoad: false },
+    { carIdx: 5, carNumber: '88', driverName: 'Eli Ward', carClass: 2, className: 'GT3', overallPosition: 2, classPosition: 1, classGapSeconds: 0, lastLapSeconds: 79.512, completedLaps: 24, onPitRoad: true },
+    { carIdx: 10, carNumber: '46', driverName: 'Noor Evans', carClass: 2, className: 'GT3', overallPosition: 3, classPosition: 2, classGapSeconds: 2.8, lastLapSeconds: 79.851, completedLaps: 24, onPitRoad: false },
+    { carIdx: 32, carNumber: '93', driverName: 'Luca Romano', carClass: 2, className: 'GT3', overallPosition: 4, classPosition: 3, classGapLaps: 1, lastLapSeconds: 80.053, completedLaps: 23, onPitRoad: false }
+  ] : [];
+  return {
+    overlayId: 'pit-wall', title: 'Pit Wall', status, source: 'iRacing session telemetry', bodyKind: 'pit-wall',
+    columns: [], rows: [], metrics: [], points: [], headerItems: [], shouldRender: true, rootOpacity: 1,
+    pitWall: {
+      sessionKey: 'fixture-pit-wall', status, unitSystem: 'Metric', telemetryAgeSeconds: delayed ? 8 : waiting ? null : 0.2,
+      session: hasTiming ? { name: 'Race', track: 'Road Atlanta', elapsedSeconds: 2120, timeRemainingSeconds: 1480, phase: 'Racing', flags: 'Green', surface: variant === 'tire-decision' ? 'Lightly wet' : 'Dry' } : null,
+      teamCarIdx: hasTiming ? 10 : null,
+      cameraCarIdx: hasTiming ? variant === 'spectator' ? 21 : 10 : null,
+      rosterCount: timing.length,
+      teamCarNumber: hasTiming ? '46' : null,
+      teamDriverName: hasTiming ? 'Noor Evans' : null,
+      timing,
+      ...(variant === 'competitors' ? { competitorStrategy: pitWallCompetitorFixture(timing, competitorCar, competitorPage) } : {}),
+      ...(variant === 'tire-decision' ? { tireCrossover: {
+        status: 'Wet stop favored now', evidence: 'observed_pace', surfaceTrend: 'wetting',
+        wetMinusSlickSeconds: -3.5, netSecondsSaved: 9, actionRecommended: true,
+        reason: 'compared_with_staying_out'
+      } } : {}),
+      localCar: hasTiming && variant !== 'spectator' ? {
+        carIdx: 10, fuelLiters: 42, measuredBurnLitersPerLap: 3.2, inService: false,
+        requestedFuelLiters: 25, requestedTires: 4, fastRepairRequested: false
+      } : null
+    }
+  };
+}
+
+function pitWallCompetitorFixture(timing, requestedCar, requestedPage) {
+  const carIdx = timing.find(row => row.carIdx === requestedCar)?.carIdx ?? 10;
+  const pages = carIdx === 10 ? 2 : 1;
+  const page = Math.max(0, Math.min(pages - 1, requestedPage || 0));
+  const laps = [24, 23, 22, 21].map((lap, i) => ({ kind: 'lap', lap, sessionSeconds: 2100 - i * 79.8,
+    classPosition: 2, lapSeconds: 79.8 + i / 10, caution: i === 2 }));
+  const visit = { kind: 'pit-visit', lap: 20, sessionSeconds: 1775, entrySeconds: 1710, laneSeconds: 65,
+    stallSeconds: 36, classPosition: 2 };
+  const gap = { kind: 'coverage-gap', lap: 23, sessionSeconds: 2005, classPosition: 3 };
+  const field = timing.map(row => ({ carIdx: row.carIdx, current: row.carIdx !== 32,
+    onPitRoad: row.carIdx === 32 ? null : row.onPitRoad, observedStintLaps: row.carIdx === 10 ? 4 : 0,
+    stintSeconds: row.carIdx === 10 ? 345 : null, observedEntries: row.carIdx === 10 || row.carIdx === 5 ? 1 : 0,
+    completeVisits: row.carIdx === 10 ? 1 : 0, coverageGaps: row.carIdx === 32 ? 1 : 0 }));
+  return { epoch: 1, sessionSeconds: 2120, field,
+    timeline: { carIdx, page, pages, observedGreenSeconds: carIdx === 10 ? 270 : 0,
+      observedCautionSeconds: carIdx === 10 ? 75 : 0, pitSeenSinceSeconds: carIdx === 5 ? 2108 : null,
+      events: carIdx === 10 ? page === 0 ? [...laps, visit] : [{ ...visit, kind: 'pit-exit-only', sessionSeconds: 410,
+        entrySeconds: null, laneSeconds: null, stallSeconds: null, lap: 4 }] : carIdx === 32 ? [gap] : [] } };
 }
 
 function withBrowserRootOpacity(model, overlayId, settings = {}) {
@@ -1620,7 +1757,9 @@ function fuelLocalContext(live) {
 }
 
 function validCarIdx(value) {
-  return Number.isInteger(value) && value >= 0 && value < 64 ? value : null;
+  // The normalized native model has already checked the session's dynamic
+  // CarIdx schema bound. Browser review must not reapply the legacy 64 limit.
+  return Number.isInteger(value) && value >= 0 ? value : null;
 }
 
 function isPitRoadTrackSurface(value) {
@@ -2206,7 +2345,7 @@ function inputStateDisplayModel(page, live, settings) {
       hasGraph,
       hasRail,
       hasContent,
-      sampleIntervalMilliseconds: 50,
+      sampleIntervalMilliseconds: 33,
       maximumTracePoints: 180,
       tracePointCount: trace.length,
       trace
@@ -2845,11 +2984,19 @@ function rgba(red, green, blue, alpha) {
 }
 
 function trackMapDisplayModel(page, live, settings) {
+  const mode = String(settings?.trackMapSettings?.mode || '').toLowerCase();
+  if (mode === 'rings' || mode === 'rows') {
+    return alternateTrackMapDisplayModel(page, live, settings, mode);
+  }
+
   const includeUserMaps = settings?.trackMapSettings?.includeUserMaps ?? settings?.includeUserMaps ?? true;
   const hasGeneratedTrackMap = hasGeneratedTrackMapAsset(settings?.trackMap);
-  const renderModel = trackMapRenderModel(live, settings);
+  const renderModel = trackMapPenaltyFixture(trackMapRenderModel(live, settings), settings);
   const markers = trackMapMarkers(live);
   const telemetryAvailable = telemetryIsAvailable(live);
+  if (telemetryAvailable && settings?.trackMapSettings?.showFixturePitRejoin) {
+    renderModel.pitRejoin = trackMapPitRejoinFixture;
+  }
   const hasMarkers = renderModel.markers.length > 0;
   const shouldRender = telemetryAvailable && renderModel.primitives.length > 0;
   return {
@@ -2875,6 +3022,49 @@ function trackMapDisplayModel(page, live, settings) {
       includeUserMaps,
       renderModel
     }
+  };
+}
+
+function alternateTrackMapDisplayModel(page, live, settings, mode) {
+  // Browser review displays synthetic model data. The drawing payload in this fixture
+  // comes from the same C# TrackMapRenderModel used by Windows and localhost/OBS.
+  const fixture = trackMapLapGroupFixture.cases[settings.trackMapSettings.lapGroupsFixture || 'populated'];
+  const available = telemetryIsAvailable(live);
+  const renderModel = trackMapPenaltyFixture(fixture.renderModels[mode], settings);
+  const map = available
+    ? { lapGroups: fixture.lapGroups, renderModel }
+    : { renderModel: { ...renderModel, isAvailable: false, primitives: [], markers: [], labels: [] } };
+  return {
+    ...emptyDisplayModel(page.page.id, page.title),
+    status: !available ? 'waiting for telemetry' : fixture.lapGroups.state === 'ready' ? 'live' : 'waiting for lap groups',
+    source: available ? 'source: synthetic lap-group fixture' : 'source: waiting',
+    bodyKind: 'track-map',
+    shouldRender: available,
+    trackMap: map
+  };
+}
+
+function trackMapPenaltyFixture(renderModel, settings) {
+  if (!settings?.trackMapSettings?.showFixturePenalty) return renderModel;
+
+  const penalty = carRaceControlPenaltyFixture;
+  const geometry = overlayGeometry().canvasOverlays;
+  return {
+    ...renderModel,
+    markers: renderModel.markers.map(marker => marker.carIdx !== penalty.carIdx ? marker : {
+      ...marker,
+      penaltyBadge: {
+        penalty,
+        bounds: {
+          x: marker.x + marker.radius + geometry.trackMapPenaltyBadgeGap,
+          y: marker.y - geometry.trackMapPenaltyBadgeDiameter,
+          width: geometry.trackMapPenaltyBadgeDiameter,
+          height: geometry.trackMapPenaltyBadgeDiameter
+        },
+        fontSize: geometry.trackMapPenaltyBadgeFontSize,
+        fill: rgba(157, 24, 35, 255)
+      }
+    })
   };
 }
 

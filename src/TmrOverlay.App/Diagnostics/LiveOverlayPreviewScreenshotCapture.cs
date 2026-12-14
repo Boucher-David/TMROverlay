@@ -237,7 +237,7 @@ internal static class LiveOverlayPreviewScreenshotCapture
             sessionKind: request.Mode);
         if (request.Spec.Kind == DesignV2LiveOverlayKind.CarRadar)
         {
-            form.SetSettingsPreviewVisible(true);
+            form.SetRadarFixturePreviewVisible();
         }
 
         return form;

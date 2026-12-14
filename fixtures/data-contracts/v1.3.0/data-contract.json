@@ -1,0 +1,44 @@
+{
+  "contractSnapshotVersion": 1,
+  "release": "v1.3.0",
+  "productVersion": "1.3.0",
+  "snapshotPurpose": "Session-history recovery and Fuel V2 compatibility, plus the Overlay Bridge public-only room-authority baseline.",
+  "durableContracts": {
+    "sessionHistory": {
+      "aggregateVersion": 4,
+      "schemaPath": "schemas/history.txt",
+      "currentReader": "SessionHistoryQueryService and SessionHistoryStore",
+      "migrationRule": "Version 3 remains readable. The next aggregate write carries forward any legacy cutoff and atomically records the aggregate with source capture receipts. A rebuild from complete summaries records their source IDs."
+    },
+    "fuelV2History": {
+      "manifestVersion": 3,
+      "summaryVersion": 5,
+      "aggregateVersion": 2,
+      "importModelVersion": 5,
+      "captureFormatVersion": 5,
+      "sampleRoot": "history/fuel-v2",
+      "currentReader": "FuelV2HistoryImporter and FuelV2HistoryStore",
+      "migrationRule": "Format-5 sidecars add the public WeekendInfo.DCRuleSet identity to the classified session scope. Format 4 already adds entry/exit exact tire-counter snapshots and deltas to stationary-service observations while retaining pit-lane windows. Formats 2 through 4 remain readable: only format 4+ can prove exact executed tire shapes when iRacing exposes the corner counters, and only a recognized DCRuleSet may qualify later timing calibration. The v1.2.3 snapshot proves the separate format-1 reader: legacy summaries remain readable as legacy-unclassified diagnostics and never contribute to classified aggregates.",
+      "sampleFiles": [
+        "manifest.json",
+        "cars/car-id-1/tracks/track-id-2-config-46756c6c/sessions/race/summaries/sha256-v130-example.json",
+        "cars/car-id-1/tracks/track-id-2-config-46756c6c/sessions/race/aggregate.json"
+      ]
+    },
+    "overlayBridgeRoomAuthority": {
+      "formatVersion": 1,
+      "samplePath": "overlay-bridge/room-authority.json",
+      "currentReader": "OverlayBridgeRoomAuthorityStore and OverlayBridgeDurableRoomAuthority",
+      "migrationRule": "Missing state is a pre-v1.3 room that has not been created. Known format-1 state must exactly rehydrate its canonical signed policy, owner SPKI trust anchor, matching membership/revocation summaries, and equal current/highest policy epoch. Unknown future formats and invalid state are left untouched and fail closed.",
+      "privacyRule": "The document may contain public SPKIs, SPKI hashes, signed canonical policy bytes/signatures, membership, and revocation state. It must not contain a private key, invite token, certificate private material, telemetry, race history, or relay packet."
+    }
+  },
+  "requiredValidation": [
+    "A version-3 aggregate with missing source summaries retains its totals on write and across repeated startup maintenance and recovery.",
+    "An interrupted history contribution is applied exactly once even after a later capture saves.",
+    "Current reader loads and verifies the frozen public-only authority sample with its Owner SPKI trust anchor.",
+    "Restart recovery restores the current policy epoch and rejects older signed policy state.",
+    "Malformed and unknown future authority files remain untouched and fail closed.",
+    "Persistence failures roll in-memory membership/revocation state back to the last durable signed authority."
+  ]
+}

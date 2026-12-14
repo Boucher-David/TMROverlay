@@ -74,7 +74,7 @@ public sealed class OverlayBehaviorDescriptorContractTests
         Assert.Equal(OverlaySessionPolicy.KnownSessionRequired, flags.SessionPolicy);
 
         Assert.True(OverlayBehaviorDescriptorCatalog.TryGet("relative", out var relative));
-        Assert.Equal(OverlaySessionPolicy.QualifyingUnsupported, relative.SessionPolicy);
+        Assert.Equal(OverlaySessionPolicy.OpenQualifyingOnly, relative.SessionPolicy);
 
         Assert.True(OverlayBehaviorDescriptorCatalog.TryGet("garage-cover", out var garageCover));
         Assert.Equal(OverlaySurfaceSupport.NotApplicable, garageCover.WindowsNative);

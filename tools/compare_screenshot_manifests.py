@@ -16,6 +16,7 @@ from validate_overlay_screenshots import (
     BROWSER_REVIEW_OVERLAY_IDS,
     BROWSER_REVIEW_SETTINGS_COMPONENT_PNGS,
     LOCALHOST_OVERLAY_ALIASES,
+    PIT_WALL_SCREENSHOT_VARIANTS,
     WEB_NATIVE_PREVIEW_SIZE_PARITY_EXEMPT_OVERLAYS,
     WEB_NATIVE_VARIANT_SIZE_PARITY_EXEMPTIONS,
     WEB_OVERLAY_VARIANT_EXPECTED_SIZE_EXEMPTIONS,
@@ -31,6 +32,7 @@ from validate_overlay_screenshots import (
     settings_regions_for_overlay,
     settings_tab_screenshot_path,
     settings_update_screenshot_path,
+    validate_pit_wall_manifest,
     web_overlay_alias_screenshot_path,
     web_overlay_screenshot_path,
     web_overlay_variant_manifest_path_map,
@@ -189,7 +191,8 @@ def compare_browser_and_localhost(
             stats,
             strict_geometry=True,
         )
-        for mode in preview_modes_for_overlay(overlay_id):
+        variants = PIT_WALL_SCREENSHOT_VARIANTS if overlay_id == "pit-wall" else preview_modes_for_overlay(overlay_id)
+        for mode in variants:
             browser_path = web_overlay_screenshot_path("browser-overlays", overlay_id, mode)
             localhost_path = web_overlay_screenshot_path("localhost-overlays", overlay_id, mode)
             compare_pair(
@@ -334,10 +337,14 @@ def compare_pair(
     if compare_size:
         compare_image_size(context, left, right, failures, stats)
     compare_common_overlay_fields(context, body_kind, left, right, failures, stats)
-    compare_effective_settings_evidence(context, body_kind, left, right, failures, stats)
     if is_web_overlay_path(left_path) and is_web_overlay_path(right_path):
         compare_runtime_asset_evidence(context, left.get("runtimeAssets"), right.get("runtimeAssets"), failures, stats)
 
+    if left.get("overlayId") == right.get("overlayId") == "pit-wall":
+        compare_pit_wall_evidence(context, left_path, left, right_path, right, failures, stats)
+        return
+
+    compare_effective_settings_evidence(context, body_kind, left, right, failures, stats)
     left_model = left.get("modelEvidence")
     right_model = right.get("modelEvidence")
     if not isinstance(left_model, dict) or not isinstance(right_model, dict):
@@ -364,6 +371,25 @@ def compare_pair(
     )
     if semantic_checks:
         compare_overlay_semantics(context, overlay_id, body_kind, left, right, failures, stats)
+
+
+def compare_pit_wall_evidence(
+    context: str,
+    left_path: str,
+    left: dict[str, Any],
+    right_path: str,
+    right: dict[str, Any],
+    failures: list[str],
+    stats: ComparisonStats,
+) -> None:
+    validate_pit_wall_manifest(left_path, left, failures)
+    validate_pit_wall_manifest(right_path, right, failures)
+    left_evidence = typed_dict(left.get("pitWallEvidence"))
+    right_evidence = typed_dict(right.get("pitWallEvidence"))
+    for field in ("team", "pit", "pinnedCar", "tireDecisionVisible", "tireStopRecommended", "tireDecision", "tireEvidence"):
+        compare_field(
+            context, f"pitWallEvidence.{field}", left_evidence.get(field), right_evidence.get(field), failures, stats
+        )
 
 
 def compare_image_size(
@@ -1766,7 +1792,16 @@ def compare_vector_items(
         for field in item_fields:
             compare_field(context, f"{body_kind}.items[{index}].{field}", left_item.get(field), right_item.get(field), failures, stats)
         for field in ("strokeWidth", "alertRingStrokeWidth"):
-            compare_numeric(context, f"{body_kind}.items[{index}].{field}", left_item.get(field), right_item.get(field), failures, stats, tolerance=0.35)
+            left_width = left_item.get(field)
+            right_width = right_item.get(field)
+            if field == "alertRingStrokeWidth" and all(
+                item.get("alertRingBounds") is None and item.get("alertRingStroke") is None
+                for item in (left_item, right_item)
+            ):
+                # A renderer may omit the width of an undrawn alert outline.
+                left_width = 0 if left_width is None else left_width
+                right_width = 0 if right_width is None else right_width
+            compare_numeric(context, f"{body_kind}.items[{index}].{field}", left_width, right_width, failures, stats, tolerance=0.35)
         for field in ("fill", "stroke", "labelColor", "alertRingStroke"):
             compare_color_field(context, f"{body_kind}.items[{index}].{field}", left_item.get(field), right_item.get(field), failures, stats)
         compare_rect(context, f"{body_kind}.items[{index}].bounds", left_item.get("bounds"), right_item.get("bounds"), failures, stats, tolerance=tolerance)

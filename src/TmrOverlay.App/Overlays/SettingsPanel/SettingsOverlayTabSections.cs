@@ -16,7 +16,39 @@ internal static class SettingsOverlayTabSections
         string TestKey,
         string PracticeKey,
         string QualifyingKey,
-        string RaceKey);
+        string RaceKey,
+        bool DefaultEnabled = true);
+
+    private static readonly OverlayChromeSettingsRow TimeRemaining = new(
+        "Time remaining", OverlayOptionKeys.ChromeHeaderTimeRemainingTest, OverlayOptionKeys.ChromeHeaderTimeRemainingPractice,
+        OverlayOptionKeys.ChromeHeaderTimeRemainingQualifying, OverlayOptionKeys.ChromeHeaderTimeRemainingRace);
+
+    private static readonly OverlayChromeSettingsRow LapProgress = new(
+        "Lap progress", OverlayOptionKeys.ChromeHeaderLapProgressTest, OverlayOptionKeys.ChromeHeaderLapProgressPractice,
+        OverlayOptionKeys.ChromeHeaderLapProgressQualifying, OverlayOptionKeys.ChromeHeaderLapProgressRace, DefaultEnabled: false);
+
+    private static readonly OverlayChromeSettingsRow FocusLapTimes = new(
+        "Focus lap times", OverlayOptionKeys.ChromeFooterFocusLapTimesTest, OverlayOptionKeys.ChromeFooterFocusLapTimesPractice,
+        OverlayOptionKeys.ChromeFooterFocusLapTimesQualifying, OverlayOptionKeys.ChromeFooterFocusLapTimesRace, DefaultEnabled: false);
+
+    private static readonly OverlayChromeSettingsRow[] SdkHeaderRows = SdkRows("header");
+    private static readonly OverlayChromeSettingsRow[] SdkFooterRows = SdkRows("footer");
+
+    public static IReadOnlyList<OverlayChromeSettingsRow> HeaderChromeRowsFor(string overlayId) =>
+        overlayId == "standings" ? [TimeRemaining, LapProgress, .. SdkHeaderRows]
+        : OverlayChromeSettings.SupportsSdkChrome(overlayId) ? [TimeRemaining, .. SdkHeaderRows]
+        : [];
+
+    public static IReadOnlyList<OverlayChromeSettingsRow> FooterChromeRowsFor(string overlayId) =>
+        overlayId is "relative" or "standings" ? [FocusLapTimes, .. SdkFooterRows]
+        : OverlayChromeSettings.SupportsSdkChrome(overlayId) ? SdkFooterRows
+        : [];
+
+    private static OverlayChromeSettingsRow[] SdkRows(string area) => OverlayChromeSettings.SdkOptions
+        .Where(option => option.Area == area)
+        .Select(option => new OverlayChromeSettingsRow(option.Label,
+            option.Key("test"), option.Key("practice"), option.Key("qualifying"), option.Key("race"), DefaultEnabled: false))
+        .ToArray();
 
     private sealed record BrowserSizeReadoutBinding(
         OverlayDefinition Definition,

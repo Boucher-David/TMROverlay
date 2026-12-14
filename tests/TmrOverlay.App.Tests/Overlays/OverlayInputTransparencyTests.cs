@@ -21,12 +21,15 @@ namespace TmrOverlay.App.Tests.Overlays;
 public sealed class OverlayInputTransparencyTests
 {
     [Fact]
-    public void RadarSettingsPreview_RequiresActiveSettingsWindow()
+    public void RadarSettingsPreview_RendersSyntheticCarsWithoutEnablingTheOverlay()
     {
-        Assert.True(OverlayManager.ShouldShowRadarSettingsPreview("car-radar", settingsWindowActiveAndVisible: true, radarOverlayEnabled: true));
-        Assert.False(OverlayManager.ShouldShowRadarSettingsPreview("car-radar", settingsWindowActiveAndVisible: false, radarOverlayEnabled: true));
-        Assert.False(OverlayManager.ShouldShowRadarSettingsPreview("standings", settingsWindowActiveAndVisible: true, radarOverlayEnabled: true));
-        Assert.False(OverlayManager.ShouldShowRadarSettingsPreview("car-radar", settingsWindowActiveAndVisible: true, radarOverlayEnabled: false));
+        var settings = new OverlaySettings { Id = "car-radar", Enabled = false };
+        var preview = CarRadarSettingsPreview.Create(settings);
+
+        Assert.True(preview.ShouldRender);
+        Assert.False(settings.Enabled);
+        Assert.Contains(preview.Cars, car => car.Kind == "side-left");
+        Assert.Contains(preview.Cars, car => car.Kind == "side-right");
     }
 
     [Fact]
@@ -43,6 +46,23 @@ public sealed class OverlayInputTransparencyTests
         Assert.False(DesignV2LiveOverlayForm.IsInputTransparentKind(DesignV2LiveOverlayKind.Relative));
         Assert.False(DesignV2LiveOverlayForm.IsInputTransparentKind(DesignV2LiveOverlayKind.TrackMap));
         Assert.False(DesignV2LiveOverlayForm.IsInputTransparentKind(DesignV2LiveOverlayKind.GapToLeader));
+    }
+
+    [Fact]
+    public void FuelV2DeveloperGate_UsesTheSectionedDesignV2NativeRendererEvenWhenLegacyIsSelected()
+    {
+        Assert.True(OverlayManager.ShouldUseDesignV2Renderer(
+            useDesignV2LiveOverlays: false,
+            kind: DesignV2LiveOverlayKind.FuelCalculator,
+            fuelV2OverlayEnabled: true));
+        Assert.False(OverlayManager.ShouldUseDesignV2Renderer(
+            useDesignV2LiveOverlays: false,
+            kind: DesignV2LiveOverlayKind.PitService,
+            fuelV2OverlayEnabled: true));
+        Assert.True(OverlayManager.ShouldUseDesignV2Renderer(
+            useDesignV2LiveOverlays: true,
+            kind: DesignV2LiveOverlayKind.PitService,
+            fuelV2OverlayEnabled: false));
     }
 
     [Fact]

@@ -6,6 +6,7 @@ using Velopack;
 using TmrOverlay.Core.AppInfo;
 using TmrOverlay.App.Analysis;
 using TmrOverlay.App.Diagnostics;
+using TmrOverlay.App.Diagnostics.Lan;
 using TmrOverlay.App.Events;
 using TmrOverlay.App.History;
 using TmrOverlay.App.Installation;
@@ -13,8 +14,11 @@ using TmrOverlay.App.Localhost;
 using TmrOverlay.App.Logging;
 using TmrOverlay.App.Overlays;
 using TmrOverlay.App.Overlays.BrowserSources;
+using TmrOverlay.App.Overlays.FuelCalculator;
+using TmrOverlay.App.Overlays.SteamVr;
 using TmrOverlay.App.Overlays.StreamChat;
 using TmrOverlay.App.Overlays.Styling;
+using TmrOverlay.App.OverlayBridge;
 using TmrOverlay.App.Performance;
 using TmrOverlay.App.Replay;
 using TmrOverlay.App.Retention;
@@ -33,8 +37,14 @@ namespace TmrOverlay.App;
 internal static class Program
 {
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
+        if (args is [SteamVrFlagsWorker.Argument])
+        {
+            Environment.ExitCode = (int)SteamVrFlagsWorker.RunAsync().GetAwaiter().GetResult();
+            return;
+        }
+
         VelopackApp.Build()
             .SetAutoApplyOnStartup(false)
             .OnBeforeUninstallFastCallback(_ => InstallerCleanup.RemoveUserDataForUninstall())
@@ -146,6 +156,7 @@ internal static class Program
                 services.AddSingleton(LiveModelParityOptions.FromConfiguration(context.Configuration));
                 services.AddSingleton(LiveOverlayDiagnosticsOptions.FromConfiguration(context.Configuration));
                 services.AddSingleton(FuelV2CaptureOptions.FromConfiguration(context.Configuration));
+                services.AddSingleton(FuelV2OverlayOptions.FromConfiguration(context.Configuration));
                 services.AddSingleton(LiveOverlayWindowCaptureOptions.FromConfiguration(context.Configuration));
                 services.AddSingleton(IbtAnalysisOptions.FromConfiguration(context.Configuration));
                 services.AddSingleton(PostRaceAnalysisOptions.FromConfiguration(context.Configuration));
@@ -156,11 +167,21 @@ internal static class Program
                 services.AddSingleton(LocalhostOverlayOptions.FromConfiguration(context.Configuration));
                 services.AddSingleton(ReleaseUpdateOptions.FromConfiguration(context.Configuration));
                 services.AddSingleton<LocalhostOverlayState>();
+                services.AddSingleton<OverlayFailureLogProvider>();
+                services.AddSingleton<ILoggerProvider>(services => services.GetRequiredService<OverlayFailureLogProvider>());
+                services.AddSingleton<LanPostSessionArtifacts>();
+                services.AddSingleton<LanTelemetryShare>();
+                services.AddHostedService(services => services.GetRequiredService<LanTelemetryShare>());
                 services.AddSingleton<AppEventRecorder>();
                 services.AddSingleton<AppSettingsStore>();
                 services.AddSingleton<SessionHistoryStore>();
                 services.AddSingleton<FuelV2HistoryStore>();
                 services.AddSingleton<FuelV2HistoryImporter>();
+                services.AddSingleton<FuelV2HistoryNormalBurnQueryService>();
+                services.AddSingleton<FuelV2PitServiceTireHistoryQueryService>();
+                services.AddSingleton<PitRejoinProjectionQueryService>();
+                services.AddSingleton<FuelV2ModelReadinessQueryService>();
+                services.AddSingleton<CurrentSessionCarRadarCalibrationStore>();
                 services.AddSingleton<SessionHistoryQueryService>();
                 services.AddSingleton<StreamChatOverlaySource>();
                 services.AddSingleton<BrowserOverlayModelFactory>();
@@ -174,18 +195,28 @@ internal static class Program
                 services.AddSingleton<DiagnosticsBundleService>();
                 services.AddSingleton<OverlayForensicsPackageService>();
                 services.AddSingleton<TelemetryCaptureState>();
+                services.AddSingleton<OverlayBridgeSupportState>();
+                services.AddSingleton<IOverlayBridgeDeviceCredentialStore, OverlayBridgeDeviceCredentialStore>();
                 services.AddSingleton<TelemetryEdgeCaseRecorder>();
                 services.AddSingleton<LiveModelParityRecorder>();
                 services.AddSingleton<LiveOverlayDiagnosticsRecorder>();
                 services.AddSingleton<FuelV2CaptureRecorder>();
+                services.AddSingleton<IFuelV2CurrentSessionEvidenceSource>(services =>
+                    services.GetRequiredService<FuelV2CaptureRecorder>());
                 services.AddSingleton<AppPerformanceState>();
                 services.AddSingleton<AppPerformanceSnapshotRecorder>();
                 services.AddSingleton<ReleaseUpdateService>();
                 services.AddSingleton<SessionPreviewState>();
+                services.AddSingleton(serviceProvider => PostSessionEvidence.LoadTirePaceHistory(
+                    serviceProvider.GetRequiredService<AppStorageOptions>().CaptureRoot,
+                    serviceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("TirePaceHistory")));
                 services.AddSingleton<LiveTelemetryStore>();
                 services.AddSingleton<SessionPreviewLiveTelemetrySource>();
                 services.AddSingleton<ILiveTelemetrySource>(services => services.GetRequiredService<SessionPreviewLiveTelemetrySource>());
                 services.AddSingleton<ILiveTelemetrySink>(services => services.GetRequiredService<LiveTelemetryStore>());
+                services.AddSingleton<OverlayBridgeRuntimeCoordinator>();
+                services.AddSingleton<IOverlayBridgeFuelInputSource>(services => services.GetRequiredService<OverlayBridgeRuntimeCoordinator>());
+                services.AddHostedService(services => services.GetRequiredService<OverlayBridgeRuntimeCoordinator>());
                 services.AddSingleton<OverlayManager>();
                 services.AddSingleton<NotifyIconApplicationContext>();
                 services.AddSingleton<RuntimeStateService>();
@@ -197,6 +228,14 @@ internal static class Program
                 services.AddHostedService<LocalhostOverlayHostedService>();
                 services.AddHostedService(services => services.GetRequiredService<ReleaseUpdateService>());
                 services.AddTelemetryProvider(replayOptions);
+                var steamVrFlagsEnabled = !replayOptions.Enabled
+                    && bool.TryParse(context.Configuration["SteamVrFlags:Enabled"], out var enabledVr)
+                    && enabledVr;
+                services.AddSingleton(_ => new SteamVrFlagsSession(steamVrFlagsEnabled));
+                if (steamVrFlagsEnabled)
+                {
+                    services.AddHostedService<SteamVrFlagsHostedService>();
+                }
             });
     }
 

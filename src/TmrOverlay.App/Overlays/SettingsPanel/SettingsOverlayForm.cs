@@ -3,17 +3,21 @@ using System.Drawing;
 using TmrOverlay.App.Analysis;
 using TmrOverlay.App.Brand;
 using TmrOverlay.App.Diagnostics;
+using TmrOverlay.App.Diagnostics.Lan;
 using TmrOverlay.App.Events;
 using TmrOverlay.App.Localhost;
 using TmrOverlay.App.Overlays.Abstractions;
 using TmrOverlay.App.Overlays.Content;
+using TmrOverlay.App.Overlays.DesignV2;
 using TmrOverlay.App.Overlays.Flags;
 using TmrOverlay.App.Overlays.GarageCover;
+using TmrOverlay.App.Overlays.PitWall;
 using TmrOverlay.App.Overlays.GapToLeader;
 using TmrOverlay.App.Overlays.Standings;
 using TmrOverlay.App.Overlays.StreamChat;
 using TmrOverlay.App.Overlays.TrackMap;
 using TmrOverlay.App.Overlays.Styling;
+using TmrOverlay.App.OverlayBridge;
 using TmrOverlay.App.Performance;
 using TmrOverlay.App.Storage;
 using TmrOverlay.App.Telemetry;
@@ -54,6 +58,7 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
     private readonly ApplicationSettings _applicationSettings;
     private readonly IReadOnlyList<OverlayDefinition> _managedOverlays;
     private readonly TelemetryCaptureState _captureState;
+    private readonly OverlayBridgeSupportState _overlayBridgeSupportState;
     private readonly TelemetryEdgeCaseOptions _telemetryEdgeCaseOptions;
     private readonly LiveModelParityOptions _liveModelParityOptions;
     private readonly LiveOverlayDiagnosticsOptions _liveOverlayDiagnosticsOptions;
@@ -71,7 +76,6 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
     private readonly Action _saveSettings;
     private readonly Action _applyOverlaySettings;
     private readonly Action _requestApplicationExit;
-    private readonly Action<string?> _selectedOverlayChanged;
     private readonly Panel _titleBar;
     private readonly PictureBox _brandLogo;
     private readonly Label _titleLabel;
@@ -83,6 +87,7 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
     private readonly TabControl _tabs;
     private readonly System.Windows.Forms.Timer _refreshTimer;
     private readonly System.Windows.Forms.Timer _saveApplyTimer;
+    private readonly SettingsMouseTraceFilter? _settingsMouseTraceFilter;
     private DesignV2SettingsSurface? _v2Surface;
     private CheckBox? _rawCaptureCheckBox;
     private string? _lastDisplayedDiagnosticsBundlePath;
@@ -117,6 +122,7 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
         ApplicationSettings applicationSettings,
         IReadOnlyList<OverlayDefinition> managedOverlays,
         TelemetryCaptureState captureState,
+        OverlayBridgeSupportState overlayBridgeSupportState,
         TelemetryEdgeCaseOptions telemetryEdgeCaseOptions,
         LiveModelParityOptions liveModelParityOptions,
         LiveOverlayDiagnosticsOptions liveOverlayDiagnosticsOptions,
@@ -127,14 +133,14 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
         AppStorageOptions storageOptions,
         LocalhostOverlayOptions localhostOverlayOptions,
         LocalhostOverlayState localhostOverlayState,
+        LanTelemetryShare? lanTelemetryShare,
         ILiveTelemetrySource liveTelemetrySource,
         DiagnosticsBundleService diagnosticsBundleService,
         AppEventRecorder events,
         OverlaySettings settings,
         Action saveSettings,
         Action applyOverlaySettings,
-        Action requestApplicationExit,
-        Action<string?> selectedOverlayChanged)
+        Action requestApplicationExit)
         : base(
             settings,
             saveSettings,
@@ -145,6 +151,7 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
         _applicationSettings = applicationSettings;
         _managedOverlays = managedOverlays;
         _captureState = captureState;
+        _overlayBridgeSupportState = overlayBridgeSupportState;
         _telemetryEdgeCaseOptions = telemetryEdgeCaseOptions;
         _liveModelParityOptions = liveModelParityOptions;
         _liveOverlayDiagnosticsOptions = liveOverlayDiagnosticsOptions;
@@ -162,7 +169,6 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
         _saveSettings = saveSettings;
         _applyOverlaySettings = applyOverlaySettings;
         _requestApplicationExit = requestApplicationExit;
-        _selectedOverlayChanged = selectedOverlayChanged;
 
         BackColor = OverlayTheme.Colors.SettingsBackground;
         Icon = TmrBrandAssets.LoadIcon();
@@ -170,7 +176,7 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
         ShowIcon = true;
         ShowInTaskbar = true;
         Text = "Tech Mates Racing Overlay";
-        TopMost = false;
+        SetOverlayTopMost(false);
         MinimumSize = SizeFromClientSize(new Size(
             SettingsOverlayDefinition.Definition.DefaultWidth,
             SettingsOverlayDefinition.Definition.DefaultHeight));
@@ -283,16 +289,35 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
             _applicationSettings,
             OrderedSettingsOverlays().ToArray(),
             _captureState,
+            _overlayBridgeSupportState,
             _diagnosticsBundleService,
             _storageOptions,
             _localhostOverlayOptions,
             _releaseUpdates,
             new DesignV2SettingsCallbacks
             {
-                SaveAndApply = SaveAndApply,
+                SaveAndApply = () =>
+                {
+                    lanTelemetryShare?.ActiveSettingsInputTrace?.Record("settings-change-requested", _v2Surface?.SelectedTabId);
+                    SaveAndApply();
+                },
                 RequestApplicationExit = RequestApplicationExit,
-                SelectedOverlayChanged = _selectedOverlayChanged,
+                InputTrace = () => lanTelemetryShare?.ActiveSettingsInputTrace,
                 SetRawCaptureEnabled = SetRawCaptureEnabledFromV2,
+                LanTelemetryUrl = () => lanTelemetryShare?.Url,
+                SetLanTelemetryEnabledAsync = async enabled =>
+                {
+                    if (lanTelemetryShare is null)
+                    {
+                        return "LAN sharing is unavailable in this preview.";
+                    }
+                    var error = await Task.Run(() => lanTelemetryShare.SetEnabledAsync(enabled));
+                    if (enabled && error is null && lanTelemetryShare.Url is not null && !_captureState.Snapshot().RawCaptureEnabled)
+                    {
+                        SetRawCaptureEnabledFromV2(true);
+                    }
+                    return error;
+                },
                 CreateDiagnosticsBundle = CreateDiagnosticsBundleFromTab,
                 CopyLatestDiagnosticsBundlePath = CopyLatestDiagnosticsBundlePath,
                 OpenSupportDirectory = OpenSupportDirectory,
@@ -300,6 +325,7 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
                 DownloadAndPrepareUpdateAsync = DownloadAndPrepareUpdateFromSettingsAsync,
                 RestartToApplyUpdate = RestartToApplyUpdateFromSettings,
                 CopyTextToClipboard = CopyTextToClipboard,
+                OpenBrowser = OpenPitWallWorkspace,
                 SetSessionPreview = SetSessionPreview,
                 SessionPreviewSnapshot = _sessionPreviewState.Snapshot,
                 ImportGarageCoverImage = ImportGarageCoverImage,
@@ -322,7 +348,6 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
         _releaseUpdates.StateChanged += ReleaseUpdatesStateChanged;
         _sessionPreviewState.Changed += SessionPreviewStateChanged;
 
-        ReportSelectedOverlayTab();
         RefreshSelectedSettingsTab(force: true);
         ApplyFontFamily(OverlayTheme.DefaultFontFamily);
         _refreshTimer = new System.Windows.Forms.Timer
@@ -331,6 +356,7 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
         };
         _refreshTimer.Tick += (_, _) =>
         {
+            lanTelemetryShare?.ActiveSettingsInputTrace?.Heartbeat();
             _performanceState.RecordOverlayTimerTick(
                 SettingsOverlayDefinition.Definition.Id,
                 500,
@@ -348,12 +374,24 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
         SyncErrorLoggingTab();
         SyncReleaseUpdateUi();
         _loading = false;
+        if (lanTelemetryShare is not null)
+        {
+            _settingsMouseTraceFilter = new SettingsMouseTraceFilter(this, lanTelemetryShare);
+            Application.AddMessageFilter(_settingsMouseTraceFilter);
+            Activated += (_, _) => lanTelemetryShare.ActiveSettingsInputTrace?.Record("settings-activated", _v2Surface.SelectedTabId);
+            Deactivate += (_, _) => lanTelemetryShare.ActiveSettingsInputTrace?.Record("settings-deactivated", _v2Surface.SelectedTabId);
+        }
     }
 
     protected override void Dispose(bool disposing)
     {
         if (disposing)
         {
+            if (_settingsMouseTraceFilter is not null)
+            {
+                Application.RemoveMessageFilter(_settingsMouseTraceFilter);
+            }
+
             _saveApplyTimer.Stop();
             _saveApplyTimer.Dispose();
             _refreshTimer.Stop();
@@ -374,6 +412,35 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
         }
 
         base.Dispose(disposing);
+    }
+
+    private sealed class SettingsMouseTraceFilter(SettingsOverlayForm settings, LanTelemetryShare share) : IMessageFilter
+    {
+        private const int WmLeftButtonDown = 0x0201;
+        private const int WmLeftButtonUp = 0x0202;
+        private const int WmNonClientLeftButtonDown = 0x00A1;
+        private const int WmNonClientLeftButtonUp = 0x00A2;
+
+        public bool PreFilterMessage(ref Message message)
+        {
+            if (message.Msg is not (WmLeftButtonDown or WmLeftButtonUp or WmNonClientLeftButtonDown or WmNonClientLeftButtonUp)
+                || share.ActiveSettingsInputTrace is not { } trace || !settings.Visible)
+            {
+                return false;
+            }
+
+            var control = Control.FromChildHandle(message.HWnd);
+            var form = control?.FindForm();
+            var target = form switch
+            {
+                SettingsOverlayForm => $"settings/{control!.GetType().Name}",
+                DesignV2LiveOverlayForm overlay => overlay.DiagnosticKind,
+                _ => form?.GetType().Name ?? "unmapped-app-window"
+            };
+            var stage = message.Msg is WmLeftButtonDown or WmNonClientLeftButtonDown ? "mouse-down" : "mouse-up";
+            trace.Record(stage, settings._v2Surface?.SelectedTabId, target);
+            return false;
+        }
     }
 
     protected override void OnResize(EventArgs e)
@@ -558,6 +625,7 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
                 _tabs.TabPages.Add(CreateOverlayTab(overlay));
             }
 
+            _tabs.TabPages.Add(CreatePitWallTab());
             _tabs.TabPages.Add(CreateSupportTab());
             _tabs.SelectedIndex = 0;
         });
@@ -587,14 +655,8 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
         }
     }
 
-    private void ReportSelectedOverlayTab()
-    {
-        _selectedOverlayChanged(_v2Surface?.SelectedOverlayId ?? _tabs.SelectedTab?.Tag as string);
-    }
-
     private void SelectedSettingsTabChanged()
     {
-        ReportSelectedOverlayTab();
         RefreshSelectedSettingsTab(force: true);
     }
 
@@ -1073,6 +1135,39 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
         page.Controls.Add(_releaseUpdatePrimaryButton);
     }
 
+    private TabPage CreatePitWallTab()
+    {
+        var page = CreateTabPage(PitWallBrowserSource.Page.Title);
+        page.Tag = PitWallBrowserSource.Id;
+        var url = PitWallBrowserSource.WorkspaceUrl(_localhostOverlayOptions.Prefix);
+        page.Controls.Add(CreateSectionLabel(PitWallBrowserSource.Page.Title, 18, 18, 500));
+        page.Controls.Add(CreateLabel("Live race timing and pit information for a second screen.", 22, 59, 520));
+        page.Controls.Add(new TextBox
+        {
+            Text = url, ReadOnly = true, AccessibleName = "Pit Wall URL",
+            Location = new Point(22, 96), Size = new Size(420, 26)
+        });
+        var open = new Button { Text = "Open", Location = new Point(22, 134), AutoSize = true };
+        open.Click += (_, _) => OpenPitWallWorkspace(url);
+        page.Controls.Add(open);
+        var copy = new Button { Text = "Copy URL", Location = new Point(113, 134), AutoSize = true };
+        copy.Click += (_, _) => CopyTextToClipboard(url);
+        page.Controls.Add(copy);
+        return page;
+    }
+
+    private void OpenPitWallWorkspace(string url)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
+        }
+        catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            SetSupportStatus($"Could not open Pit Wall: {exception.Message}", isError: true);
+        }
+    }
+
     private TabPage CreateSupportTab()
     {
         var page = CreateTabPage("Support");
@@ -1291,34 +1386,12 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
 
     private static IReadOnlyList<SettingsOverlayTabSections.OverlayChromeSettingsRow> HeaderChromeRowsFor(string overlayId)
     {
-        return overlayId is
-            "standings"
-            or "relative"
-            or "fuel-calculator"
-            or "gap-to-leader"
-            or "session-weather"
-            or "pit-service"
-                ? HeaderChromeRows
-                : [];
+        return SettingsOverlayTabSections.HeaderChromeRowsFor(overlayId);
     }
-
-    private static readonly SettingsOverlayTabSections.OverlayChromeSettingsRow[] HeaderChromeRows =
-    [
-        new(
-            "Time remaining",
-            OverlayOptionKeys.ChromeHeaderTimeRemainingTest,
-            OverlayOptionKeys.ChromeHeaderTimeRemainingPractice,
-            OverlayOptionKeys.ChromeHeaderTimeRemainingQualifying,
-            OverlayOptionKeys.ChromeHeaderTimeRemainingRace)
-    ];
-
-    private static readonly SettingsOverlayTabSections.OverlayChromeSettingsRow[] FooterChromeRows = [];
 
     private static IReadOnlyList<SettingsOverlayTabSections.OverlayChromeSettingsRow> FooterChromeRowsFor(string overlayId)
     {
-        return string.Equals(overlayId, "session-weather", StringComparison.OrdinalIgnoreCase)
-            ? []
-            : FooterChromeRows;
+        return SettingsOverlayTabSections.FooterChromeRowsFor(overlayId);
     }
 
     private bool AddOverlaySpecificOptions(TabPage page, OverlayDefinition definition, OverlaySettings settings, int top)
@@ -1595,6 +1668,24 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
 
     private void AddTrackMapOptions(TabPage page, OverlaySettings settings, int top)
     {
+        page.Controls.Add(CreateLabel("Map type", 22, top + 6, 120));
+        var mapType = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            FlatStyle = FlatStyle.Flat,
+            Location = new Point(150, top + 2),
+            Width = 170
+        };
+        mapType.Items.AddRange(TrackMapModes.Choices.ToArray());
+        mapType.SelectedItem = TrackMapModes.FromSettings(settings);
+        mapType.SelectedIndexChanged += (_, _) =>
+        {
+            TrackMapModes.Save(settings, (string)mapType.SelectedItem!);
+            SaveAndApply();
+        };
+        page.Controls.Add(mapType);
+        top += 40;
+
         page.Controls.Add(CreateSectionLabel("Map sources", 18, top, 500));
         page.Controls.Add(CreateLabel("Source", 22, top + 42, 120));
         page.Controls.Add(CreateValueLabel("Best available bundled or local map; circle fallback when none match", 150, top + 36, 560, 30));
@@ -1612,6 +1703,18 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
             SaveAndApply();
         };
         page.Controls.Add(sectorBoundaryCheckBox);
+        var penaltyCheckBox = CreateCheckBox(
+            "Show penalty badges",
+            settings.GetBooleanOption(OverlayOptionKeys.TrackMapPenaltyBadgesEnabled, defaultValue: false),
+            264,
+            top + 122,
+            220);
+        penaltyCheckBox.CheckedChanged += (_, _) =>
+        {
+            settings.SetBooleanOption(OverlayOptionKeys.TrackMapPenaltyBadgesEnabled, penaltyCheckBox.Checked);
+            SaveAndApply();
+        };
+        page.Controls.Add(penaltyCheckBox);
         var buildCheckBox = CreateCheckBox(
             "Build local maps from IBT telemetry",
             settings.GetBooleanOption(OverlayOptionKeys.TrackMapBuildFromTelemetry, defaultValue: true),

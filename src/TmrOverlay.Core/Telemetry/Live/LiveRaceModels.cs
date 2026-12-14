@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using TmrOverlay.Core.History;
+using TmrOverlay.Core.PitService;
 
 namespace TmrOverlay.Core.Telemetry.Live;
 
@@ -112,6 +113,8 @@ internal sealed record LiveSessionModel(
     string? CarDisplayName,
     IReadOnlyList<string> MissingSignals)
 {
+    public LiveTimedRaceFinish TimedFinish { get; init; }
+
     public static LiveSessionModel Empty { get; } = new(
         HasData: false,
         Quality: LiveModelQuality.Unavailable,
@@ -601,6 +604,12 @@ internal sealed record LiveRaceProjectionModel(
     IReadOnlyList<LiveClassRaceProjection> ClassProjections,
     IReadOnlyList<string> MissingSignals)
 {
+    public bool PaceTransitionActive { get; init; }
+    public int? OverallLeaderPaceCarIdx { get; init; }
+    public int OverallLeaderPaceSampleCount { get; init; }
+    public DateTimeOffset? OverallLeaderPaceObservedAtUtc { get; init; }
+    public bool OverallLeaderPaceIsProvisional { get; init; }
+
     public static LiveRaceProjectionModel Empty { get; } = new(
         HasData: false,
         Quality: LiveModelQuality.Unavailable,
@@ -731,6 +740,10 @@ internal sealed record LiveTrackMapModel(
     LiveModelQuality Quality,
     IReadOnlyList<LiveTrackSectorSegment> Sectors)
 {
+    // Stored with the shared snapshot so independently refreshed overlay surfaces use the same evidence.
+    [JsonIgnore]
+    public IReadOnlySet<int>? UnsettledRaceProgressCars { get; init; }
+
     public static LiveTrackMapModel Empty { get; } = new(
         HasSectors: false,
         HasLiveTiming: false,
@@ -794,6 +807,10 @@ internal sealed record LiveFuelPitModel(
     bool HasData,
     LiveModelQuality Quality,
     LiveFuelSnapshot Fuel,
+    double? PhysicalTankCapacityLiters,
+    double? EffectiveSessionCapacityLiters,
+    double? MaximumFuelPercent,
+    double? FuelKgPerLiter,
     bool OnPitRoad,
     bool PitstopActive,
     bool PlayerCarInPitStall,
@@ -835,6 +852,10 @@ internal sealed record LiveFuelPitModel(
         HasData: false,
         Quality: LiveModelQuality.Unavailable,
         Fuel: LiveFuelSnapshot.Unavailable,
+        PhysicalTankCapacityLiters: null,
+        EffectiveSessionCapacityLiters: null,
+        MaximumFuelPercent: null,
+        FuelKgPerLiter: null,
         OnPitRoad: false,
         PitstopActive: false,
         PlayerCarInPitStall: false,
@@ -1001,14 +1022,6 @@ internal sealed record LivePitServiceRequest(
     string? RequestedTireCompoundLabel,
     string? RequestedTireCompoundShortLabel)
 {
-    private const int LeftFrontTireFlag = 0x01;
-    private const int RightFrontTireFlag = 0x02;
-    private const int LeftRearTireFlag = 0x04;
-    private const int RightRearTireFlag = 0x08;
-    private const int FuelServiceFlag = 0x10;
-    private const int TearoffServiceFlag = 0x20;
-    private const int FastRepairServiceFlag = 0x40;
-
     public int RequestedTireCount =>
         (LeftFrontTire ? 1 : 0)
         + (RightFrontTire ? 1 : 0)
@@ -1019,8 +1032,12 @@ internal sealed record LivePitServiceRequest(
         RequestedTireCount > 0
         || Fuel
         || Tearoff
-        || FastRepair
-        || FuelLiters is > 0d;
+        || FastRepair;
+
+    // PitSvFuel may retain a value after the fuel box is unchecked.
+    public double? SelectedFuelLiters => Fuel && FuelLiters is { } liters && double.IsFinite(liters) && liters >= 0d
+        ? liters
+        : null;
 
     public static LivePitServiceRequest Empty { get; } = new(
         LeftFrontTire: false,
@@ -1042,15 +1059,15 @@ internal sealed record LivePitServiceRequest(
         string? requestedTireCompoundLabel,
         string? requestedTireCompoundShortLabel)
     {
-        var value = flags.GetValueOrDefault();
+        var selection = PitServiceRequestFlags.Decode(flags);
         return new LivePitServiceRequest(
-            LeftFrontTire: (value & LeftFrontTireFlag) != 0,
-            RightFrontTire: (value & RightFrontTireFlag) != 0,
-            LeftRearTire: (value & LeftRearTireFlag) != 0,
-            RightRearTire: (value & RightRearTireFlag) != 0,
-            Fuel: (value & FuelServiceFlag) != 0,
-            Tearoff: (value & TearoffServiceFlag) != 0,
-            FastRepair: (value & FastRepairServiceFlag) != 0,
+            LeftFrontTire: selection.LeftFrontTire,
+            RightFrontTire: selection.RightFrontTire,
+            LeftRearTire: selection.LeftRearTire,
+            RightRearTire: selection.RightRearTire,
+            Fuel: selection.Fuel,
+            Tearoff: selection.Tearoff,
+            FastRepair: selection.FastRepair,
             FuelLiters: fuelLiters is >= 0d ? fuelLiters : null,
             RequestedTireCompoundIndex: requestedTireCompoundIndex is >= 0 ? requestedTireCompoundIndex : null,
             RequestedTireCompoundLabel: requestedTireCompoundLabel,

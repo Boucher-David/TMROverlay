@@ -1,0 +1,151 @@
+{
+  "provenance": "Synthetic normalized lap groups and drawing payloads from TrackMapRenderModel. No real driver or capture data.",
+  "cases": {
+    "populated": {
+      "positions": {"24":3,"27":1,"38":5,"42":4,"91":7},
+      "lapGroups": {
+        "state": "ready",
+        "isRace": true,
+        "focusCarIdx": 24,
+        "classLeaderCarIdx": 27,
+        "className": "GT3",
+        "classLeaderCarNumber": "27",
+        "cars": [
+          {"carIdx":24,"lapDistPct":0.37,"lapsDown":0,"isFocus":true,"isClassLeader":false,"carNumber":"24","classColorHex":"#F1BD6A"},
+          {"carIdx":27,"lapDistPct":0.73,"lapsDown":0,"isFocus":false,"isClassLeader":true,"carNumber":"27","classColorHex":"#F1BD6A"},
+          {"carIdx":38,"lapDistPct":0.375,"lapsDown":0,"isFocus":false,"isClassLeader":false,"carNumber":"38","classColorHex":"#F1BD6A"},
+          {"carIdx":42,"lapDistPct":0.12,"lapsDown":0,"isFocus":false,"isClassLeader":false,"carNumber":"42","classColorHex":"#F1BD6A"},
+          {"carIdx":91,"lapDistPct":0.62,"lapsDown":1,"isFocus":false,"isClassLeader":false,"carNumber":"91","classColorHex":"#F1BD6A"}
+        ],
+        "pitRoadCount": 2,
+        "twoOrMoreLapsDownCount": 3,
+        "missingPlacementCount": 0,
+        "focusCarNumber": "24",
+        "focusOnPitRoad": false,
+        "focusTwoOrMoreLapsDown": false,
+        "hasPitRoadEvidence": true
+      },
+      "renderModels": {
+        "rings": {
+          "width": 360,
+          "height": 360,
+          "isAvailable": true,
+          "mapKind": "rings",
+          "primitives": [
+            {"kind":"arc","points":[],"closed":false,"rect":{"x":63,"y":62,"width":234,"height":234},"startDegrees":130,"sweepDegrees":280,"stroke":{"red":149,"green":176,"blue":202,"alpha":220},"strokeWidth":2},
+            {"kind":"line","points":[{"x":109.29336293448067,"y":263.26488874308757},{"x":100.29433639886912,"y":273.9895109467533}],"closed":false,"startDegrees":0,"sweepDegrees":0,"stroke":{"red":149,"green":176,"blue":202,"alpha":220},"strokeWidth":2},
+            {"kind":"line","points":[{"x":72.87504123040644,"y":140.00970366087378},{"x":67.23688550569099,"y":137.95758280091977}],"closed":false,"startDegrees":0,"sweepDegrees":0,"stroke":{"red":149,"green":176,"blue":202,"alpha":220},"strokeWidth":1},
+            {"kind":"line","points":[{"x":179.99999999999997,"y":65},{"x":179.99999999999997,"y":59}],"closed":false,"startDegrees":0,"sweepDegrees":0,"stroke":{"red":149,"green":176,"blue":202,"alpha":220},"strokeWidth":1},
+            {"kind":"line","points":[{"x":287.12495876959355,"y":140.00970366087378},{"x":292.763114494309,"y":137.95758280091977}],"closed":false,"startDegrees":0,"sweepDegrees":0,"stroke":{"red":149,"green":176,"blue":202,"alpha":220},"strokeWidth":1},
+            {"kind":"line","points":[{"x":250.70663706551937,"y":263.26488874308757},{"x":259.70566360113094,"y":273.9895109467532}],"closed":false,"startDegrees":0,"sweepDegrees":0,"stroke":{"red":149,"green":176,"blue":202,"alpha":220},"strokeWidth":2},
+            {"kind":"arc","points":[],"closed":false,"rect":{"x":93,"y":92,"width":174,"height":174},"startDegrees":130,"sweepDegrees":280,"stroke":{"red":149,"green":176,"blue":202,"alpha":220},"strokeWidth":2},
+            {"kind":"line","points":[{"x":128.57699122507685,"y":240.28355544951825},{"x":119.57796468946529,"y":251.00817765318394}],"closed":false,"startDegrees":0,"sweepDegrees":0,"stroke":{"red":149,"green":176,"blue":202,"alpha":220},"strokeWidth":2},
+            {"kind":"line","points":[{"x":101.0658198539837,"y":150.27030796064383},{"x":95.42766412926824,"y":148.21818710068982}],"closed":false,"startDegrees":0,"sweepDegrees":0,"stroke":{"red":149,"green":176,"blue":202,"alpha":220},"strokeWidth":1},
+            {"kind":"line","points":[{"x":179.99999999999997,"y":95},{"x":179.99999999999997,"y":89}],"closed":false,"startDegrees":0,"sweepDegrees":0,"stroke":{"red":149,"green":176,"blue":202,"alpha":220},"strokeWidth":1},
+            {"kind":"line","points":[{"x":258.9341801460163,"y":150.27030796064383},{"x":264.57233587073176,"y":148.21818710068982}],"closed":false,"startDegrees":0,"sweepDegrees":0,"stroke":{"red":149,"green":176,"blue":202,"alpha":220},"strokeWidth":1},
+            {"kind":"line","points":[{"x":231.42300877492318,"y":240.28355544951822},{"x":240.42203531053474,"y":251.0081776531839}],"closed":false,"startDegrees":0,"sweepDegrees":0,"stroke":{"red":149,"green":176,"blue":202,"alpha":220},"strokeWidth":2},
+            {"kind":"path","points":[{"x":104,"y":166},{"x":256,"y":166},{"x":256,"y":192},{"x":104,"y":192}],"closed":true,"startDegrees":0,"sweepDegrees":0,"fill":{"red":18,"green":35,"blue":49,"alpha":210},"strokeWidth":0}
+          ],
+          "markers": [
+            {"carIdx":42,"x":67.76026497881327,"y":212.03395045061654,"radius":5.7,"isFocus":false,"isPlayerFocus":false,"fill":{"red":241,"green":189,"blue":106,"alpha":245},"stroke":{"red":8,"green":14,"blue":18,"alpha":230},"strokeWidth":1.4,"labelColor":{"red":5,"green":13,"blue":17,"alpha":255},"labelFontSize":5.4,"alertPulseProgress":0,"alertRingRadius":0,"alertRingStrokeWidth":2.3,"label":"4"},
+            {"carIdx":27,"x":285.5144055893983,"y":128.44596739016808,"radius":5.7,"isFocus":false,"isPlayerFocus":false,"fill":{"red":241,"green":189,"blue":106,"alpha":245},"stroke":{"red":8,"green":14,"blue":18,"alpha":230},"strokeWidth":1.4,"labelColor":{"red":5,"green":13,"blue":17,"alpha":255},"labelFontSize":5.4,"alertPulseProgress":0,"alertRingRadius":0,"alertRingStrokeWidth":2.3,"label":"1"},
+            {"carIdx":24,"x":110.56999026736688,"y":84.8274257093581,"radius":8,"isFocus":true,"isPlayerFocus":false,"fill":{"red":241,"green":189,"blue":106,"alpha":245},"stroke":{"red":8,"green":14,"blue":18,"alpha":230},"strokeWidth":2,"labelColor":{"red":5,"green":13,"blue":17,"alpha":255},"labelFontSize":7.6,"alertPulseProgress":0,"alertRingRadius":0,"alertRingStrokeWidth":2.3,"label":"3"},
+            {"carIdx":91,"x":228.14506478417098,"y":106.53585205822138,"radius":5.7,"isFocus":false,"isPlayerFocus":false,"fill":{"red":241,"green":189,"blue":106,"alpha":245},"stroke":{"red":8,"green":14,"blue":18,"alpha":230},"strokeWidth":1.4,"labelColor":{"red":5,"green":13,"blue":17,"alpha":255},"labelFontSize":5.4,"alertPulseProgress":0,"alertRingRadius":0,"alertRingStrokeWidth":2.3,"label":"7"}
+          ],
+          "labels": [
+            {"text":"Lead lap","bounds":{"x":55,"y":35,"width":106,"height":20},"fontSize":14,"bold":true,"alignment":"center","color":{"red":239,"green":245,"blue":253,"alpha":255}},
+            {"text":"S/F","bounds":{"x":86.79384966667489,"y":281.6271998449204,"width":36,"height":20},"fontSize":12,"bold":false,"alignment":"center","color":{"red":239,"green":245,"blue":253,"alpha":255}},
+            {"text":"S/F","bounds":{"x":237.20615033332513,"y":281.62719984492037,"width":36,"height":20},"fontSize":12,"bold":false,"alignment":"center","color":{"red":239,"green":245,"blue":253,"alpha":255}},
+            {"text":"+1","bounds":{"x":94.56999026736688,"y":59.827425709358096,"width":32,"height":20},"fontSize":12,"bold":false,"alignment":"center","color":{"red":239,"green":245,"blue":253,"alpha":255}},
+            {"text":"1 lap down","bounds":{"x":199,"y":35,"width":106,"height":20},"fontSize":14,"bold":true,"alignment":"center","color":{"red":239,"green":245,"blue":253,"alpha":255}},
+            {"text":"Pit road · 2 cars","bounds":{"x":104,"y":169,"width":152,"height":20},"fontSize":14,"bold":true,"alignment":"center","color":{"red":165,"green":220,"blue":216,"alpha":255}},
+            {"text":"2+ laps down · 3 cars","bounds":{"x":20,"y":305,"width":320,"height":20},"fontSize":14,"bold":true,"alignment":"center","color":{"red":239,"green":245,"blue":253,"alpha":255}}
+          ]
+        },
+        "rows": {
+          "width": 360,
+          "height": 360,
+          "isAvailable": true,
+          "mapKind": "rows",
+          "primitives": [
+            {"kind":"line","points":[{"x":109,"y":128},{"x":325,"y":128}],"closed":false,"startDegrees":0,"sweepDegrees":0,"stroke":{"red":149,"green":176,"blue":202,"alpha":220},"strokeWidth":2},
+            {"kind":"line","points":[{"x":109,"y":121},{"x":109,"y":135}],"closed":false,"startDegrees":0,"sweepDegrees":0,"stroke":{"red":149,"green":176,"blue":202,"alpha":220},"strokeWidth":2},
+            {"kind":"line","points":[{"x":163,"y":125},{"x":163,"y":131}],"closed":false,"startDegrees":0,"sweepDegrees":0,"stroke":{"red":149,"green":176,"blue":202,"alpha":220},"strokeWidth":1},
+            {"kind":"line","points":[{"x":217,"y":125},{"x":217,"y":131}],"closed":false,"startDegrees":0,"sweepDegrees":0,"stroke":{"red":149,"green":176,"blue":202,"alpha":220},"strokeWidth":1},
+            {"kind":"line","points":[{"x":271,"y":125},{"x":271,"y":131}],"closed":false,"startDegrees":0,"sweepDegrees":0,"stroke":{"red":149,"green":176,"blue":202,"alpha":220},"strokeWidth":1},
+            {"kind":"line","points":[{"x":325,"y":121},{"x":325,"y":135}],"closed":false,"startDegrees":0,"sweepDegrees":0,"stroke":{"red":149,"green":176,"blue":202,"alpha":220},"strokeWidth":2},
+            {"kind":"line","points":[{"x":109,"y":198},{"x":325,"y":198}],"closed":false,"startDegrees":0,"sweepDegrees":0,"stroke":{"red":149,"green":176,"blue":202,"alpha":220},"strokeWidth":2},
+            {"kind":"line","points":[{"x":109,"y":191},{"x":109,"y":205}],"closed":false,"startDegrees":0,"sweepDegrees":0,"stroke":{"red":149,"green":176,"blue":202,"alpha":220},"strokeWidth":2},
+            {"kind":"line","points":[{"x":163,"y":195},{"x":163,"y":201}],"closed":false,"startDegrees":0,"sweepDegrees":0,"stroke":{"red":149,"green":176,"blue":202,"alpha":220},"strokeWidth":1},
+            {"kind":"line","points":[{"x":217,"y":195},{"x":217,"y":201}],"closed":false,"startDegrees":0,"sweepDegrees":0,"stroke":{"red":149,"green":176,"blue":202,"alpha":220},"strokeWidth":1},
+            {"kind":"line","points":[{"x":271,"y":195},{"x":271,"y":201}],"closed":false,"startDegrees":0,"sweepDegrees":0,"stroke":{"red":149,"green":176,"blue":202,"alpha":220},"strokeWidth":1},
+            {"kind":"line","points":[{"x":325,"y":191},{"x":325,"y":205}],"closed":false,"startDegrees":0,"sweepDegrees":0,"stroke":{"red":149,"green":176,"blue":202,"alpha":220},"strokeWidth":2},
+            {"kind":"path","points":[{"x":25,"y":241},{"x":335,"y":241},{"x":335,"y":267},{"x":25,"y":267}],"closed":true,"startDegrees":0,"sweepDegrees":0,"fill":{"red":18,"green":35,"blue":49,"alpha":210},"strokeWidth":0}
+          ],
+          "markers": [
+            {"carIdx":42,"x":134.92,"y":128,"radius":5.7,"isFocus":false,"isPlayerFocus":false,"fill":{"red":241,"green":189,"blue":106,"alpha":245},"stroke":{"red":8,"green":14,"blue":18,"alpha":230},"strokeWidth":1.4,"labelColor":{"red":5,"green":13,"blue":17,"alpha":255},"labelFontSize":5.4,"alertPulseProgress":0,"alertRingRadius":0,"alertRingStrokeWidth":2.3,"label":"4"},
+            {"carIdx":27,"x":266.68,"y":128,"radius":5.7,"isFocus":false,"isPlayerFocus":false,"fill":{"red":241,"green":189,"blue":106,"alpha":245},"stroke":{"red":8,"green":14,"blue":18,"alpha":230},"strokeWidth":1.4,"labelColor":{"red":5,"green":13,"blue":17,"alpha":255},"labelFontSize":5.4,"alertPulseProgress":0,"alertRingRadius":0,"alertRingStrokeWidth":2.3,"label":"1"},
+            {"carIdx":24,"x":188.92000000000002,"y":128,"radius":8,"isFocus":true,"isPlayerFocus":false,"fill":{"red":241,"green":189,"blue":106,"alpha":245},"stroke":{"red":8,"green":14,"blue":18,"alpha":230},"strokeWidth":2,"labelColor":{"red":5,"green":13,"blue":17,"alpha":255},"labelFontSize":7.6,"alertPulseProgress":0,"alertRingRadius":0,"alertRingStrokeWidth":2.3,"label":"3"},
+            {"carIdx":91,"x":242.92,"y":198,"radius":5.7,"isFocus":false,"isPlayerFocus":false,"fill":{"red":241,"green":189,"blue":106,"alpha":245},"stroke":{"red":8,"green":14,"blue":18,"alpha":230},"strokeWidth":1.4,"labelColor":{"red":5,"green":13,"blue":17,"alpha":255},"labelFontSize":5.4,"alertPulseProgress":0,"alertRingRadius":0,"alertRingStrokeWidth":2.3,"label":"7"}
+          ],
+          "labels": [
+            {"text":"Lead lap","bounds":{"x":20,"y":118,"width":80,"height":20},"fontSize":14,"bold":true,"alignment":"left","color":{"red":239,"green":245,"blue":253,"alpha":255}},
+            {"text":"S/F","bounds":{"x":91,"y":93,"width":36,"height":20},"fontSize":12,"bold":false,"alignment":"center","color":{"red":239,"green":245,"blue":253,"alpha":255}},
+            {"text":"S/F","bounds":{"x":307,"y":93,"width":36,"height":20},"fontSize":12,"bold":false,"alignment":"center","color":{"red":239,"green":245,"blue":253,"alpha":255}},
+            {"text":"+1","bounds":{"x":172.92000000000002,"y":103,"width":32,"height":20},"fontSize":12,"bold":false,"alignment":"center","color":{"red":239,"green":245,"blue":253,"alpha":255}},
+            {"text":"1 lap down","bounds":{"x":20,"y":188,"width":80,"height":20},"fontSize":14,"bold":true,"alignment":"left","color":{"red":239,"green":245,"blue":253,"alpha":255}},
+            {"text":"Pit road · 2 cars","bounds":{"x":25,"y":244,"width":310,"height":20},"fontSize":14,"bold":true,"alignment":"center","color":{"red":165,"green":220,"blue":216,"alpha":255}},
+            {"text":"2+ laps down · 3 cars","bounds":{"x":20,"y":291,"width":320,"height":20},"fontSize":14,"bold":true,"alignment":"center","color":{"red":239,"green":245,"blue":253,"alpha":255}}
+          ]
+        }
+      }
+    },
+    "waiting": {
+      "lapGroups": {
+        "state": "waiting_for_class_leader",
+        "isRace": true,
+        "focusCarIdx": 24,
+        "classLeaderCarIdx": 27,
+        "className": "GT3",
+        "classLeaderCarNumber": "27",
+        "pitRoadCount": 2,
+        "twoOrMoreLapsDownCount": 0,
+        "missingPlacementCount": 5,
+        "focusCarNumber": "24",
+        "focusOnPitRoad": false,
+        "focusTwoOrMoreLapsDown": false,
+        "hasPitRoadEvidence": true
+      },
+      "renderModels": {
+        "rings": {
+          "width": 360,
+          "height": 360,
+          "isAvailable": true,
+          "mapKind": "rings",
+          "primitives": [
+            {"kind":"path","points":[{"x":104,"y":166},{"x":256,"y":166},{"x":256,"y":192},{"x":104,"y":192}],"closed":true,"startDegrees":0,"sweepDegrees":0,"fill":{"red":18,"green":35,"blue":49,"alpha":210},"strokeWidth":0}
+          ],
+          "markers": [],
+          "labels": [
+            {"text":"Waiting for lap groups","bounds":{"x":20,"y":134,"width":320,"height":20},"fontSize":14,"bold":true,"alignment":"center","color":{"red":239,"green":245,"blue":253,"alpha":255}},
+            {"text":"Pit road · 2 cars","bounds":{"x":104,"y":169,"width":152,"height":20},"fontSize":14,"bold":true,"alignment":"center","color":{"red":165,"green":220,"blue":216,"alpha":255}}
+          ]
+        },
+        "rows": {
+          "width": 360,
+          "height": 360,
+          "isAvailable": true,
+          "mapKind": "rows",
+          "primitives": [
+            {"kind":"path","points":[{"x":25,"y":241},{"x":335,"y":241},{"x":335,"y":267},{"x":25,"y":267}],"closed":true,"startDegrees":0,"sweepDegrees":0,"fill":{"red":18,"green":35,"blue":49,"alpha":210},"strokeWidth":0}
+          ],
+          "markers": [],
+          "labels": [
+            {"text":"Waiting for lap groups","bounds":{"x":20,"y":118,"width":320,"height":20},"fontSize":14,"bold":true,"alignment":"center","color":{"red":239,"green":245,"blue":253,"alpha":255}},
+            {"text":"Pit road · 2 cars","bounds":{"x":25,"y":244,"width":310,"height":20},"fontSize":14,"bold":true,"alignment":"center","color":{"red":165,"green":220,"blue":216,"alpha":255}}
+          ]
+        }
+      }
+    }
+  }
+}

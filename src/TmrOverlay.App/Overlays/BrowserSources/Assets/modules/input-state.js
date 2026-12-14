@@ -1,8 +1,19 @@
 let inputDisplayModel = null;
 let inputTrace = [];
+const gridCanvas = document.createElement('canvas');
+let gridStyle = null;
 ensureInputStyle();
 
 TmrBrowserOverlay.register({
+  start({ refresh }) {
+    const interval = page.refreshIntervalMilliseconds || 33;
+    async function poll() {
+      const started = performance.now();
+      await refresh();
+      setTimeout(poll, Math.max(0, interval - (performance.now() - started)));
+    }
+    poll();
+  },
   async beforeRefresh() {
     inputDisplayModel = await fetchOverlayModel('input-state');
   },
@@ -453,22 +464,37 @@ function drawInputGraph(canvas, inputs) {
   const width = Math.max(1, rect.width);
   const height = Math.max(1, rect.height);
   const dpr = window.devicePixelRatio || 1;
-  canvas.width = Math.round(width * dpr);
-  canvas.height = Math.round(height * dpr);
-
-  const ctx = canvas.getContext('2d');
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, width, height);
-  ctx.strokeStyle = themeRgba('--tmr-text-muted-rgb', 0.18, 'rgba(140, 174, 212, 0.18)');
-  ctx.lineWidth = 1;
-  for (let step = 1; step < 4; step += 1) {
-    const y = Math.round(height * step / 4) + 0.5;
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(width, y);
-    ctx.stroke();
+  const pixelWidth = Math.round(width * dpr);
+  const pixelHeight = Math.round(height * dpr);
+  if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+    canvas.width = pixelWidth;
+    canvas.height = pixelHeight;
   }
 
+  const ctx = canvas.getContext('2d');
+  const lineColor = themeRgba('--tmr-text-muted-rgb', 0.18, 'rgba(140, 174, 212, 0.18)');
+  const style = `${width}/${height}/${dpr}/${lineColor}`;
+  if (gridStyle !== style) {
+    gridStyle = style;
+    gridCanvas.width = pixelWidth;
+    gridCanvas.height = pixelHeight;
+    const grid = gridCanvas.getContext('2d');
+    grid.setTransform(dpr, 0, 0, dpr, 0, 0);
+    grid.strokeStyle = lineColor;
+    grid.lineWidth = 1;
+    grid.beginPath();
+    for (let step = 1; step < 4; step += 1) {
+      const y = Math.round(height * step / 4) + 0.5;
+      grid.moveTo(0, y);
+      grid.lineTo(width, y);
+    }
+    grid.stroke();
+  }
+
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, pixelWidth, pixelHeight);
+  ctx.drawImage(gridCanvas, 0, 0);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const series = inputGraphSeries(inputs);
   for (const item of series) {
     drawTraceLine(ctx, width, height, item.key, item.color, item.lineWidth);
@@ -490,7 +516,8 @@ function drawTraceLine(ctx, width, height, key, color, lineWidth) {
   ctx.lineCap = 'round';
   const points = inputTrace.map((point, index) => ({
     x: xForTracePoint(index, width),
-    y: yForTraceValue(point[key], height)
+    y: yForTraceValue(point[key], height),
+    startsSegment: point.startsSegment === true
   }));
   ctx.save();
   ctx.beginPath();
@@ -509,10 +536,15 @@ function drawSmoothTracePath(ctx, points) {
 
   ctx.moveTo(points[0].x, points[0].y);
   for (let index = 0; index < points.length - 1; index += 1) {
-    const p0 = index === 0 ? points[index] : points[index - 1];
     const p1 = points[index];
     const p2 = points[index + 1];
-    const p3 = index + 2 < points.length ? points[index + 2] : p2;
+    if (p2.startsSegment) {
+      ctx.moveTo(p2.x, p2.y);
+      continue;
+    }
+    const p0 = index === 0 || p1.startsSegment ? p1 : points[index - 1];
+    const next = points[index + 2];
+    const p3 = next && !next.startsSegment ? next : p2;
     const control1 = {
       x: p1.x + (p2.x - p0.x) / 6,
       y: clampSmoothTraceControlY(p1.y + (p2.y - p0.y) / 6, p1.y, p2.y)
@@ -540,7 +572,7 @@ function drawAbsSegments(ctx, width, height) {
   ctx.lineWidth = 3;
   ctx.lineCap = 'round';
   for (let index = 1; index < inputTrace.length; index += 1) {
-    if (inputTrace[index].brakeAbsActive !== true) {
+    if (inputTrace[index].brakeAbsActive !== true || inputTrace[index].startsSegment === true) {
       continue;
     }
 
@@ -560,7 +592,8 @@ function inputGraphSeries(inputs) {
 }
 
 function xForTracePoint(index, width) {
-  return inputTrace.length <= 1 ? 0 : index / (inputTrace.length - 1) * width;
+  const position = inputTrace[index]?.position;
+  return (Number.isFinite(position) ? clamp01(position) : index / Math.max(1, inputTrace.length - 1)) * width;
 }
 
 function yForTraceValue(value, height) {

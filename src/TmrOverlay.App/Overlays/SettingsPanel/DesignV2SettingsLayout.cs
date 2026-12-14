@@ -116,6 +116,111 @@ internal static class DesignV2SettingsLayout
             SettingsGeometry.SupportPanelHeight);
     }
 
+    public static Rectangle SupportBridgePanelBounds()
+    {
+        return new Rectangle(PanelX, PanelNoRegionsY, PanelWideWidth, SettingsGeometry.SupportPanelHeight);
+    }
+
+    public static Rectangle SupportLanPanelBounds()
+    {
+        var capture = SupportCapturePanelBounds();
+        return new Rectangle(capture.Left, capture.Bottom + GeneralGridGap, PanelWideWidth, SettingsGeometry.SupportLanPanelHeight);
+    }
+
+    public static Rectangle SupportLanToggleBounds()
+    {
+        var panel = SupportLanPanelBounds();
+        return new Rectangle(panel.Right - PanelPaddingX - SettingsGeometry.SupportLanToggleWidth,
+            panel.Top + PanelPaddingY, SettingsGeometry.SupportLanToggleWidth, SettingsGeometry.FieldRowHeight);
+    }
+
+    public static Rectangle SupportLanUrlBounds()
+    {
+        var panel = SupportLanPanelBounds();
+        return new Rectangle(panel.Left + PanelPaddingX, panel.Top + SettingsGeometry.SupportLanRowOffsetY,
+            SettingsGeometry.SupportLanUrlWidth, SettingsGeometry.CopyButtonHeight);
+    }
+
+    public static Rectangle SupportLanCopyBounds()
+    {
+        var panel = SupportLanPanelBounds();
+        return new Rectangle(panel.Right - PanelPaddingX - SettingsGeometry.CopyButtonWidth,
+            panel.Top + SettingsGeometry.SupportLanRowOffsetY, SettingsGeometry.CopyButtonWidth, SettingsGeometry.CopyButtonHeight);
+    }
+
+    public static Rectangle SupportBridgeColumnBounds(int columnIndex)
+    {
+        if (columnIndex is < 0 or > 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(columnIndex));
+        }
+
+        var panel = SupportBridgePanelBounds();
+        return new Rectangle(
+            panel.Left + PanelContentInsetX + columnIndex * (SettingsGeometry.SupportBridgeColumnWidth + SettingsGeometry.SupportBridgeColumnGap),
+            panel.Top + SettingsGeometry.FieldRowOffsetY,
+            SettingsGeometry.SupportBridgeColumnWidth,
+            SettingsGeometry.SupportBridgeRowHeight * 4 + SettingsGeometry.SupportBridgeRowStride * 3);
+    }
+
+    public static Rectangle SupportBridgeRowBounds(int columnIndex, int rowIndex)
+    {
+        if (rowIndex is < 0 or > 3)
+        {
+            throw new ArgumentOutOfRangeException(nameof(rowIndex));
+        }
+
+        var column = SupportBridgeColumnBounds(columnIndex);
+        return new Rectangle(
+            column.Left,
+            column.Top + rowIndex * SettingsGeometry.SupportBridgeRowStride,
+            column.Width,
+            SettingsGeometry.SupportBridgeRowHeight);
+    }
+
+    public static Rectangle SupportBridgeErrorRowBounds()
+    {
+        var panel = SupportBridgePanelBounds();
+        return new Rectangle(
+            panel.Left + PanelContentInsetX,
+            panel.Top + SettingsGeometry.SupportBridgeErrorRowOffsetY,
+            panel.Width - PanelContentInsetX * 2,
+            SettingsGeometry.SupportBridgeRowHeight);
+    }
+
+    public static Rectangle SupportBridgeLabelBounds(Rectangle rowBounds)
+    {
+        return new Rectangle(
+            rowBounds.Left,
+            rowBounds.Top + SettingsGeometry.FieldLabelTopOffset,
+            SettingsGeometry.SupportBridgeLabelWidth,
+            SettingsGeometry.FieldLabelHeight);
+    }
+
+    public static Rectangle SupportBridgeValueBounds(Rectangle rowBounds)
+    {
+        return new Rectangle(
+            rowBounds.Right - SettingsGeometry.SupportBridgeValueWidth,
+            rowBounds.Top + SettingsGeometry.FieldValueTopOffset,
+            SettingsGeometry.SupportBridgeValueWidth,
+            SettingsGeometry.FieldValueHeight);
+    }
+
+    public static Rectangle SupportBridgeDescriptionLineBounds(int lineIndex)
+    {
+        if (lineIndex is < 0 or > 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(lineIndex));
+        }
+
+        var panel = SupportBridgePanelBounds();
+        return new Rectangle(
+            panel.Left + PanelContentInsetX,
+            panel.Top + SettingsGeometry.SupportBridgeDescriptionOffsetY + lineIndex * SettingsGeometry.SupportBridgeDescriptionLineStride,
+            panel.Width - PanelContentInsetX * 2,
+            SettingsGeometry.SupportBridgeDescriptionLineHeight);
+    }
+
     public static Rectangle OverlayControlsPanelBounds(int height)
     {
         return new Rectangle(PanelX, PanelWithRegionsY, PanelSmallWidth, height);
@@ -128,6 +233,15 @@ internal static class DesignV2SettingsLayout
             PanelWithRegionsY,
             SettingsGeometry.BrowserSourcePanelWidth,
             SettingsGeometry.BrowserSourcePanelHeight);
+    }
+
+    public static Rectangle PitWallSourcePanelBounds() =>
+        new(PanelX, PanelWithRegionsY, SettingsGeometry.BrowserSourcePanelWidth, SettingsGeometry.BrowserSourcePanelHeight);
+
+    public static Rectangle PitWallOpenButtonBounds(Rectangle panelBounds)
+    {
+        var copy = BrowserSourceCopyButtonBounds(panelBounds);
+        return new Rectangle(copy.Left - copy.Width - SettingsGeometry.RegionSegmentGap, copy.Top, copy.Width, copy.Height);
     }
 
     public static Rectangle StreamChatContentPanelBounds()
@@ -434,6 +548,13 @@ internal static class DesignV2SettingsLayout
             SettingsGeometry.GaragePreviewImageHeight);
     }
 
+    public static Rectangle RadarPreviewBounds()
+    {
+        var stage = GaragePreviewStageBounds();
+        var size = new Size(OverlayGeometryContractValues.OverlaySizes.CarRadarWidth, OverlayGeometryContractValues.OverlaySizes.CarRadarHeight);
+        return new Rectangle(stage.Left + (stage.Width - size.Width) / 2, stage.Top, size.Width, size.Height);
+    }
+
     public static int OverlayControlsPanelHeight(OverlayDefinition definition, OverlaySettings settings)
     {
         if (string.Equals(definition.Id, "garage-cover", StringComparison.OrdinalIgnoreCase))
@@ -451,12 +572,13 @@ internal static class DesignV2SettingsLayout
 
         var rowCount = 1
             + (definition.ShowScaleControl ? 1 : 0)
-            + (definition.ShowOpacityControl ? 1 : 0)
+            + (ShowOpacityControl(definition, settings) ? 1 : 0)
             + (definition.Id switch
             {
                 "relative" => 1,
                 "standings" => 3,
                 "gap-to-leader" => 1,
+                "track-map" => 1,
                 "car-radar" => carRadarSpecificRows,
                 _ => 0
             });
@@ -467,6 +589,12 @@ internal static class DesignV2SettingsLayout
                 + Math.Max(0, rowCount - 1) * SettingsGeometry.FieldRowStride
                 + FieldRowHeight
                 + SettingsGeometry.OverlayControlsPanelBottomPadding);
+    }
+
+    public static bool ShowOpacityControl(OverlayDefinition definition, OverlaySettings settings)
+    {
+        return definition.ShowOpacityControl
+            && (definition.Id != TrackMapOverlayDefinition.Definition.Id || TrackMapModes.FromSettings(settings) == TrackMapModes.Track);
     }
 
     public static string OpacityEvidenceKey(string overlayId)

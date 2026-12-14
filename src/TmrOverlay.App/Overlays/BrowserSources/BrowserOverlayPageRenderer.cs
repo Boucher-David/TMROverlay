@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using TmrOverlay.App.Overlays;
 using TmrOverlay.App.Overlays.Styling;
+using TmrOverlay.App.Overlays.PitWall;
 
 namespace TmrOverlay.App.Overlays.BrowserSources;
 
@@ -13,6 +14,8 @@ internal static class BrowserOverlayPageRenderer
     };
 
     public static IReadOnlyList<string> Routes => BrowserOverlayCatalog.Routes;
+
+    public static IReadOnlyList<string> PublicRoutes { get; } = [PitWallBrowserSource.Route];
 
     public static bool TryGetRouteForOverlayId(string overlayId, out string route)
     {
@@ -33,13 +36,14 @@ internal static class BrowserOverlayPageRenderer
 
     public static string RenderIndex(int port)
     {
-        var links = string.Join(
-            Environment.NewLine,
-            Routes.Select(route => $"""<a href="{route}">{TitleFromRoute(route)}</a>"""));
-
         return BrowserOverlayAssets.Template("index.html")
+            .Replace("{{INDEX_TITLE}}", "TMR Pit Wall", StringComparison.Ordinal)
+            .Replace("{{INDEX_DESCRIPTION}}", "Open the workspace or use the Pit Wall OBS link. The Windows collector listens on localhost port {{PORT}}.", StringComparison.Ordinal)
             .Replace("{{PORT}}", port.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
-            .Replace("{{LINKS}}", links, StringComparison.Ordinal)
+            .Replace("{{LINKS}}", $"""
+                <a href="{PitWallBrowserSource.Route}">Open Pit Wall</a>
+                <a href="{PitWallBrowserSource.Route}?view=obs">Pit Wall OBS view</a>
+                """, StringComparison.Ordinal)
             .Replace("{{INDEX_CSS}}", BrowserOverlayAssets.Style("index.css"), StringComparison.Ordinal);
     }
 
@@ -60,17 +64,22 @@ internal static class BrowserOverlayPageRenderer
             .Replace("{{PAGE_JSON}}", pageJson, StringComparison.Ordinal)
             .Replace("{{GEOMETRY_JSON}}", OverlayGeometryContracts.BrowserJson(), StringComparison.Ordinal)
             .Replace("{{MODULE_SCRIPT}}", page.Script, StringComparison.Ordinal);
+        if (page.Id == PitWallBrowserSource.Id)
+        {
+            overlayScript = overlayScript.Replace("{{PIT_WALL_PANELS}}",
+                BrowserOverlayAssets.Contract(PitWallBrowserSource.PanelCatalogueAsset), StringComparison.Ordinal)
+                .Replace("{{PIT_WALL_CONTRACTS}}", BrowserOverlayAssets.Script("pit-wall-contracts.js"), StringComparison.Ordinal)
+                .Replace("{{PIT_WALL_LAYOUT}}", BrowserOverlayAssets.Script("pit-wall-layout.js"), StringComparison.Ordinal)
+                .Replace("{{PIT_WALL_SETUP}}", BrowserOverlayAssets.Script("pit-wall-setup.js"), StringComparison.Ordinal)
+                .Replace("{{PIT_WALL_DIAGNOSTICS}}", BrowserOverlayAssets.Script("pit-wall-diagnostics.js"), StringComparison.Ordinal)
+                .Replace("{{PIT_WALL_COMPETITORS}}", BrowserOverlayAssets.Script("pit-wall-competitors.js"), StringComparison.Ordinal);
+        }
 
         return BrowserOverlayAssets.Template("overlay.html")
             .Replace("{{TITLE}}", page.Title, StringComparison.Ordinal)
             .Replace("{{BODY_CLASS}}", page.BodyClass, StringComparison.Ordinal)
             .Replace("{{OVERLAY_CSS}}", overlayCss, StringComparison.Ordinal)
             .Replace("{{OVERLAY_SCRIPT}}", overlayScript, StringComparison.Ordinal);
-    }
-
-    private static string TitleFromRoute(string route)
-    {
-        return BrowserOverlayCatalog.TryGetPageByRoute(route, out var page) ? page.Title : route;
     }
 
     private sealed record BrowserOverlayClientPage(

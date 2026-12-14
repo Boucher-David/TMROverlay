@@ -897,13 +897,15 @@ public sealed class OverlayContentColumnSettingsTests
             width => Assert.Equal(60, width),
             width => Assert.Equal(70, width),
             width => Assert.Equal(70, width),
-            width => Assert.Equal(48, width));
+            width => Assert.Equal(48, width),
+            width => Assert.Equal(108, width));
         Assert.Collection(
             OverlayContentColumnSettings.Relative.Columns.Select(column => column.DefaultWidth),
             width => Assert.Equal(48, width),
             width => Assert.Equal(240, width),
             width => Assert.Equal(70, width),
-            width => Assert.Equal(48, width));
+            width => Assert.Equal(48, width),
+            width => Assert.Equal(108, width));
     }
 
     [Fact]
@@ -970,6 +972,7 @@ public sealed class OverlayContentColumnSettingsTests
         Assert.Contains(blocks, block => block.Id == OverlayContentColumnSettings.FuelCalculatorStintTargetsBlockId);
         Assert.Contains(blocks, block => block.Id == OverlayContentColumnSettings.FuelCalculatorRangeBlockId);
         Assert.Contains(blocks, block => block.Id == OverlayContentColumnSettings.FuelCalculatorUsageBlockId);
+        Assert.Contains(blocks, block => block.Id == OverlayContentColumnSettings.FuelCalculatorModelReadinessBlockId);
     }
 
     private static OverlayContentColumnDefinition Column(string id)

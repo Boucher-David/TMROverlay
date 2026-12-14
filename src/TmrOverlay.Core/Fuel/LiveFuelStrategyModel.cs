@@ -9,7 +9,8 @@ internal sealed record LiveFuelStrategyModel(
     string Status,
     string Reason,
     SessionHistoryLookupResult History,
-    FuelStrategySnapshot? Strategy)
+    FuelStrategySnapshot? Strategy,
+    LocalPitFuelDisplay? PitFuel = null)
 {
     public static LiveFuelStrategyModel From(
         LiveTelemetrySnapshot snapshot,
@@ -62,3 +63,8 @@ internal sealed record LiveFuelStrategyModel(
             Strategy: strategy);
     }
 }
+
+internal sealed record LocalPitFuelDisplay(
+    double CurrentFuelLiters,
+    double? EstimatedRangeLaps,
+    OverlaySessionKind? SessionKind);

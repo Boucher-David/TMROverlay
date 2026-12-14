@@ -3,6 +3,47 @@ namespace TmrOverlay.App.Overlays.GapToLeader;
 internal static class GapToLeaderPresentationRules
 {
     public const double SameLapReferenceBoundaryLaps = 0.95d;
+    private static readonly double[] ScaleSteps = [1d, 1.5d, 2d, 3d, 5d, 7.5d, 10d];
+
+    public static double ScaleCeiling(double seconds)
+    {
+        if (!IsFinite(seconds) || seconds <= 1d)
+        {
+            return 1d;
+        }
+
+        var magnitude = Math.Pow(10d, Math.Floor(Math.Log10(seconds)));
+        return ScaleSteps.First(step => seconds <= step * magnitude) * magnitude;
+    }
+
+    public static IEnumerable<T> LatestVisibleSegment<T>(
+        IReadOnlyList<T> points,
+        double startSeconds,
+        double endSeconds,
+        Func<T, double> timeOf,
+        Func<T, bool> startsSegment)
+    {
+        for (var i = points.Count - 1; i >= 0; i--)
+        {
+            var point = points[i];
+            var time = timeOf(point);
+            if (time > endSeconds)
+            {
+                continue;
+            }
+
+            if (time < startSeconds)
+            {
+                yield break;
+            }
+
+            yield return point;
+            if (startsSegment(point))
+            {
+                yield break;
+            }
+        }
+    }
 
     public static int? CompletedLapFromCurrentLap(int? currentLap)
     {
@@ -62,9 +103,10 @@ internal static class GapToLeaderPresentationRules
             return false;
         }
 
-        return deltaSecondsToReference is { } delta
-            && IsFinite(delta)
-            && Math.Abs(delta) <= Math.Max(1d, rangeSeconds);
+        // A selected comparison can have a gap to the scored leader while
+        // the focus has no comparable gap of its own.
+        return deltaSecondsToReference is not { } delta
+            || (IsFinite(delta) && Math.Abs(delta) <= Math.Max(1d, rangeSeconds));
     }
 
     private static bool IsValidLapReference(double? seconds)

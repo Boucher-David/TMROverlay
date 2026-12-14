@@ -26,6 +26,8 @@ The Windows overlay reads:
 
 It treats snapshots older than 1.5 seconds as stale and shows a waiting state instead of keeping old rows visible.
 
+The optional **Penalty** column is off by default. It uses the visible row's car index, including the currently focused entry, to join current `CarIdxSessionFlags` evidence. Missing flags leave the cell empty, and placeholder rows never carry flags. [Per-car race control](overlay-logic.md#per-car-race-control)
+
 ## Row Selection
 
 `RelativeOverlayViewModel.From` builds:
@@ -53,6 +55,10 @@ The reference row stays between the selected ahead and behind rows instead of dr
 Scoring snapshot rows do not create Relative rows. If a car exists only in scoring/results data, it is deliberately excluded from Relative because there is no honest live relative placement for it. Scoring can only enrich cars that already have relative/timing placement.
 
 Pit-road cars are allowed to stay in Relative when they come from live nearby-car telemetry. Radar and spatial placement still exclude them, but Relative keeps them visible so the driver can see pit-lane cars being passed.
+
+### Qualifying
+
+Relative stays hidden in Lone Qualify and when the session type is ambiguous. An explicit current `Open Qualify` session can show Relative once a different car has usable nearby spatial placement and falls inside the configured ahead/behind window. Standings results and estimated gaps alone do not establish shared track use. The December AI capture contained Open Qualify but no usable on-track camera focus during that segment. The positive path is covered by a deterministic fixture. [iRacing qualifying formats](https://support.iracing.com/support/solutions/articles/31000169675-qualifying-conduct-scrutiny)
 
 ## Display Rules
 
@@ -108,3 +114,5 @@ Unexpected refresh/render failures are logged through the overlay logger and sur
 - Theme font, visibility, scale, opacity, content/header/footer session gates, and persistence follow the same managed-overlay behavior as the other product overlays.
 
 The localhost route also reads `/api/relative` so it can honor the same rows-around-focus and content settings as the native overlay. Browser review replay validation should spoof settings/API options when testing content and header/footer states, while keeping relative row values, lap relationships, class positions, and timing evidence capture-derived when available.
+
+The native Design V2 Relative model owns its fade target. The manager enforces settings and session eligibility and leaves the fade timer to respond to row availability. The bridge reports the model's render decision, fade target, and actual opacity on the same window record.

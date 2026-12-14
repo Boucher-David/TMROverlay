@@ -18,7 +18,14 @@
     <PackageReference Include="Velopack" Version="0.0.1589-ga2c5a97" />
   </ItemGroup>
 
+  <!-- Bridge circuits are stateful and nonce-bound. A reconnect must perform a full inner
+       SslStream handshake rather than resume a previous TLS session. -->
   <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.Net.Security.DisableTlsResume" Value="true" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="..\TmrOverlay.Core\TmrOverlay.Core.csproj" />
   </ItemGroup>
 

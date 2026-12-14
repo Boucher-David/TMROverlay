@@ -6,7 +6,20 @@ namespace TmrOverlay.App.Overlays.Standings;
 
 internal static class StandingsOverlaySizing
 {
-    public const int ChromeOnlyClientHeight = 40;
+    public const int ChromeOnlyClientHeight = OverlayGeometryContractValues.OverlaySizes.StandingsChromeOnlyHeaderHeight;
+
+    public static int ChromeOnlyHeight(bool showHeader, bool showFooter) =>
+        (showHeader ? ChromeOnlyClientHeight : 0)
+        + (showFooter ? OverlayGeometryContractValues.OverlaySizes.StandingsChromeOnlyFooterHeight + (showHeader ? 0 : 2) : 0);
+
+    public static int ChromeOnlyWidth(int tableWidth, string? headerText, string? footerText)
+    {
+        var longestLine = Math.Max(headerText?.Length ?? 0, footerText?.Length ?? 0);
+        var textWidth = OverlayGeometryContractValues.OverlaySizes.StandingsChromeOnlyWidthReserve
+            + longestLine * OverlayGeometryContractValues.OverlaySizes.StandingsChromeOnlyCharacterWidth;
+        return Math.Min(tableWidth, Math.Max(
+            OverlayGeometryContractValues.OverlaySizes.StandingsChromeOnlyMinimumWidth, textWidth));
+    }
 
     private const int AssumedBrowserSourceClassCount = 3;
     private const int HeaderHeight = 38;

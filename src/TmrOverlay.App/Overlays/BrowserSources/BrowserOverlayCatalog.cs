@@ -5,6 +5,7 @@ using TmrOverlay.App.Overlays.GapToLeader;
 using TmrOverlay.App.Overlays.Flags;
 using TmrOverlay.App.Overlays.InputState;
 using TmrOverlay.App.Overlays.PitService;
+using TmrOverlay.App.Overlays.PitWall;
 using TmrOverlay.App.Overlays.Relative;
 using TmrOverlay.App.Overlays.SessionWeather;
 using TmrOverlay.App.Overlays.Standings;
@@ -27,6 +28,7 @@ internal static class BrowserOverlayCatalog
         GapToLeaderBrowserSource.Page,
         TrackMapBrowserSource.Page,
         FlagsBrowserSource.Page,
+        PitWallBrowserSource.Page,
         GarageCoverBrowserSource.Page,
         StreamChatBrowserSource.Page
     ];

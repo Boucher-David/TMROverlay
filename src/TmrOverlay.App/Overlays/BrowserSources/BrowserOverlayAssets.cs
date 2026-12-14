@@ -14,10 +14,9 @@ internal static class BrowserOverlayAssets
         return ReadAsset("styles", name);
     }
 
-    public static string ShellScript()
-    {
-        return ReadAsset("scripts", "overlay-shell.js");
-    }
+    public static string ShellScript() => Script("overlay-shell.js");
+
+    public static string Script(string name) => ReadAsset("scripts", name);
 
     public static string Contract(string name)
     {

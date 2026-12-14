@@ -78,7 +78,13 @@ internal static class OverlayGeometryContractValues
             MetricGridCellInset: MetricRows.MetricGridCellInset,
             MetricGridCellGap: MetricRows.MetricGridCellGap,
             MetricGridCellMinimumWidth: MetricRows.MetricGridCellMinimumWidth,
-            MetricGridCellHeight: MetricRows.MetricGridCellHeight),
+            MetricGridCellHeight: MetricRows.MetricGridCellHeight,
+            MaximumMetricSegmentColumns: MetricRows.MaximumMetricSegmentColumns,
+            FuelV2ComparisonSegmentCount: MetricRows.FuelV2ComparisonSegmentCount,
+            FuelV2WorkbenchWidth: MetricRows.FuelV2WorkbenchWidth,
+            FuelV2WorkbenchLabelColumnWidth: MetricRows.FuelV2WorkbenchLabelColumnWidth,
+            FuelV2WorkbenchSegmentedRowHeight: MetricRows.FuelV2WorkbenchSegmentedRowHeight,
+            FuelV2WorkbenchValueSegmentMinimumHeight: MetricRows.FuelV2WorkbenchValueSegmentMinimumHeight),
         StreamChat: new StreamChatGeometryContract(
             OverlayWidth: StreamChat.OverlayWidth,
             OverlayHeight: StreamChat.OverlayHeight,
@@ -238,6 +244,12 @@ internal static class OverlayGeometryContractValues
         CanvasOverlays: new CanvasOverlaysGeometryContract(
             TrackMapWidth: CanvasOverlays.TrackMapWidth,
             TrackMapHeight: CanvasOverlays.TrackMapHeight,
+            TrackMapPenaltyBadgeDiameter: CanvasOverlays.TrackMapPenaltyBadgeDiameter,
+            TrackMapPenaltyBadgeGap: CanvasOverlays.TrackMapPenaltyBadgeGap,
+            TrackMapPenaltyBadgeFontSize: CanvasOverlays.TrackMapPenaltyBadgeFontSize,
+            TrackMapPitRejoinDiameter: CanvasOverlays.TrackMapPitRejoinDiameter,
+            TrackMapPitRejoinOutlineWidth: CanvasOverlays.TrackMapPitRejoinOutlineWidth,
+            TrackMapPitRejoinRangeWidth: CanvasOverlays.TrackMapPitRejoinRangeWidth,
             CarRadarWidth: CanvasOverlays.CarRadarWidth,
             CarRadarHeight: CanvasOverlays.CarRadarHeight,
             GarageCoverWidth: CanvasOverlays.GarageCoverWidth,
@@ -247,6 +259,30 @@ internal static class OverlayGeometryContractValues
             GarageCoverBrowserOnly: CanvasOverlays.GarageCoverBrowserOnly,
             UseConfiguredCanvasBacking: CanvasOverlays.UseConfiguredCanvasBacking,
             CoverImageObjectFitCover: CanvasOverlays.CoverImageObjectFitCover),
+        TrackMapLapGroups: new TrackMapLapGroupsGeometryContract(
+            RowLeft: TrackMapLapGroups.RowLeft,
+            RowRight: TrackMapLapGroups.RowRight,
+            LeadRowY: TrackMapLapGroups.LeadRowY,
+            LappedRowY: TrackMapLapGroups.LappedRowY,
+            RowPitStripY: TrackMapLapGroups.RowPitStripY,
+            RowSummaryY: TrackMapLapGroups.RowSummaryY,
+            RingCenterX: TrackMapLapGroups.RingCenterX,
+            RingCenterY: TrackMapLapGroups.RingCenterY,
+            OuterRadius: TrackMapLapGroups.OuterRadius,
+            InnerRadius: TrackMapLapGroups.InnerRadius,
+            RingStartDegrees: TrackMapLapGroups.RingStartDegrees,
+            RingSweepDegrees: TrackMapLapGroups.RingSweepDegrees,
+            RingLegendY: TrackMapLapGroups.RingLegendY,
+            RingSummaryY: TrackMapLapGroups.RingSummaryY,
+            LabelFontSize: TrackMapLapGroups.LabelFontSize,
+            DetailFontSize: TrackMapLapGroups.DetailFontSize,
+            LabelHeight: TrackMapLapGroups.LabelHeight,
+            PitStripHeight: TrackMapLapGroups.PitStripHeight,
+            RingPitStripWidth: TrackMapLapGroups.RingPitStripWidth,
+            RowPitStripWidth: TrackMapLapGroups.RowPitStripWidth,
+            StartFinishTickRadius: TrackMapLapGroups.StartFinishTickRadius,
+            DistanceTickRadius: TrackMapLapGroups.DistanceTickRadius,
+            GroupOverlapDistance: TrackMapLapGroups.GroupOverlapDistance),
         SettingsGeometry: new SettingsGeometryContract(
             DesignWidth: SettingsGeometry.DesignWidth,
             DesignHeight: SettingsGeometry.DesignHeight,
@@ -296,6 +332,20 @@ internal static class OverlayGeometryContractValues
             PreviewPanelHeight: SettingsGeometry.PreviewPanelHeight,
             PreviewPanelMarginTop: SettingsGeometry.PreviewPanelMarginTop,
             SupportPanelHeight: SettingsGeometry.SupportPanelHeight,
+            SupportLanPanelHeight: SettingsGeometry.SupportLanPanelHeight,
+            SupportLanRowOffsetY: SettingsGeometry.SupportLanRowOffsetY,
+            SupportLanUrlWidth: SettingsGeometry.SupportLanUrlWidth,
+            SupportLanToggleWidth: SettingsGeometry.SupportLanToggleWidth,
+            SupportBridgeColumnWidth: SettingsGeometry.SupportBridgeColumnWidth,
+            SupportBridgeColumnGap: SettingsGeometry.SupportBridgeColumnGap,
+            SupportBridgeRowHeight: SettingsGeometry.SupportBridgeRowHeight,
+            SupportBridgeRowStride: SettingsGeometry.SupportBridgeRowStride,
+            SupportBridgeLabelWidth: SettingsGeometry.SupportBridgeLabelWidth,
+            SupportBridgeValueWidth: SettingsGeometry.SupportBridgeValueWidth,
+            SupportBridgeErrorRowOffsetY: SettingsGeometry.SupportBridgeErrorRowOffsetY,
+            SupportBridgeDescriptionOffsetY: SettingsGeometry.SupportBridgeDescriptionOffsetY,
+            SupportBridgeDescriptionLineHeight: SettingsGeometry.SupportBridgeDescriptionLineHeight,
+            SupportBridgeDescriptionLineStride: SettingsGeometry.SupportBridgeDescriptionLineStride,
             OverlayControlsPanelHeight: SettingsGeometry.OverlayControlsPanelHeight,
             GarageOverlayControlsPanelHeight: SettingsGeometry.GarageOverlayControlsPanelHeight,
             BrowserSourcePanelWidth: SettingsGeometry.BrowserSourcePanelWidth,
@@ -464,6 +514,10 @@ internal static class OverlayGeometryContractValues
             CompactMatrixHeadingMarginBottom: SettingsGeometry.CompactMatrixHeadingMarginBottom,
             CompactMatrixLegendGap: SettingsGeometry.CompactMatrixLegendGap,
             CompactMatrixRowHeight: SettingsGeometry.CompactMatrixRowHeight,
+            ChromeMatrixCompactAfterRows: SettingsGeometry.ChromeMatrixCompactAfterRows,
+            ChromeMatrixCompactRowHeight: SettingsGeometry.ChromeMatrixCompactRowHeight,
+            ChromeMatrixCompactRowGap: SettingsGeometry.ChromeMatrixCompactRowGap,
+            ChromeMatrixCompactCheckSize: SettingsGeometry.ChromeMatrixCompactCheckSize,
             ActionButtonMinimumWidth: SettingsGeometry.ActionButtonMinimumWidth,
             ActionButtonHeight: SettingsGeometry.ActionButtonHeight,
             ActionButtonGap: SettingsGeometry.ActionButtonGap,
@@ -486,6 +540,11 @@ internal static class OverlayGeometryContractValues
             StandingsWidth: OverlaySizes.StandingsWidth,
             StandingsBrowserReviewWidth: OverlaySizes.StandingsBrowserReviewWidth,
             StandingsHeight: OverlaySizes.StandingsHeight,
+            StandingsChromeOnlyHeaderHeight: OverlaySizes.StandingsChromeOnlyHeaderHeight,
+            StandingsChromeOnlyFooterHeight: OverlaySizes.StandingsChromeOnlyFooterHeight,
+            StandingsChromeOnlyMinimumWidth: OverlaySizes.StandingsChromeOnlyMinimumWidth,
+            StandingsChromeOnlyWidthReserve: OverlaySizes.StandingsChromeOnlyWidthReserve,
+            StandingsChromeOnlyCharacterWidth: OverlaySizes.StandingsChromeOnlyCharacterWidth,
             RelativeWidth: OverlaySizes.RelativeWidth,
             RelativeHeight: OverlaySizes.RelativeHeight,
             GapToLeaderWidth: OverlaySizes.GapToLeaderWidth,
@@ -515,6 +574,12 @@ internal static class OverlayGeometryContractValues
             PitServiceHeight: OverlaySizes.PitServiceHeight),
         TableGeometry: new TableGeometryContract(
             BrowserWidthPadding: TableGeometry.BrowserWidthPadding,
+            CompactCellMaxWidth: TableGeometry.CompactCellMaxWidth,
+            MediumCellMaxWidth: TableGeometry.MediumCellMaxWidth,
+            CompactCellInsetX: TableGeometry.CompactCellInsetX,
+            MediumCellInsetX: TableGeometry.MediumCellInsetX,
+            WideCellInsetX: TableGeometry.WideCellInsetX,
+            RightmostCellInsetMin: TableGeometry.RightmostCellInsetMin,
             StandingsClassPositionWidth: TableGeometry.StandingsClassPositionWidth,
             StandingsCarNumberWidth: TableGeometry.StandingsCarNumberWidth,
             StandingsDriverWidth: TableGeometry.StandingsDriverWidth,
@@ -527,10 +592,27 @@ internal static class OverlayGeometryContractValues
             RelativeDriverWidth: TableGeometry.RelativeDriverWidth,
             RelativeDeltaWidth: TableGeometry.RelativeDeltaWidth,
             RelativePitStatusWidth: TableGeometry.RelativePitStatusWidth,
+            PenaltyStatusWidth: TableGeometry.PenaltyStatusWidth,
+            PenaltyStatusMinimumWidth: TableGeometry.PenaltyStatusMinimumWidth,
+            PenaltyStatusMaximumWidth: TableGeometry.PenaltyStatusMaximumWidth,
             RelativeMinimumHeight: TableGeometry.RelativeMinimumHeight,
             RelativeHeightChrome: TableGeometry.RelativeHeightChrome,
             RelativeRowHeight: TableGeometry.RelativeRowHeight,
-            RelativeRowGap: TableGeometry.RelativeRowGap));
+            RelativeRowGap: TableGeometry.RelativeRowGap),
+        PitWall: new PitWallGeometryContract(
+            SourceWidth: PitWall.SourceWidth,
+            SourceHeight: PitWall.SourceHeight,
+            OuterPadding: PitWall.OuterPadding,
+            PanelGap: PitWall.PanelGap,
+            PanelPadding: PitWall.PanelPadding,
+            PanelRadius: PitWall.PanelRadius,
+            MinimumPanelWidth: PitWall.MinimumPanelWidth,
+            TimingRows: PitWall.TimingRows,
+            RecentEvents: PitWall.RecentEvents,
+            WorkspaceColumns: PitWall.WorkspaceColumns,
+            WorkspaceRowHeight: PitWall.WorkspaceRowHeight,
+            WorkspaceMinimumRows: PitWall.WorkspaceMinimumRows,
+            WorkspaceMaximumRows: PitWall.WorkspaceMaximumRows));
 
     internal static class GapGraph
     {
@@ -607,6 +689,12 @@ internal static class OverlayGeometryContractValues
         internal const int MetricGridCellGap = 3;
         internal const int MetricGridCellMinimumWidth = 42;
         internal const int MetricGridCellHeight = 21;
+        internal const int MaximumMetricSegmentColumns = 7;
+        internal const int FuelV2ComparisonSegmentCount = 7;
+        internal const int FuelV2WorkbenchWidth = 1120;
+        internal const int FuelV2WorkbenchLabelColumnWidth = 158;
+        internal const int FuelV2WorkbenchSegmentedRowHeight = 38;
+        internal const int FuelV2WorkbenchValueSegmentMinimumHeight = 26;
     }
 
     internal static class StreamChat
@@ -661,7 +749,7 @@ internal static class OverlayGeometryContractValues
 
     internal static class InputState
     {
-        internal const int RefreshIntervalMilliseconds = 50;
+        internal const int RefreshIntervalMilliseconds = 33;
         internal const int MaximumTracePoints = 180;
         internal const int GraphOnlyBaseWidth = 380;
         internal const int RailOnlyBaseWidth = 276;
@@ -778,6 +866,12 @@ internal static class OverlayGeometryContractValues
     {
         internal const int TrackMapWidth = 360;
         internal const int TrackMapHeight = 360;
+        internal const int TrackMapPenaltyBadgeDiameter = 13;
+        internal const int TrackMapPenaltyBadgeGap = 2;
+        internal const int TrackMapPenaltyBadgeFontSize = 9;
+        internal const int TrackMapPitRejoinDiameter = 13;
+        internal const int TrackMapPitRejoinOutlineWidth = 2;
+        internal const int TrackMapPitRejoinRangeWidth = 3;
         internal const int CarRadarWidth = 300;
         internal const int CarRadarHeight = 300;
         internal const int GarageCoverWidth = 1280;
@@ -787,6 +881,33 @@ internal static class OverlayGeometryContractValues
         internal const bool GarageCoverBrowserOnly = true;
         internal const bool UseConfiguredCanvasBacking = true;
         internal const bool CoverImageObjectFitCover = true;
+    }
+
+    internal static class TrackMapLapGroups
+    {
+        internal const int RowLeft = 109;
+        internal const int RowRight = 325;
+        internal const int LeadRowY = 128;
+        internal const int LappedRowY = 198;
+        internal const int RowPitStripY = 254;
+        internal const int RowSummaryY = 301;
+        internal const int RingCenterX = 180;
+        internal const int RingCenterY = 179;
+        internal const int OuterRadius = 117;
+        internal const int InnerRadius = 87;
+        internal const int RingStartDegrees = 130;
+        internal const int RingSweepDegrees = 280;
+        internal const int RingLegendY = 45;
+        internal const int RingSummaryY = 315;
+        internal const int LabelFontSize = 14;
+        internal const int DetailFontSize = 12;
+        internal const int LabelHeight = 20;
+        internal const int PitStripHeight = 26;
+        internal const int RingPitStripWidth = 152;
+        internal const int RowPitStripWidth = 310;
+        internal const int StartFinishTickRadius = 7;
+        internal const int DistanceTickRadius = 3;
+        internal const int GroupOverlapDistance = 11;
     }
 
     internal static class SettingsGeometry
@@ -839,6 +960,20 @@ internal static class OverlayGeometryContractValues
         internal const int PreviewPanelHeight = 196;
         internal const int PreviewPanelMarginTop = 28;
         internal const int SupportPanelHeight = 278;
+        internal const int SupportLanPanelHeight = 112;
+        internal const int SupportLanRowOffsetY = 57;
+        internal const int SupportLanUrlWidth = 639;
+        internal const int SupportLanToggleWidth = 88;
+        internal const int SupportBridgeColumnWidth = 379;
+        internal const int SupportBridgeColumnGap = 30;
+        internal const int SupportBridgeRowHeight = 28;
+        internal const int SupportBridgeRowStride = 33;
+        internal const int SupportBridgeLabelWidth = 150;
+        internal const int SupportBridgeValueWidth = 216;
+        internal const int SupportBridgeErrorRowOffsetY = 195;
+        internal const int SupportBridgeDescriptionOffsetY = 231;
+        internal const int SupportBridgeDescriptionLineHeight = 14;
+        internal const int SupportBridgeDescriptionLineStride = 16;
         internal const int OverlayControlsPanelHeight = 266;
         internal const int GarageOverlayControlsPanelHeight = 200;
         internal const int BrowserSourcePanelWidth = 414;
@@ -868,8 +1003,8 @@ internal static class OverlayGeometryContractValues
         internal const int SidebarTabX = 34;
         internal const int SidebarTabY = 100;
         internal const int SidebarTabWidth = 164;
-        internal const int SidebarTabHeight = 27;
-        internal const int SidebarTabStride = 32;
+        internal const int SidebarTabHeight = 26;
+        internal const int SidebarTabStride = 30;
         internal const int CloseButtonX = 1090;
         internal const int CloseButtonY = 18;
         internal const int FieldRowDefaultWidth = 346;
@@ -1007,6 +1142,10 @@ internal static class OverlayGeometryContractValues
         internal const int CompactMatrixHeadingMarginBottom = 8;
         internal const int CompactMatrixLegendGap = 10;
         internal const int CompactMatrixRowHeight = 17;
+        internal const int ChromeMatrixCompactAfterRows = 10;
+        internal const int ChromeMatrixCompactRowHeight = 16;
+        internal const int ChromeMatrixCompactRowGap = 2;
+        internal const int ChromeMatrixCompactCheckSize = 14;
         internal const int ActionButtonMinimumWidth = 70;
         internal const int ActionButtonHeight = 30;
         internal const int ActionButtonGap = 10;
@@ -1032,6 +1171,11 @@ internal static class OverlayGeometryContractValues
         internal const int StandingsWidth = 665;
         internal const int StandingsBrowserReviewWidth = 677;
         internal const int StandingsHeight = 313;
+        internal const int StandingsChromeOnlyHeaderHeight = 40;
+        internal const int StandingsChromeOnlyFooterHeight = 28;
+        internal const int StandingsChromeOnlyMinimumWidth = 256;
+        internal const int StandingsChromeOnlyWidthReserve = 48;
+        internal const int StandingsChromeOnlyCharacterWidth = 10;
         internal const int RelativeWidth = 360;
         internal const int RelativeHeight = 308;
         internal const int GapToLeaderWidth = 654;
@@ -1064,6 +1208,12 @@ internal static class OverlayGeometryContractValues
     internal static class TableGeometry
     {
         internal const int BrowserWidthPadding = 34;
+        internal const int CompactCellMaxWidth = 38;
+        internal const int MediumCellMaxWidth = 80;
+        internal const int CompactCellInsetX = 3;
+        internal const int MediumCellInsetX = 5;
+        internal const int WideCellInsetX = 8;
+        internal const int RightmostCellInsetMin = 10;
         internal const int StandingsClassPositionWidth = 35;
         internal const int StandingsCarNumberWidth = 50;
         internal const int StandingsDriverWidth = 250;
@@ -1076,9 +1226,29 @@ internal static class OverlayGeometryContractValues
         internal const int RelativeDriverWidth = 240;
         internal const int RelativeDeltaWidth = 70;
         internal const int RelativePitStatusWidth = 48;
+        internal const int PenaltyStatusWidth = 108;
+        internal const int PenaltyStatusMinimumWidth = 92;
+        internal const int PenaltyStatusMaximumWidth = 150;
         internal const int RelativeMinimumHeight = 160;
         internal const int RelativeHeightChrome = 96;
         internal const int RelativeRowHeight = 26;
         internal const int RelativeRowGap = 5;
+    }
+
+    internal static class PitWall
+    {
+        internal const int SourceWidth = 1280;
+        internal const int SourceHeight = 720;
+        internal const int OuterPadding = 16;
+        internal const int PanelGap = 12;
+        internal const int PanelPadding = 14;
+        internal const int PanelRadius = 12;
+        internal const int MinimumPanelWidth = 300;
+        internal const int TimingRows = 8;
+        internal const int RecentEvents = 5;
+        internal const int WorkspaceColumns = 12;
+        internal const int WorkspaceRowHeight = 36;
+        internal const int WorkspaceMinimumRows = 3;
+        internal const int WorkspaceMaximumRows = 24;
     }
 }

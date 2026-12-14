@@ -10,6 +10,26 @@ public sealed class HistoricalSessionAccumulatorTests
     private const string FourHourRadarFixtureRelativePath = "fixtures/telemetry-analysis/radar-calibration-4h-side-windows.json";
 
     [Fact]
+    public void BuildSummary_IncludesGradualFuelDeliveryWhenEachSdkTickIsBelowTheThreshold()
+    {
+        var accumulator = new HistoricalSessionAccumulator();
+        var started = DateTimeOffset.Parse("2026-12-13T19:52:28Z");
+        for (var frame = 0; frame <= 30; frame++)
+        {
+            var seconds = frame / 60d;
+            accumulator.RecordFrame(Sample(started.AddSeconds(seconds), seconds, carLeftRight: 0, onPitRoad: true) with
+            {
+                FuelLevelLiters = 28d + 0.025d * frame,
+                PlayerCarInPitStall = true,
+                PitstopActive = true
+            });
+        }
+
+        var summary = BuildSummary(accumulator, started);
+        Assert.Equal(0.75d, summary.Metrics.FuelAddedLiters, precision: 6);
+    }
+
+    [Fact]
     public void BuildSummary_RecordsCleanRadarSideOverlapWindow()
     {
         var accumulator = new HistoricalSessionAccumulator();

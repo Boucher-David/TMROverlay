@@ -98,6 +98,7 @@ internal static class OverlayContentColumnSettings
     public const string DataFastestLap = "fastest-lap";
     public const string DataLastLap = "last-lap";
     public const string DataPit = "pit";
+    public const string DataPenalty = "penalty";
     public const string DataRelativePosition = "relative-position";
     public const string StandingsClassPositionColumnId = "standings.class-position";
     public const string StandingsCarNumberColumnId = "standings.car-number";
@@ -106,17 +107,21 @@ internal static class OverlayContentColumnSettings
     public const string StandingsIntervalColumnId = "standings.interval";
     public const string StandingsFastestLapColumnId = "standings.fastest-lap";
     public const string StandingsLastLapColumnId = "standings.last-lap";
+    public const string StandingsPenaltyColumnId = "standings.penalty";
     public const string StandingsPitColumnId = "standings.pit";
     public const string RelativePositionColumnId = "relative.position";
     public const string RelativeDriverColumnId = "relative.driver";
     public const string RelativeGapColumnId = "relative.gap";
+    public const string RelativePenaltyColumnId = "relative.penalty";
     public const string RelativePitColumnId = "relative.pit";
     public const string StandingsClassSeparatorBlockId = "standings.class-separators";
+    public const string StandingsClassStrengthOfFieldBlockId = "standings.class-strength-of-field";
     public const string FuelCalculatorRacePlanBlockId = "fuel-calculator.race.plan";
     public const string FuelCalculatorRaceFuelBlockId = "fuel-calculator.race.fuel";
     public const string FuelCalculatorStintTargetsBlockId = "fuel-calculator.race.stint-targets";
     public const string FuelCalculatorRangeBlockId = "fuel-calculator.range.fuel";
     public const string FuelCalculatorUsageBlockId = "fuel-calculator.usage";
+    public const string FuelCalculatorModelReadinessBlockId = "fuel-calculator.model-readiness";
     public const string InputThrottleTraceBlockId = "input-state.trace-throttle";
     public const string InputBrakeTraceBlockId = "input-state.trace-brake";
     public const string InputClutchTraceBlockId = "input-state.trace-clutch";
@@ -206,7 +211,8 @@ internal static class OverlayContentColumnSettings
         new(StandingsIntervalColumnId, "INT", DataInterval, true, 5, TableGeometry.StandingsPreviousIntervalWidth, 50, 160, OverlayOptionKeys.StandingsColumnIntervalWidth, SettingsLabel: "Previous interval"),
         new(StandingsFastestLapColumnId, "FAST", DataFastestLap, true, 6, TableGeometry.StandingsFastestLapWidth, 56, 150, OverlayOptionKeys.StandingsColumnFastestLapWidth, SettingsLabel: "Fastest lap"),
         new(StandingsLastLapColumnId, "LAST", DataLastLap, true, 7, TableGeometry.StandingsLastLapWidth, 56, 150, OverlayOptionKeys.StandingsColumnLastLapWidth, SettingsLabel: "Last lap"),
-        new(StandingsPitColumnId, "PIT", DataPit, true, 8, TableGeometry.StandingsPitStatusWidth, 44, 90, OverlayOptionKeys.StandingsColumnPitWidth, SettingsLabel: "Pit status")
+        new(StandingsPitColumnId, "PIT", DataPit, true, 8, TableGeometry.StandingsPitStatusWidth, 44, 90, OverlayOptionKeys.StandingsColumnPitWidth, SettingsLabel: "Pit status"),
+        new(StandingsPenaltyColumnId, "Penalty", DataPenalty, false, 9, TableGeometry.PenaltyStatusWidth, TableGeometry.PenaltyStatusMinimumWidth, TableGeometry.PenaltyStatusMaximumWidth)
     ],
         Blocks:
     [
@@ -220,7 +226,13 @@ internal static class OverlayContentColumnSettings
             CountLabel: "Other-class cars",
             DefaultCount: 2,
             MinimumCount: 0,
-            MaximumCount: 6)
+            MaximumCount: 6),
+        new(
+            StandingsClassStrengthOfFieldBlockId,
+            "Class strength of field",
+            "Show the rating-based strength of field alongside each class's car count when available.",
+            OverlayOptionKeys.StandingsClassStrengthOfFieldEnabled,
+            DefaultEnabled: false)
     ]);
 
     public static OverlayContentDefinition Relative { get; } = new(
@@ -234,7 +246,8 @@ internal static class OverlayContentColumnSettings
         new(RelativePositionColumnId, "Pos", DataRelativePosition, true, 1, TableGeometry.RelativePositionWidth, 40, 100, SettingsLabel: "Relative position"),
         new(RelativeDriverColumnId, "Driver", DataDriver, true, 2, TableGeometry.RelativeDriverWidth, 180, 520, Alignment: OverlayContentColumnAlignment.Left),
         new(RelativeGapColumnId, "Delta", DataGap, true, 3, TableGeometry.RelativeDeltaWidth, 60, 160, SettingsLabel: "Relative delta"),
-        new(RelativePitColumnId, "Pit", DataPit, false, 4, TableGeometry.RelativePitStatusWidth, 44, 90, SettingsLabel: "Pit status")
+        new(RelativePitColumnId, "Pit", DataPit, false, 4, TableGeometry.RelativePitStatusWidth, 44, 90, SettingsLabel: "Pit status"),
+        new(RelativePenaltyColumnId, "Penalty", DataPenalty, false, 5, TableGeometry.PenaltyStatusWidth, TableGeometry.PenaltyStatusMinimumWidth, TableGeometry.PenaltyStatusMaximumWidth)
     ]);
 
     public static OverlayContentDefinition FuelCalculator { get; } = new(
@@ -250,7 +263,8 @@ internal static class OverlayContentColumnSettings
         CellBlock(FuelCalculatorRaceFuelBlockId, "Fuel", "Show current fuel, burn, tank range, and fuel need fields."),
         CellBlock(FuelCalculatorStintTargetsBlockId, "Stint targets", "Show generated stint target rows when the strategy is trusted."),
         CellBlock(FuelCalculatorRangeBlockId, "Fuel range", "Show fuel range fields in practice and qualifying."),
-        CellBlock(FuelCalculatorUsageBlockId, "Fuel usage", "Show measured usage rows in practice and qualifying.")
+        CellBlock(FuelCalculatorUsageBlockId, "Fuel usage", "Show measured usage rows in practice and qualifying."),
+        CellBlock(FuelCalculatorModelReadinessBlockId, "Model readiness", "In Test and Practice, show the exact evidence still needed for Fuel V2 pit, refuel, and tire learning.")
     ]);
 
     public static OverlayContentDefinition InputState { get; } = new(

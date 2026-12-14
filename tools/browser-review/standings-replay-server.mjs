@@ -10,7 +10,7 @@ import {
   repoRoot,
   renderOverlayHtml,
   renderOverlayIndexHtml
-} from '../../tests/browser-overlays/browserOverlayAssets.js';
+} from './overlay-assets.js';
 
 const replayPath = resolve(process.argv[2] || process.env.TMR_STANDINGS_REPLAY_JSON || '');
 const port = Number.parseInt(process.env.TMR_STANDINGS_REPLAY_PORT || '5187', 10);
@@ -2608,7 +2608,7 @@ function inputStateModel(status, headerItems, source, isAvailable, inputs, trace
       hasGraph,
       hasRail,
       hasContent,
-      sampleIntervalMilliseconds: 50,
+      sampleIntervalMilliseconds: 33,
       maximumTracePoints: 180,
       trace: isAvailable
         ? Array.isArray(trace) && trace.length > 0

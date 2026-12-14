@@ -24,6 +24,7 @@ using TmrOverlay.App.Overlays.GarageCover;
 using TmrOverlay.App.Overlays.GapToLeader;
 using TmrOverlay.App.Overlays.InputState;
 using TmrOverlay.App.Overlays.PitService;
+using TmrOverlay.App.Overlays.PitWall;
 using TmrOverlay.App.Overlays.Relative;
 using TmrOverlay.App.Overlays.SessionWeather;
 using TmrOverlay.App.Overlays.SettingsPanel;
@@ -33,6 +34,7 @@ using TmrOverlay.App.Overlays.StreamChat;
 using TmrOverlay.App.Overlays.BrowserSources;
 using TmrOverlay.App.Overlays.Styling;
 using TmrOverlay.App.Overlays.TrackMap;
+using TmrOverlay.App.OverlayBridge;
 using TmrOverlay.App.Performance;
 using TmrOverlay.App.Settings;
 using TmrOverlay.App.Storage;
@@ -130,16 +132,6 @@ internal static class Program
     private const int SettingsBlockGridCompactCellWidth = SettingsGeometry.CompactSessionColumnWidth;
     private const int SettingsBlockGridSessionColumnStride = SettingsGeometry.BlockGridSessionColumnStride;
     private const int SettingsBlockGridCheckSize = SettingsGeometry.BlockGridCheckSize;
-    private static readonly HashSet<string> SettingsSharedHeaderOverlayIds =
-    [
-        "standings",
-        "relative",
-        "fuel-calculator",
-        "gap-to-leader",
-        "session-weather",
-        "pit-service"
-    ];
-
     [STAThread]
     private static int Main(string[] args)
     {
@@ -442,7 +434,7 @@ internal static class Program
                     OverlaySettingsFor(CarRadarOverlayDefinition.Definition),
                     ScreenshotFontFamily,
                     Noop);
-                form.SetSettingsPreviewVisible(true);
+                form.SetRadarFixturePreviewVisible();
                 return form;
             },
             refreshPasses: 4));
@@ -539,6 +531,18 @@ internal static class Program
                 "Settings - General - Update Failed",
                 () => CreateSettingsForm("General", releaseUpdateSnapshot: ReviewReleaseUpdateSnapshot(ReleaseUpdateStatus.Failed)),
                 metadata: SettingsMetadata(null, "general", null) with { Status = "failed" }),
+            RenderForm(
+                outputRoot,
+                "settings-pit-wall",
+                "Settings - Pit Wall",
+                () => CreateSettingsForm("Pit Wall"),
+                metadata: SettingsMetadata(null, "general", null, "pit-wall")),
+            RenderForm(
+                outputRoot,
+                "settings-overlay-bridge",
+                "Settings - Overlay Bridge",
+                () => CreateSettingsForm("Overlay Bridge"),
+                metadata: SettingsMetadata(null, "general", null, "overlay-bridge")),
             RenderForm(
                 outputRoot,
                 "settings-support",
@@ -858,6 +862,7 @@ internal static class Program
             settings,
             ManagedOverlayDefinitions(),
             captureState,
+            new OverlayBridgeSupportState(),
             new TelemetryEdgeCaseOptions(),
             new LiveModelParityOptions(),
             new LiveOverlayDiagnosticsOptions(),
@@ -868,6 +873,7 @@ internal static class Program
             storage,
             localhostOptions,
             localhostState,
+            lanTelemetryShare: null,
             liveTelemetry,
             diagnostics,
             new AppEventRecorder(storage),
@@ -878,8 +884,7 @@ internal static class Program
                 defaultEnabled: true),
             Noop,
             Noop,
-            Noop,
-            _ => { });
+            Noop);
         SelectTab(form, selectedTabText);
         if (!string.IsNullOrWhiteSpace(selectedRegionText))
         {
@@ -981,7 +986,7 @@ internal static class Program
 
         if (overlay.Kind == DesignV2LiveOverlayKind.CarRadar)
         {
-            form.SetSettingsPreviewVisible(true);
+            form.SetRadarFixturePreviewVisible();
         }
 
         return form;
@@ -1015,7 +1020,7 @@ internal static class Program
 
     private static IReadOnlyList<SettingsRegionSpec> SettingsRegionsFor(string overlayId)
     {
-        if (string.Equals(overlayId, GarageCoverOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase))
+        if (overlayId is "garage-cover" or "car-radar")
         {
             return
             [
@@ -1074,7 +1079,7 @@ internal static class Program
 
     private static bool HasFooterControls(string overlayId)
     {
-        return false;
+        return SettingsOverlayTabSections.FooterChromeRowsFor(overlayId).Count > 0;
     }
 
     private static string SettingsFileStem(string overlayId)
@@ -1114,6 +1119,8 @@ internal static class Program
             new NativeOverlayVariantSpec(FuelCalculatorOverlayDefinition.Definition.Id, "race-information-off", "Race Information Off"),
             new NativeOverlayVariantSpec(FuelCalculatorOverlayDefinition.Definition.Id, "no-data", "No Data"),
             new NativeOverlayVariantSpec(FuelCalculatorOverlayDefinition.Definition.Id, "min-scale", "Minimum Scale"),
+            new NativeOverlayVariantSpec(StandingsOverlayDefinition.Definition.Id, "penalties", "Penalties"),
+            new NativeOverlayVariantSpec(StandingsOverlayDefinition.Definition.Id, "penalties-missing", "Penalties Missing"),
             new NativeOverlayVariantSpec(StandingsOverlayDefinition.Definition.Id, "chrome-off", "Chrome Off"),
             new NativeOverlayVariantSpec(StandingsOverlayDefinition.Definition.Id, "one-class", "One Class"),
             new NativeOverlayVariantSpec(StandingsOverlayDefinition.Definition.Id, "two-class", "Two Classes"),
@@ -1126,7 +1133,10 @@ internal static class Program
             new NativeOverlayVariantSpec(StandingsOverlayDefinition.Definition.Id, "no-content", "No Content"),
             new NativeOverlayVariantSpec(StandingsOverlayDefinition.Definition.Id, "content-off-chrome-on", "Content Off Chrome On"),
             new NativeOverlayVariantSpec(StandingsOverlayDefinition.Definition.Id, "no-results-chrome-on", "No Results Chrome On"),
+            new NativeOverlayVariantSpec(StandingsOverlayDefinition.Definition.Id, "header-footer-empty", "Header And Footer Without Results"),
             new NativeOverlayVariantSpec(StandingsOverlayDefinition.Definition.Id, "min-scale", "Minimum Scale"),
+            new NativeOverlayVariantSpec(RelativeOverlayDefinition.Definition.Id, "penalties", "Penalties"),
+            new NativeOverlayVariantSpec(RelativeOverlayDefinition.Definition.Id, "penalties-missing", "Penalties Missing"),
             new NativeOverlayVariantSpec(RelativeOverlayDefinition.Definition.Id, "chrome-off", "Chrome Off"),
             new NativeOverlayVariantSpec(RelativeOverlayDefinition.Definition.Id, "rightmost-evidence", "Rightmost Evidence"),
             new NativeOverlayVariantSpec(RelativeOverlayDefinition.Definition.Id, "driver-only", "Driver Only"),
@@ -1170,7 +1180,16 @@ internal static class Program
             new NativeOverlayVariantSpec(GapToLeaderOverlayDefinition.Definition.Id, "tire-trend-off", "Tire Trend Off"),
             new NativeOverlayVariantSpec(GapToLeaderOverlayDefinition.Definition.Id, "trend-off", "Trend Off"),
             new NativeOverlayVariantSpec(GapToLeaderOverlayDefinition.Definition.Id, "graph-off", "Graph Off"),
+            new NativeOverlayVariantSpec(TrackMapOverlayDefinition.Definition.Id, "track-penalties", "Track Penalties"),
+            new NativeOverlayVariantSpec(TrackMapOverlayDefinition.Definition.Id, "track-pit-rejoin", "Track Pit Rejoin"),
+            new NativeOverlayVariantSpec(TrackMapOverlayDefinition.Definition.Id, "track-pit-rejoin-missing", "Track Pit Rejoin Without Evidence"),
+            new NativeOverlayVariantSpec(TrackMapOverlayDefinition.Definition.Id, "rings-penalties", "Rings Penalties"),
+            new NativeOverlayVariantSpec(TrackMapOverlayDefinition.Definition.Id, "rows-penalties", "Rows Penalties"),
+            new NativeOverlayVariantSpec(TrackMapOverlayDefinition.Definition.Id, "track-penalties-missing", "Track Penalties Missing"),
             new NativeOverlayVariantSpec(TrackMapOverlayDefinition.Definition.Id, "circle-fallback", "Circle Fallback"),
+            new NativeOverlayVariantSpec(TrackMapOverlayDefinition.Definition.Id, "rings", "Rings"),
+            new NativeOverlayVariantSpec(TrackMapOverlayDefinition.Definition.Id, "rows", "Rows"),
+            new NativeOverlayVariantSpec(TrackMapOverlayDefinition.Definition.Id, "rings-waiting", "Rings Waiting for Class Leader"),
             new NativeOverlayVariantSpec(TrackMapOverlayDefinition.Definition.Id, "no-markers", "No Markers"),
             new NativeOverlayVariantSpec(TrackMapOverlayDefinition.Definition.Id, "player-focus-class-color", "Player Focus Class Color"),
             new NativeOverlayVariantSpec(TrackMapOverlayDefinition.Definition.Id, "min-scale", "Minimum Scale"),
@@ -1343,7 +1362,8 @@ internal static class Program
                 return ReviewStandingsModel(
                     OverlaySessionKind.Race,
                     classCount: 2,
-                    sourceOverride: "source: preview fixture two-class layout");
+                    sourceOverride: "source: preview fixture two-class layout",
+                    showClassDetailsFixture: true);
             }
 
             if (string.Equals(slug, "three-class", StringComparison.OrdinalIgnoreCase))
@@ -1405,6 +1425,15 @@ internal static class Program
             {
                 return ReviewStandingsNoResultsChromeOnlyModel();
             }
+
+            if (string.Equals(slug, "header-footer-empty", StringComparison.OrdinalIgnoreCase))
+            {
+                return ReviewStandingsNoResultsChromeOnlyModel() with
+                {
+                    FooterItems = [new("focusLastLap", "Last 1:53.112", "focus-live-timing", 42)],
+                    ShowFooter = true
+                };
+            }
         }
 
         if (string.Equals(overlayId, RelativeOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase)
@@ -1460,6 +1489,14 @@ internal static class Program
             && string.Equals(slug, "waiting", StringComparison.OrdinalIgnoreCase))
         {
             return ReviewFuelWaitingModel();
+        }
+
+        if (slug is ("penalties" or "penalties-missing") && overlayId is ("standings" or "relative"))
+        {
+            var table = overlayId == "standings"
+                ? ReviewStandingsModel(OverlaySessionKind.Race)
+                : ReviewRelativeModel(OverlaySessionKind.Race, includePitColumn: false);
+            return ReviewPenaltyTableModel(table, includePenalty: slug == "penalties");
         }
 
         if (string.Equals(overlayId, FuelCalculatorOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase))
@@ -1548,6 +1585,15 @@ internal static class Program
         {
             return slug switch
             {
+                "track-penalties" => ReviewTrackMapModel(includePenalty: true),
+                "track-pit-rejoin" => ReviewTrackMapModel(includeGeneratedMap: false, pitRejoin: ReviewPitRejoin()),
+                "track-pit-rejoin-missing" => ReviewTrackMapModel(includeGeneratedMap: false),
+                "track-penalties-missing" => ReviewTrackMapModel(),
+                "rings-penalties" => ReviewTrackMapLapGroupsModel(TrackMapModes.Rings, "populated", includePenalty: true),
+                "rows-penalties" => ReviewTrackMapLapGroupsModel(TrackMapModes.Rows, "populated", includePenalty: true),
+                "rings" => ReviewTrackMapLapGroupsModel(TrackMapModes.Rings, "populated"),
+                "rows" => ReviewTrackMapLapGroupsModel(TrackMapModes.Rows, "populated"),
+                "rings-waiting" => ReviewTrackMapLapGroupsModel(TrackMapModes.Rings, "waiting"),
                 var value when string.Equals(value, "circle-fallback", StringComparison.OrdinalIgnoreCase) => ReviewTrackMapModel(
                     includeMarkers: true,
                     includeGeneratedMap: false),
@@ -1637,8 +1683,10 @@ internal static class Program
             form.ClientSize = slug.ToLowerInvariant() switch
             {
                 "no-content" => new Size(284, 28),
-                "content-off-chrome-on" => new Size(284, 40),
-                "no-results-chrome-on" => new Size(677, 40),
+                "content-off-chrome-on" or "no-results-chrome-on" or "header-footer-empty" => new Size(
+                    StandingsOverlaySizing.ChromeOnlyWidth(form.ClientSize.Width, model.HeaderText,
+                        model.ShowFooter ? model.RenderedFooterText : null),
+                    StandingsOverlaySizing.ChromeOnlyHeight(model.ShowHeader, model.ShowFooter)),
                 "three-class" => new Size(form.ClientSize.Width, 386),
                 _ => form.ClientSize
             };
@@ -1718,7 +1766,7 @@ internal static class Program
         form.PerformLayout();
     }
 
-    private static string? ReadDesignV2ModelFooter(DesignV2LiveOverlayForm form)
+    private static string? ReadDesignV2ModelSource(DesignV2LiveOverlayForm form)
     {
         var field = typeof(DesignV2LiveOverlayForm).GetField("_model", BindingFlags.Instance | BindingFlags.NonPublic);
         return field?.GetValue(form) is DesignV2OverlayModel model
@@ -1734,7 +1782,8 @@ internal static class Program
         int otherClassRows = 2,
         bool startingGrid = false,
         int classCount = 2,
-        string? sourceOverride = null)
+        string? sourceOverride = null,
+        bool showClassDetailsFixture = false)
     {
         var normalizedMode = OverlayAvailabilityEvaluator.NormalizeSessionKind(previewMode);
         var isRace = normalizedMode == OverlaySessionKind.Race;
@@ -1747,7 +1796,7 @@ internal static class Program
         var selectedColumns = allColumns
             .Where(column => selectedColumnIds.Contains(column.Id))
             .ToArray();
-        var rows = ReviewStandingsRows(isRace, selectedColumns, showClassSeparators, otherClassRows, startingGrid, classCount);
+        var rows = ReviewStandingsRows(isRace, selectedColumns, showClassSeparators, otherClassRows, startingGrid, classCount, showClassDetailsFixture);
         var status = $"{(startingGrid ? "starting grid" : "scoring")} | {ReviewPreviewLabel(previewMode)}";
         var source = sourceOverride ?? (startingGrid
             ? "source: starting grid + live timing"
@@ -1817,7 +1866,8 @@ internal static class Program
         bool showClassSeparators,
         int otherClassRows,
         bool startingGrid,
-        int classCount)
+        int classCount,
+        bool showClassDetailsFixture)
     {
         if (columns.Count == 0)
         {
@@ -1850,7 +1900,8 @@ internal static class Program
 
         if (normalizedClassCount >= 2 && includeClassHeaders && showOtherClass)
         {
-            rows.Add(ReviewClassHeader("LMP2", isRace && !startingGrid ? "2 cars | 10.00 laps" : "2 cars", "#33CEFF"));
+            rows.Add(ReviewClassHeader("LMP2", showClassDetailsFixture ? "2 cars | SOF 2140 | 10.00 laps"
+                : isRace && !startingGrid ? "2 cars | 10.00 laps" : "2 cars", "#33CEFF"));
         }
 
         if (normalizedClassCount >= 2 && showOtherClass)
@@ -1870,7 +1921,8 @@ internal static class Program
 
         if (includeClassHeaders)
         {
-            rows.Add(ReviewClassHeader("GT3", isRace && !startingGrid ? "3 cars | 12.40 laps" : "3 cars", "#FFAA00"));
+            rows.Add(ReviewClassHeader("GT3", showClassDetailsFixture ? "3 cars | SOF 2234 | 12.40 laps"
+                : isRace && !startingGrid ? "3 cars | 12.40 laps" : "3 cars", "#FFAA00"));
         }
 
         rows.Add(ReviewStandingsDataRow(
@@ -1889,7 +1941,7 @@ internal static class Program
             columns,
             classPosition: "24",
             carNumber: "#3094",
-            driver: "Tech Mates Racing",
+            driver: showClassDetailsFixture ? "⇄ Tech Mates Racing" : "Tech Mates Racing",
             gap: isRace ? (startingGrid ? "--" : "+3.4") : string.Empty,
             interval: isRace ? (startingGrid ? "--" : "0.0") : string.Empty,
             fastestLap: startingGrid ? "--" : "1:54.228",
@@ -2219,7 +2271,17 @@ internal static class Program
             ShowFooter: false);
     }
 
-    private static DesignV2OverlayModel ReviewTrackMapModel(bool includeMarkers = true, bool includeGeneratedMap = true)
+    private static TrackMapPitRejoinProjection ReviewPitRejoin()
+    {
+        var path = Path.Combine(FindRepositoryRoot(), "fixtures", "screenshot-scenarios", "track-map-pit-rejoin.json");
+        using var fixture = JsonDocument.Parse(File.ReadAllText(path));
+        return fixture.RootElement.GetProperty("evidence")
+            .Deserialize<TrackMapPitRejoinProjection>(new JsonSerializerOptions(JsonSerializerDefaults.Web))
+            ?? throw new InvalidDataException("Missing pit rejoin evidence from the track map fixture.");
+    }
+
+    private static DesignV2OverlayModel ReviewTrackMapModel(bool includeMarkers = true, bool includeGeneratedMap = true,
+        bool includePenalty = false, TrackMapPitRejoinProjection? pitRejoin = null)
     {
         TrackMapDocument? document = includeGeneratedMap ? ReviewTrackMapDocument() : null;
         var status = includeGeneratedMap ? "live" : "track map | circle fallback";
@@ -2254,7 +2316,9 @@ internal static class Program
             ShowSectorBoundaries: true,
             InternalOpacity: TrackMapBrowserSettings.Default.InternalOpacity,
             IncludeUserMaps: true,
-            TrackMap: document);
+            TrackMap: document,
+            Penalties: includePenalty ? ReviewMapPenalties() : null,
+            PitRejoin: pitRejoin);
         var renderModel = TrackMapRenderModel.FromViewModel(viewModel);
         return new DesignV2OverlayModel(
             "Track Map",
@@ -2303,6 +2367,77 @@ internal static class Program
             ShowFooter: false,
             ShowHeader: false,
             ShouldRender: true);
+    }
+
+    private static CarRaceControlPenalty ReviewCarPenalty()
+    {
+        var path = Path.Combine(FindRepositoryRoot(), "fixtures", "screenshot-scenarios", "car-race-control-penalty.json");
+        return JsonSerializer.Deserialize<CarRaceControlPenalty>(File.ReadAllText(path), new JsonSerializerOptions(JsonSerializerDefaults.Web))
+            ?? throw new InvalidDataException("Missing per-car penalty fixture.");
+    }
+
+    private static IReadOnlyDictionary<int, CarRaceControlPenalty> ReviewMapPenalties()
+    {
+        var penalty = ReviewCarPenalty();
+        return new Dictionary<int, CarRaceControlPenalty> { [penalty.CarIdx] = penalty };
+    }
+
+    private static DesignV2OverlayModel ReviewPenaltyTableModel(DesignV2OverlayModel model, bool includePenalty)
+    {
+        var table = (DesignV2TableBody)model.Body;
+        var fixture = includePenalty ? ReviewCarPenalty() : null;
+        var columns = table.Columns.Append(new DesignV2Column("Penalty",
+            OverlayGeometryContractValues.TableGeometry.PenaltyStatusWidth, ContentAlignment.MiddleRight)).ToArray();
+        var rows = table.Rows.Select(row => row with
+        {
+            Values = row.Values.Append(row.IsReference ? fixture?.Label ?? string.Empty : string.Empty).ToArray(),
+            Penalty = row.IsReference ? fixture : null
+        }).ToArray();
+        return model with { Body = table with { Columns = columns, Rows = rows } };
+    }
+
+    private static DesignV2OverlayModel ReviewTrackMapLapGroupsModel(string mode, string scenario, bool includePenalty = false)
+    {
+        var fixturePath = Path.Combine(FindRepositoryRoot(), "fixtures", "screenshot-scenarios", "track-map-lap-groups.json");
+        using var fixture = JsonDocument.Parse(File.ReadAllText(fixturePath));
+        var scenarioFixture = fixture.RootElement.GetProperty("cases").GetProperty(scenario);
+        var groups = scenarioFixture.GetProperty("lapGroups").Deserialize<LiveTrackMapLapGroups>(new JsonSerializerOptions(JsonSerializerDefaults.Web))
+            ?? throw new InvalidDataException($"Missing {scenario} lap groups in the Track Map fixture.");
+        var positions = scenarioFixture.TryGetProperty("positions", out var fixturePositions)
+            ? fixturePositions.Deserialize<Dictionary<int, int>>() ?? []
+            : [];
+        var view = TrackMapOverlayViewModel.Empty with
+        {
+            Mode = mode,
+            Markers = (groups.Cars ?? []).Select(car => new TrackMapOverlayMarker(
+                car.CarIdx, car.LapDistPct, car.IsFocus, car.ClassColorHex,
+                Position: positions.TryGetValue(car.CarIdx, out var position) ? position : null,
+                IsPlayerFocus: false)).ToArray(),
+            IsAvailable = true,
+            LapGroups = groups,
+            Penalties = includePenalty ? ReviewMapPenalties() : null,
+            Status = groups.State == LiveTrackMapLapGroups.Ready ? "live" : "waiting for lap groups",
+            Source = "source: synthetic lap-group fixture"
+        };
+        var model = TrackMapRenderModel.FromViewModel(view);
+        var browserModel = scenarioFixture.GetProperty("renderModels").GetProperty(mode.ToLowerInvariant());
+        var expectedLabels = browserModel.GetProperty("labels").EnumerateArray().Select(label => label.GetProperty("text").GetString());
+        var expectedMarkers = browserModel.GetProperty("markers").Deserialize<TrackMapRenderMarker[]>(
+            new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? [];
+        if (!expectedLabels.SequenceEqual((model.Labels ?? []).Select(label => label.Text))
+            || expectedMarkers.Length != model.Markers.Count
+            || !expectedMarkers.Zip(model.Markers).All(pair =>
+                Math.Abs(pair.First.X - pair.Second.X) < 0.01d
+                && Math.Abs(pair.First.Y - pair.Second.Y) < 0.01d
+                && pair.First == pair.Second with { X = pair.First.X, Y = pair.First.Y, PenaltyBadge = null })
+            || browserModel.GetProperty("primitives").GetArrayLength() != model.Primitives.Count)
+        {
+            throw new InvalidOperationException($"The browser drawing fixture for Track Map {mode} ({scenario}) has drifted from the production renderer.");
+        }
+
+        return new DesignV2OverlayModel(
+            view.Title, view.Status, view.Source, DesignV2Evidence.Live, new DesignV2TrackMapBody(model),
+            ShowFooter: false, ShowHeader: false, ShouldRender: model.HasContent);
     }
 
     private static TrackMapDocument ReviewTrackMapDocument()
@@ -3997,6 +4132,8 @@ internal static class Program
             "flags" => "flags",
             "session / weather" => "session-weather",
             "pit service" => "pit-service",
+            "pit wall" => "pit-wall",
+            "overlay bridge" => "overlay-bridge",
             "support" => "error-logging",
             _ => selectedTabText
         };
@@ -4152,7 +4289,7 @@ internal static class Program
             completed = completed with
             {
                 Status = designV2.DiagnosticStatus,
-                ModelSource = ReadDesignV2ModelFooter(designV2),
+                ModelSource = ReadDesignV2ModelSource(designV2),
                 Evidence = designV2.DiagnosticEvidence,
                 Body = designV2.DiagnosticBodyKind,
                 ShouldRender = designV2.DiagnosticShouldRender,
@@ -4287,6 +4424,7 @@ internal static class Program
                 bodyKind = NormalizedBodyKind(screenshot.Metadata.Body),
                 shouldRender = screenshot.Metadata.ShouldRender ?? NativeShouldRender(screenshot.Metadata),
                 headerItems = NativeHeaderItems(screenshot.Metadata),
+                footerItems = screenshot.Metadata.Layout?.FooterItems,
                 rowCount = NativeRowCount(screenshot.Metadata),
                 metricCount = NativeMetricCount(screenshot.Metadata),
                 flagCount = NativeFlagCount(screenshot.Metadata),
@@ -5632,6 +5770,16 @@ internal static class Program
         Point offset)
     {
         var index = 0;
+        if (string.Equals(metadata.Tab, "pit-wall", StringComparison.OrdinalIgnoreCase))
+        {
+            var panel = DesignV2SettingsLayout.PitWallSourcePanelBounds();
+            var url = PitWallBrowserSource.WorkspaceUrl(new LocalhostOverlayOptions().Prefix);
+            AddSettingsDrawnTextElement(elements, ref index, "settings-field-value", url,
+                DesignV2SettingsLayout.BrowserSourceUrlBounds(panel), capture, offset, OverlayTheme.DesignV2.Cyan,
+                12f, FontStyle.Regular, "pit-wall.browser-source.url", "value", monospaced: true);
+            return;
+        }
+
         if (string.Equals(metadata.Tab, "general", StringComparison.OrdinalIgnoreCase))
         {
             var unitsPanel = DesignV2SettingsLayout.UnitsPanelBounds();
@@ -5694,6 +5842,12 @@ internal static class Program
             return;
         }
 
+        if (string.Equals(metadata.Tab, "overlay-bridge", StringComparison.OrdinalIgnoreCase))
+        {
+            AddSettingsOverlayBridgeRows(elements, ref index, capture, offset);
+            return;
+        }
+
         if (string.Equals(metadata.Tab, "support", StringComparison.OrdinalIgnoreCase)
             || string.Equals(metadata.Tab, "error-logging", StringComparison.OrdinalIgnoreCase))
         {
@@ -5741,6 +5895,9 @@ internal static class Program
                 capture,
                 offset);
             AddSettingsAnalysisRows(elements, ref index, capture, offset);
+            AddSettingsDrawnTextElement(elements, ref index, "settings-field-value", "Off · Enable on a trusted home network.",
+                DesignV2SettingsLayout.SupportLanUrlBounds(), capture, offset, OverlayTheme.DesignV2.TextMuted, 12f,
+                FontStyle.Regular, "support.lan.url", "value");
             return;
         }
 
@@ -5759,6 +5916,16 @@ internal static class Program
                 && string.Equals(metadata.Region, "preview", StringComparison.OrdinalIgnoreCase))
             {
                 AddSettingsGarageCoverPreviewElements(elements, capture, offset, ref index);
+            }
+            else if (metadata.OverlayId == "car-radar" && metadata.Region == "preview")
+            {
+                var stage = Offset(DesignV2SettingsLayout.GaragePreviewStageBounds(), offset);
+                var stageEvidence = new Dictionary<string, object?> { ["evidenceKey"] = "car-radar.preview.stage" };
+                AddCapturedElement(elements, "settings-panel", index++, null, stage, capture, null, null, stageEvidence);
+                AddCapturedElement(elements, "settings-preview-stage", index++, null, stage, capture, null, null, stageEvidence);
+                AddCapturedElement(elements, "settings-preview-image", index++, null,
+                    Offset(DesignV2SettingsLayout.RadarPreviewBounds(), offset), capture, null, null,
+                    new Dictionary<string, object?> { ["evidenceKey"] = "car-radar.preview.image" });
             }
             else if (string.Equals(metadata.OverlayId, "stream-chat", StringComparison.OrdinalIgnoreCase)
                 && string.Equals(metadata.Region, "streamlabs", StringComparison.OrdinalIgnoreCase))
@@ -5786,6 +5953,52 @@ internal static class Program
         {
             AddSettingsMatrixElement(elements, ref index, matrix, capture, offset);
         }
+    }
+
+    private static void AddSettingsOverlayBridgeRows(
+        List<Dictionary<string, object?>> elements,
+        ref int index,
+        Rectangle capture,
+        Point offset)
+    {
+        var bridge = OverlayBridgeSupportViewModel.From(new OverlayBridgeSupportState().Snapshot());
+
+        AddSettingsOverlayBridgeRow(elements, ref index, "support.bridge.availability", "Availability", bridge.AvailabilityText, DesignV2SettingsLayout.SupportBridgeRowBounds(0, 0), capture, offset);
+        AddSettingsOverlayBridgeRow(elements, ref index, "support.bridge.enabled", "Enabled", bridge.EnabledText, DesignV2SettingsLayout.SupportBridgeRowBounds(0, 1), capture, offset);
+        AddSettingsOverlayBridgeRow(elements, ref index, "support.bridge.pairing-transport", "Pairing / transport", bridge.PairingTransportText, DesignV2SettingsLayout.SupportBridgeRowBounds(0, 2), capture, offset);
+        AddSettingsOverlayBridgeRow(elements, ref index, "support.bridge.schema", "Schema version/hash", bridge.SchemaText, DesignV2SettingsLayout.SupportBridgeRowBounds(0, 3), capture, offset);
+        AddSettingsOverlayBridgeRow(elements, ref index, "support.bridge.paired-clients", "Paired clients", bridge.ConnectedPairedClientsText, DesignV2SettingsLayout.SupportBridgeRowBounds(1, 0), capture, offset);
+        AddSettingsOverlayBridgeRow(elements, ref index, "support.bridge.latest-frame", "Latest frame", bridge.LatestFrameAgeText, DesignV2SettingsLayout.SupportBridgeRowBounds(1, 1), capture, offset);
+        AddSettingsOverlayBridgeRow(elements, ref index, "support.bridge.last-safe-error", "Last safe error", bridge.LastSafeErrorText, DesignV2SettingsLayout.SupportBridgeErrorRowBounds(), capture, offset);
+        AddSettingsPreviewSummary(elements, ref index, "support.bridge.inactive-notice", "No listener, pairing, credentials, or telemetry sharing is active in this build.", DesignV2SettingsLayout.SupportBridgeDescriptionLineBounds(0), capture, offset);
+        AddSettingsPreviewSummary(elements, ref index, "support.bridge.allowlist-notice", "Future sharing is read-only and will require an explicit allowlist.", DesignV2SettingsLayout.SupportBridgeDescriptionLineBounds(1), capture, offset);
+    }
+
+    private static void AddSettingsOverlayBridgeRow(
+        List<Dictionary<string, object?>> elements,
+        ref int index,
+        string key,
+        string label,
+        string value,
+        Rectangle row,
+        Rectangle capture,
+        Point offset)
+    {
+        AddSettingsFieldEvidence(
+            elements,
+            ref index,
+            key,
+            label,
+            value,
+            row,
+            DesignV2SettingsLayout.SupportBridgeLabelBounds(row),
+            DesignV2SettingsLayout.SupportBridgeValueBounds(row),
+            capture,
+            offset,
+            valueColor: OverlayTheme.DesignV2.TextMuted,
+            valueFontSize: 11f,
+            valueBold: true,
+            labelFontSize: 12f);
     }
 
     private static void AddSettingsOverlayGeneralRows(
@@ -5831,6 +6044,10 @@ internal static class Program
 
         switch (overlayId)
         {
+            case "track-map":
+                var mapTypeRow = DesignV2SettingsLayout.FieldRowBounds(panelBounds, rowIndex, SettingsGeometry.ProviderChoiceRowWidth);
+                AddSettingsFieldEvidence(elements, ref index, "track-map.general.map-type", "Map type", null, mapTypeRow, DesignV2SettingsLayout.FieldLabelBounds(mapTypeRow, 90), null, capture, offset);
+                break;
             case "relative":
                 var relativeRow = DesignV2SettingsLayout.FieldRowBounds(panelBounds, rowIndex++, SettingsGeometry.StepperRowWidth);
                 AddSettingsFieldEvidence(elements, ref index, "relative.general.rows-around-focus", "Rows around focus", "7 rows", relativeRow, DesignV2SettingsLayout.FieldLabelBounds(relativeRow, 140), DesignV2SettingsLayout.FieldValueBounds(relativeRow, 36), capture, offset, valueColor: OverlayTheme.DesignV2.TextMuted, valueBold: true);
@@ -6004,12 +6221,13 @@ internal static class Program
         Color? valueColor = null,
         float valueFontSize = 12f,
         bool valueBold = false,
-        bool valueMonospaced = false)
+        bool valueMonospaced = false,
+        float labelFontSize = 13f)
     {
         AddSettingsDrawnTextElement(elements, ref index, "settings-field-row", string.IsNullOrWhiteSpace(value) ? label : $"{label} {value}", rowBounds, capture, offset, OverlayTheme.DesignV2.TextSecondary, 13f, FontStyle.Regular, key, "row");
         if (labelBounds.Width > 1 && labelBounds.Height > 1)
         {
-            AddSettingsDrawnTextElement(elements, ref index, "settings-field-label", label, labelBounds, capture, offset, OverlayTheme.DesignV2.TextSecondary, 13f, FontStyle.Regular, $"{key}.label", "label");
+            AddSettingsDrawnTextElement(elements, ref index, "settings-field-label", label, labelBounds, capture, offset, OverlayTheme.DesignV2.TextSecondary, labelFontSize, FontStyle.Regular, $"{key}.label", "label");
         }
 
         if (!string.IsNullOrWhiteSpace(value) && valueBounds is { } actualValueBounds)
@@ -6275,7 +6493,10 @@ internal static class Program
                         columnIndex: sessionIndex + 1,
                         rowKey: row.Key,
                         columnKey: column.Key,
-                        isChecked: SettingsMatrixCheckState(matrix, row, column));
+                        isChecked: SettingsMatrixCheckState(matrix, row, column),
+                        checkSize: matrix.ChromeGeometry
+                            ? DesignV2SettingsSurface.ChromeMatrixRowMetrics(matrix.Rows.Count).CheckSize
+                            : SettingsGeometry.MatrixCheckSize);
                 }
             }
             else
@@ -6500,7 +6721,7 @@ internal static class Program
             ],
             "standings" =>
             [
-                SettingsTableMatrixSpec("standings.content", SettingsTablePanelBounds(ColumnRows(OverlayContentColumnSettings.Standings).Count), ColumnRows(OverlayContentColumnSettings.Standings), OverlaySettingsFor(StandingsOverlayDefinition.Definition), useSessionColumns)
+                SettingsTableMatrixSpec("standings.content", SettingsTablePanelBounds(StandingsContentRows().Count), StandingsContentRows(), OverlaySettingsFor(StandingsOverlayDefinition.Definition), useSessionColumns)
             ],
             "gap-to-leader" =>
             [
@@ -6512,7 +6733,11 @@ internal static class Program
             ],
             "track-map" =>
             [
-                SettingsTableMatrixSpec("track-map.content", SettingsTablePanelBounds(1), [new SettingsMatrixRowSpec(OverlayOptionKeys.TrackMapSectorBoundariesEnabled, "Sector boundaries", OverlayOptionKeys.TrackMapSectorBoundariesEnabled, true)], OverlaySettingsFor(TrackMapOverlayDefinition.Definition), useSessionColumns)
+                SettingsTableMatrixSpec("track-map.content", SettingsTablePanelBounds(2),
+                [
+                    new SettingsMatrixRowSpec(OverlayOptionKeys.TrackMapSectorBoundariesEnabled, "Sector boundaries", OverlayOptionKeys.TrackMapSectorBoundariesEnabled, true),
+                    new SettingsMatrixRowSpec(OverlayOptionKeys.TrackMapPenaltyBadgesEnabled, "Penalty badges", OverlayOptionKeys.TrackMapPenaltyBadgesEnabled, false)
+                ], OverlaySettingsFor(TrackMapOverlayDefinition.Definition), useSessionColumns)
             ],
             "input-state" =>
             [
@@ -6547,20 +6772,26 @@ internal static class Program
 
     private static IReadOnlyList<SettingsMatrixSpec> SettingsChromeMatrixSpecs(string overlayId, string region)
     {
-        if (!string.Equals(region, "header", StringComparison.OrdinalIgnoreCase)
-            || !SettingsSharedHeaderOverlayIds.Contains(overlayId))
+        var chrome = region == "header" ? SettingsOverlayTabSections.HeaderChromeRowsFor(overlayId)
+            : SettingsOverlayTabSections.FooterChromeRowsFor(overlayId);
+        if (chrome.Count == 0)
         {
             return [];
         }
 
+        var (height, gap, _) = DesignV2SettingsSurface.ChromeMatrixRowMetrics(chrome.Count);
+        var rows = chrome.Select(row => new SettingsMatrixRowSpec(
+            row.Label.ToLowerInvariant().Replace(' ', '-'), row.Label, row.RaceKey, row.DefaultEnabled)).ToArray();
         return
         [
             SettingsTableMatrixSpec(
-                $"{overlayId}.header",
-                SettingsTablePanelBounds(1),
-                [new SettingsMatrixRowSpec("time-remaining", "Time remaining", NativeChromeHeaderTimeRemainingKey(OverlaySessionKind.Race), true)],
+                $"{overlayId}.{region}",
+                SettingsTablePanelBounds(rows.Length, height, gap),
+                rows,
                 DefinitionForOverlayId(overlayId) is { } definition ? OverlaySettingsFor(definition) : new OverlaySettings { Id = overlayId },
                 useSessionColumns: true,
+                height,
+                gap,
                 matrixColumns: OverlaySettingsSessionColumns.ChromeColumnsFor(overlayId).Select(column => new SettingsMatrixColumnSpec(SessionColumnKey(column.Kind), column.Label, column.Kind)).ToArray(),
                 chromeGeometry: true)
         ];
@@ -6591,6 +6822,14 @@ internal static class Program
         bool useSessionColumns)
     {
         return new SettingsMatrixSpec(kind, bounds, rows, settings, useSessionColumns, rowHeight, rowGap, columns, true, useSessionColumns ? SettingsMatrixShortSessionColumns : [SettingsMatrixCompactVisibleColumn], false);
+    }
+
+    private static IReadOnlyList<SettingsMatrixRowSpec> StandingsContentRows()
+    {
+        var definition = OverlayContentColumnSettings.Standings;
+        return ColumnRows(definition)
+            .Concat(BlockRows(definition).Where(row => row.EnabledOptionKey == OverlayOptionKeys.StandingsClassStrengthOfFieldEnabled))
+            .ToArray();
     }
 
     private static IReadOnlyList<SettingsMatrixRowSpec> ColumnRows(OverlayContentDefinition definition)
@@ -6705,8 +6944,11 @@ internal static class Program
     {
         if (matrix.ChromeGeometry)
         {
-            var sessionKind = column.SessionKind ?? OverlaySessionKind.Race;
-            return matrix.Settings.GetBooleanOption(NativeChromeHeaderTimeRemainingKey(sessionKind), defaultValue: true);
+            var chrome = matrix.Kind.EndsWith(".header", StringComparison.Ordinal)
+                ? SettingsOverlayTabSections.HeaderChromeRowsFor(matrix.Settings.Id)
+                : SettingsOverlayTabSections.FooterChromeRowsFor(matrix.Settings.Id);
+            var option = chrome.First(item => item.RaceKey == row.EnabledOptionKey);
+            return OverlaySettingsSessionColumns.ChromeEnabledFor(matrix.Settings, option, column.SessionKind ?? OverlaySessionKind.Race);
         }
 
         if (column.SessionKind is { } contentSessionKind)
@@ -7142,7 +7384,9 @@ internal static class Program
             }
         }
 
-        tabs.Add(("error-logging", "Diagnostics"));
+        tabs.Add(("pit-wall", "Pit Wall"));
+        tabs.Add(("overlay-bridge", "Overlay Bridge"));
+        tabs.Add(("error-logging", "Support"));
         return tabs;
     }
 
@@ -7214,6 +7458,16 @@ internal static class Program
             return "Diagnostics Advanced capture and support bundle tools.";
         }
 
+        if (string.Equals(metadata.Tab, "pit-wall", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Pit Wall Live race timing and pit information for a second screen.";
+        }
+
+        if (string.Equals(metadata.Tab, "overlay-bridge", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Overlay Bridge Read-only bridge health; no transport is active.";
+        }
+
         var definition = ManagedOverlayDefinitions()
             .FirstOrDefault(candidate => string.Equals(candidate.Id, metadata.OverlayId, StringComparison.OrdinalIgnoreCase));
         return definition is null
@@ -7259,7 +7513,21 @@ internal static class Program
             return
             [
                 ("Enhanced iRacing Telemetry Capture", DesignV2SettingsLayout.SupportCapturePanelBounds()),
-                ("Data Analysis Opt-out", DesignV2SettingsLayout.SupportAnalysisPanelBounds())
+                ("Data Analysis Opt-out", DesignV2SettingsLayout.SupportAnalysisPanelBounds()),
+                ("LAN Telemetry Debugging", DesignV2SettingsLayout.SupportLanPanelBounds())
+            ];
+        }
+
+        if (string.Equals(metadata.Tab, "pit-wall", StringComparison.OrdinalIgnoreCase))
+        {
+            return [("Browser Source", DesignV2SettingsLayout.PitWallSourcePanelBounds())];
+        }
+
+        if (string.Equals(metadata.Tab, "overlay-bridge", StringComparison.OrdinalIgnoreCase))
+        {
+            return
+            [
+                ("Overlay Bridge", DesignV2SettingsLayout.SupportBridgePanelBounds())
             ];
         }
 
@@ -7284,7 +7552,9 @@ internal static class Program
         {
             return overlayId switch
             {
-                "standings" => [("Content Display", SettingsTablePanelBounds(ColumnLabels(OverlayContentColumnSettings.Standings).Count))],
+                "standings" or "track-map" => SettingsContentMatrixSpecs(overlayId)
+                    .Select(matrix => ("Content Display", matrix.Bounds))
+                    .ToArray(),
                 "relative" => [("Content Display", SettingsTablePanelBounds(ColumnLabels(OverlayContentColumnSettings.Relative).Count))],
                 "gap-to-leader" => [("Content Display", SettingsTablePanelBounds(BlockLabels(OverlayContentColumnSettings.GapToLeader).Count))],
                 "input-state" => [("Content Display", SettingsTablePanelBounds(BlockLabels(OverlayContentColumnSettings.InputState).Count))],
@@ -7293,7 +7563,6 @@ internal static class Program
                 "stream-chat" => [("Chat Source", DesignV2SettingsLayout.StreamChatContentPanelBounds())],
                 "flags" => [("Content Display", SettingsTablePanelBounds(5))],
                 "fuel-calculator" => [("Content Display", SettingsTablePanelBounds(BlockLabels(OverlayContentColumnSettings.FuelCalculator).Count))],
-                "track-map" => [("Content Display", SettingsTablePanelBounds(1))],
                 _ => [("Content Display", SettingsTablePanelBounds(1))]
             };
         }
@@ -7301,7 +7570,10 @@ internal static class Program
         if (string.Equals(region, "header", StringComparison.OrdinalIgnoreCase)
             || string.Equals(region, "footer", StringComparison.OrdinalIgnoreCase))
         {
-            return [(CultureInfo.InvariantCulture.TextInfo.ToTitleCase(region.ToLowerInvariant()), SettingsTablePanelBounds(1))];
+            var rows = region == "header" ? SettingsOverlayTabSections.HeaderChromeRowsFor(overlayId)
+                : SettingsOverlayTabSections.FooterChromeRowsFor(overlayId);
+            var (height, gap, _) = DesignV2SettingsSurface.ChromeMatrixRowMetrics(rows.Count);
+            return [(CultureInfo.InvariantCulture.TextInfo.ToTitleCase(region), SettingsTablePanelBounds(rows.Count, height, gap))];
         }
 
         if (string.Equals(region, "preview", StringComparison.OrdinalIgnoreCase))
@@ -7548,6 +7820,16 @@ internal static class Program
                 return "support.bundle.open-folder";
             }
 
+            if (role == "settings-check" && SameBounds(bounds, DesignV2SettingsLayout.SupportLanToggleBounds()))
+            {
+                return "support.lan.enabled";
+            }
+
+            if (role == "settings-button" && SameBounds(bounds, DesignV2SettingsLayout.SupportLanCopyBounds()))
+            {
+                return "support.lan.copy";
+            }
+
             if (role == "settings-toggle")
             {
                 for (var rowIndex = 0; rowIndex < 5; rowIndex++)
@@ -7683,6 +7965,16 @@ internal static class Program
                 "car-radar" when role == "settings-stepper" && (SameBounds(bounds, DesignV2SettingsLayout.StepperBounds(DesignV2SettingsLayout.FieldRowBounds(panelBounds, rowIndex + 2, SettingsGeometry.StepperRowWidth))) || SameBounds(bounds, DesignV2SettingsLayout.StepperBounds(DesignV2SettingsLayout.FieldRowBounds(panelBounds, rowIndex + 1, SettingsGeometry.StepperRowWidth)))) => "car-radar.general.radar-range.value",
                 _ => null
             };
+        }
+
+        if (overlayId == "track-map" && role == "settings-segmented")
+        {
+            var row = DesignV2SettingsLayout.FieldRowBounds(panelBounds, rowIndex, SettingsGeometry.ProviderChoiceRowWidth);
+            var choiceBounds = DesignV2SettingsLayout.InlineControlBounds(row, SettingsGeometry.ProviderChoiceWidth, SettingsGeometry.SegmentedHeight);
+            if (SameBounds(bounds, choiceBounds))
+            {
+                return "track-map.general.map-type.value";
+            }
         }
 
         if (role == "settings-button" && SameBounds(bounds, SettingsBrowserSourceCopyButtonBounds(SettingsBrowserSourcePanelBounds())))
@@ -8162,6 +8454,11 @@ internal static class Program
             AddEffectiveSetting(values, OverlayOptionKeys.StreamChatProvider, NativeEffectiveStreamChatProvider(metadata, settings));
         }
 
+        if (overlayId == TrackMapOverlayDefinition.Definition.Id)
+        {
+            AddEffectiveSetting(values, OverlayOptionKeys.TrackMapMode, TrackMapModes.FromSettings(settings).ToLowerInvariant());
+        }
+
         if (string.Equals(overlayId, CarRadarOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase))
         {
             AddEffectiveContentSetting(values, settings, OverlayOptionKeys.RadarMulticlassWarning, defaultEnabled: true, sessionKind, session);
@@ -8182,6 +8479,20 @@ internal static class Program
                 $"chrome.header.time-remaining.{session}",
                 settings.GetBooleanOption(NativeChromeHeaderTimeRemainingKey(sessionKind), defaultValue: true),
                 session);
+            if (overlayId == "standings")
+            {
+                AddEffectiveSetting(values, $"chrome.header.lap-progress.{session}",
+                    OverlayChromeSettings.ShowHeaderLapProgress(settings, sessionKind), session);
+            }
+            if (overlayId is "relative" or "standings")
+            {
+                AddEffectiveSetting(values, $"chrome.footer.focus-lap-times.{session}",
+                    OverlayChromeSettings.ShowFooterFocusLapTimes(settings, sessionKind), session);
+            }
+            foreach (var option in OverlayChromeSettings.SdkOptions)
+            {
+                AddEffectiveSetting(values, option.Key(session), OverlayChromeSettings.ShowSdkOption(settings, sessionKind, option), session);
+            }
         }
 
         if (string.Equals(overlayId, InputStateOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase))
@@ -8254,6 +8565,7 @@ internal static class Program
             {
                 AddEffectiveContentSetting(values, settings, column.EnabledKey(overlayId), column.DefaultEnabled, sessionKind, session);
             }
+            AddEffectiveContentSetting(values, settings, OverlayOptionKeys.StandingsClassStrengthOfFieldEnabled, defaultEnabled: false, sessionKind, session);
             return;
         }
 
@@ -8269,6 +8581,7 @@ internal static class Program
         if (string.Equals(overlayId, TrackMapOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase))
         {
             AddEffectiveContentSetting(values, settings, OverlayOptionKeys.TrackMapSectorBoundariesEnabled, defaultEnabled: true, sessionKind, session);
+            AddEffectiveContentSetting(values, settings, OverlayOptionKeys.TrackMapPenaltyBadgesEnabled, defaultEnabled: false, sessionKind, session);
             return;
         }
 
@@ -8558,6 +8871,7 @@ internal static class Program
                 "FAST" => "fastest-lap",
                 "LAST" => "last-lap",
                 "PIT" => "pit",
+                "PENALTY" => "penalty",
                 _ => label
             };
         }
@@ -8570,6 +8884,7 @@ internal static class Program
                 "DRIVER" => "driver",
                 "DELTA" or "EST" => "gap",
                 "PIT" => "pit",
+                "PENALTY" => "penalty",
                 _ => label
             };
         }
@@ -8814,7 +9129,7 @@ internal static class Program
     private static string? NativeUnavailableContentPolicy(ScreenshotMetadata metadata)
     {
         if (string.Equals(metadata.OverlayId, StandingsOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(metadata.FixtureVariant, "no-results-chrome-on", StringComparison.OrdinalIgnoreCase))
+            && metadata.FixtureVariant is "no-results-chrome-on" or "header-footer-empty")
         {
             return "chrome-only-placeholder";
         }
@@ -8843,7 +9158,8 @@ internal static class Program
             configuredWidth = column.ConfiguredWidth,
             renderedWidth = column.RenderedWidth,
             alignment = column.Alignment,
-            bounds = RectEvidence(column.Bounds)
+            bounds = RectEvidence(column.Bounds),
+            textBounds = RectEvidence(column.TextBounds)
         };
     }
 
@@ -8865,6 +9181,7 @@ internal static class Program
             headerDetail = isClassHeader ? row.Detail : null,
             classColorHex = row.ClassColorHex,
             relativeLapDelta = row.RelativeLapDelta,
+            penalty = PenaltyEvidence(row.Penalty),
             evidence = row.Evidence,
             text = row.Text,
             detail = row.Detail,
@@ -8874,6 +9191,21 @@ internal static class Program
             cells = row.Cells.Select(cell => cell.Text).ToArray(),
             renderedCells
         };
+    }
+
+    private static object? PenaltyEvidence(CarRaceControlPenalty? penalty)
+    {
+        return penalty is null
+            ? null
+            : new
+            {
+                carIdx = penalty.CarIdx,
+                kind = penalty.Kind,
+                label = penalty.Label,
+                symbol = penalty.Symbol,
+                sessionFlags = penalty.SessionFlags,
+                source = penalty.Source
+            };
     }
 
     private static object[] ClassHeaderCellEvidence(DesignV2LayoutRow row)
@@ -8920,6 +9252,7 @@ internal static class Program
             foreground = cell.Foreground,
             background = cell.Background,
             bounds = RectEvidence(cell.Bounds),
+            textBounds = cell.TextBounds is { } textBounds ? RectEvidence(textBounds) : null,
             textMetrics = NativeCellTextMetrics(cell)
         };
     }
@@ -9140,6 +9473,7 @@ internal static class Program
                 strokeWidth = series.StrokeWidth,
                 isDashed = series.IsDashed,
                 endpointLabel = series.EndpointLabel,
+                endpointVisible = series.EndpointVisible,
                 latestPoint = series.LatestPoint is { } latestPoint ? PointEvidence(latestPoint) : null,
                 points = series.Points.Select(GraphPointEvidence).ToArray()
             }).ToArray(),
@@ -9218,6 +9552,7 @@ internal static class Program
             isStickyExit = series.IsStickyExit,
             isStale = series.IsStale,
             endpointLabel = series.EndpointLabel,
+            endpointVisible = series.EndpointVisible,
             latestPoint = series.LatestPoint is { } latestPoint ? PointEvidence(latestPoint) : null,
             points = series.Points.Select(GraphPointEvidence).ToArray()
         };
@@ -9230,6 +9565,7 @@ internal static class Program
             axisSeconds = point.AxisSeconds,
             gapSeconds = point.GapSeconds,
             startsSegment = point.StartsSegment,
+            outsideScale = point.OutsideScale,
             point = PointEvidence(point.Point)
         };
     }
@@ -9504,6 +9840,19 @@ internal static class Program
             markerCount = items.Count,
             primitiveCount = primitives.Count,
             mapKind = vector.MapKind,
+            pitRejoin = vector.ShouldRender && vector.PitRejoin is { } rejoin
+                ? new
+                {
+                    progress = rejoin.Progress,
+                    rangeStartProgress = rejoin.RangeStartProgress,
+                    rangeEndProgress = rejoin.RangeEndProgress,
+                    selectedFuelLiters = rejoin.SelectedFuelLiters,
+                    estimatedFuelAddedLiters = rejoin.EstimatedFuelAddedLiters,
+                    timeToExitSeconds = rejoin.TimeToExitSeconds,
+                    source = rejoin.Source,
+                    referenceLapSeconds = rejoin.ReferenceLapSeconds
+                }
+                : null,
             isAvailable = vector.ShouldRender,
             width = vector.SourceWidth,
             height = vector.SourceHeight,
@@ -9547,6 +9896,10 @@ internal static class Program
             label = item.Label,
             labelColor = item.LabelColor,
             alertKind = item.AlertKind,
+            penalty = PenaltyEvidence(item.Penalty),
+            penaltyBadgeBounds = item.PenaltyBadgeBounds is { } penaltyBadgeBounds
+                ? RectEvidence(penaltyBadgeBounds)
+                : null,
             alertRingBounds = item.AlertRingBounds is { } alertRingBounds
                 ? RectEvidence(alertRingBounds)
                 : null,
@@ -9874,6 +10227,33 @@ internal static class Program
 
     private static OverlaySettings? NativeVariantSettings(OverlayDefinition definition, string slug)
     {
+        if (slug is ("penalties" or "penalties-missing") && definition.Id is ("standings" or "relative"))
+        {
+            var penaltySettings = OverlaySettingsFor(definition);
+            penaltySettings.SetBooleanOption($"{definition.Id}.content.{definition.Id}.penalty.enabled", true);
+            var size = OverlayContentSizing.BaseSizeFor(definition, penaltySettings, OverlaySessionKind.Race);
+            penaltySettings.Width = size.Width;
+            penaltySettings.Height = size.Height;
+            return penaltySettings;
+        }
+
+        if (definition.Id == TrackMapOverlayDefinition.Definition.Id && slug.Contains("-penalties", StringComparison.Ordinal))
+        {
+            var penaltySettings = OverlaySettingsFor(definition);
+            penaltySettings.SetBooleanOption(OverlayOptionKeys.TrackMapPenaltyBadgesEnabled, true);
+            var mode = slug.StartsWith("rings-", StringComparison.Ordinal) ? TrackMapModes.Rings
+                : slug.StartsWith("rows-", StringComparison.Ordinal) ? TrackMapModes.Rows : TrackMapModes.Track;
+            TrackMapModes.Save(penaltySettings, mode);
+            return penaltySettings;
+        }
+
+        if (definition.Id == TrackMapOverlayDefinition.Definition.Id && slug is "rings" or "rows" or "rings-waiting")
+        {
+            var mapSettings = OverlaySettingsFor(definition);
+            TrackMapModes.Save(mapSettings, slug == "rows" ? TrackMapModes.Rows : TrackMapModes.Rings);
+            return mapSettings;
+        }
+
         if (string.Equals(slug, "chrome-off", StringComparison.OrdinalIgnoreCase))
         {
             var chromeOffSettings = OverlaySettingsFor(definition);
@@ -9959,6 +10339,10 @@ internal static class Program
             else if (string.Equals(slug, "no-results-chrome-on", StringComparison.OrdinalIgnoreCase))
             {
                 size = new Size(size.Width, 40);
+            }
+            else if (slug == "header-footer-empty")
+            {
+                size = new Size(size.Width, StandingsOverlaySizing.ChromeOnlyHeight(showHeader: true, showFooter: true));
             }
             else if (string.Equals(slug, "three-class", StringComparison.OrdinalIgnoreCase))
             {
@@ -10074,12 +10458,17 @@ internal static class Program
             or "starting-grid"
             or "no-content"
             or "content-off-chrome-on"
-            or "no-results-chrome-on";
+            or "no-results-chrome-on"
+            or "header-footer-empty";
     }
 
     private static void ApplyStandingsVariantSettings(OverlaySettings settings, string slug)
     {
-        if (string.Equals(slug, "no-pit", StringComparison.OrdinalIgnoreCase))
+        if (slug == "two-class")
+        {
+            settings.SetBooleanOption(OverlayOptionKeys.StandingsClassStrengthOfFieldEnabled, true);
+        }
+        else if (string.Equals(slug, "no-pit", StringComparison.OrdinalIgnoreCase))
         {
             SetStandingsColumnEnabled(settings, OverlayContentColumnSettings.StandingsPitColumnId, false);
         }
@@ -10105,9 +10494,13 @@ internal static class Program
             SetOnlyStandingsColumnsEnabled(settings, []);
             SetSharedChromeOptions(settings, enabled: true);
         }
-        else if (string.Equals(slug, "no-results-chrome-on", StringComparison.OrdinalIgnoreCase))
+        else if (slug is "no-results-chrome-on" or "header-footer-empty")
         {
             SetSharedChromeOptions(settings, enabled: true);
+            if (slug == "header-footer-empty")
+            {
+                settings.SetBooleanOption(OverlayOptionKeys.ChromeFooterFocusLapTimesRace, true);
+            }
         }
     }
 

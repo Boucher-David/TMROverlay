@@ -1,0 +1,21 @@
+OverlayBridgeRoomAuthorityPersistenceRecord
+  ApprovedMembers: OverlayBridgePersistedMemberRecord[]
+  CurrentPolicyEpoch: long
+  FormatVersion: int
+  HighestPolicyEpoch: long
+  OwnerDeviceId: string
+  OwnerSubjectPublicKeyInfo: byte[]
+  RevokedMembers: OverlayBridgePersistedRevocationRecord[]
+  RoomId: string
+  RoomInstanceId: string
+  SignedPolicyBytes: byte[]
+  SignedPolicySignature: byte[]
+OverlayBridgePersistedMemberRecord
+  DeviceId: string
+  GrantedCapabilities: OverlayBridgeCapability
+  Role: OverlayBridgeMemberRole
+  SubjectPublicKeyInfoSha256: byte[]
+OverlayBridgePersistedRevocationRecord
+  DeviceId: string
+  RevokedAtPolicyEpoch: long
+  SubjectPublicKeyInfoSha256: byte[]

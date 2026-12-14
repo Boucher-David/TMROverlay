@@ -17,7 +17,9 @@ internal sealed record StandingsOverlayViewModel(
         DateTimeOffset now,
         int maximumRows = 8,
         int otherClassRowsPerClass = 2,
-        bool showClassSeparators = true)
+        bool showClassSeparators = true,
+        bool showClassStrengthOfField = false,
+        bool showPenalties = false)
     {
         var availability = OverlayAvailabilityEvaluator.FromSnapshot(
             snapshot,
@@ -40,11 +42,14 @@ internal sealed record StandingsOverlayViewModel(
             ?? timing.FocusRow?.CarIdx
             ?? timing.FocusCarIdx
             ?? snapshot.Models.DriverDirectory.FocusCarIdx;
-        if (referenceCarIdx is null)
+        var hasCurrentScoring = scoring.HasData && snapshot.HasFrameForCurrentContext
+            && snapshot.HasSessionInfoForCurrentCollection;
+        if (referenceCarIdx is null && !hasCurrentScoring)
         {
             return Waiting("waiting for focus car");
         }
 
+        var penalties = CarRaceControlPenalty.ReadCurrent(snapshot, now, showPenalties);
         var isRaceSession = IsRaceSession(snapshot);
         var requiresValidLap = RequiresValidLapBeforeRendering(snapshot);
         var requestedMaximumRows = Math.Clamp(maximumRows, 1, MaximumRenderedRows);
@@ -63,6 +68,7 @@ internal sealed record StandingsOverlayViewModel(
                 requestedMaximumRows,
                 requestedOtherClassRows,
                 showClassSeparators,
+                showClassStrengthOfField,
                 requiresValidLap,
                 showPendingGridRows,
                 isRaceSession,
@@ -82,7 +88,7 @@ internal sealed record StandingsOverlayViewModel(
             return new StandingsOverlayViewModel(
                 scoringStatus,
                 SourceText(scoring, snapshot.Models.Coverage),
-                scoringRows);
+                DecorateRows(scoringRows, penalties, snapshot.TeamDriverChanges, now));
         }
 
         var orderedCandidateRows = PreferredRows(timing)
@@ -126,7 +132,7 @@ internal sealed record StandingsOverlayViewModel(
         return new StandingsOverlayViewModel(
             timingStatus,
             SourceText(timing),
-            candidateRows);
+            DecorateRows(candidateRows, penalties, snapshot.TeamDriverChanges, now));
     }
 
     private static StandingsOverlayRowViewModel[] ScoringRows(
@@ -135,6 +141,7 @@ internal sealed record StandingsOverlayViewModel(
         int maximumRows,
         int otherClassRowsPerClass,
         bool showClassSeparators,
+        bool showClassStrengthOfField,
         bool requiresValidLap,
         bool showPendingGridRows,
         bool showRaceGaps,
@@ -212,11 +219,10 @@ internal sealed record StandingsOverlayViewModel(
                 group,
                 timingByCarIdx,
                 referenceCarIdx,
-                ClassEstimatedLaps(group, snapshot, timingByCarIdx),
+                includeHeaders ? ClassHeaderRow(group, snapshot, timingByCarIdx, showClassStrengthOfField) : null,
                 rowBudget,
                 Math.Min(rowBudget - rows.Count, groupLimits[group]),
                 ReferenceEquals(group, primaryGroup),
-                includeHeaders,
                 showPendingGridRows,
                 showRaceGaps,
                 allowLeaderProgress,
@@ -315,7 +321,7 @@ internal sealed record StandingsOverlayViewModel(
             }
         }
 
-        return orderedGroups.FirstOrDefault(group => group.IsReferenceClass);
+        return referenceCarIdx.HasValue ? orderedGroups.FirstOrDefault(group => group.IsReferenceClass) : null;
     }
 
     private static LiveTimingRow SelectTimingRow(IEnumerable<LiveTimingRow> group)
@@ -334,11 +340,10 @@ internal sealed record StandingsOverlayViewModel(
         LiveScoringClassGroup group,
         IReadOnlyDictionary<int, LiveTimingRow> timingByCarIdx,
         int? referenceCarIdx,
-        string classEstimatedLaps,
+        StandingsOverlayRowViewModel? classHeader,
         int maximumRows,
         int groupLimit,
         bool useReferenceWindow,
-        bool includeHeader,
         bool showPendingGridRows,
         bool showRaceGaps,
         bool allowLeaderProgress,
@@ -350,9 +355,9 @@ internal sealed record StandingsOverlayViewModel(
             return;
         }
 
-        if (includeHeader)
+        if (classHeader is not null)
         {
-            rows.Add(ClassHeaderRow(group, classEstimatedLaps));
+            rows.Add(classHeader);
             groupLimit--;
         }
 
@@ -391,20 +396,38 @@ internal sealed record StandingsOverlayViewModel(
             .ToArray();
     }
 
-    private static StandingsOverlayRowViewModel ClassHeaderRow(LiveScoringClassGroup group, string classEstimatedLaps)
+    private static StandingsOverlayRowViewModel ClassHeaderRow(
+        LiveScoringClassGroup group,
+        LiveTelemetrySnapshot snapshot,
+        IReadOnlyDictionary<int, LiveTimingRow> timingByCarIdx,
+        bool showClassStrengthOfField)
     {
+        var strengthOfField = showClassStrengthOfField && group.CarClass is not null
+            ? snapshot.Models.IRatingProjection.ClassProjections
+                .FirstOrDefault(projection => projection.CarClass == group.CarClass)?.StrengthOfField
+            : null;
         return new StandingsOverlayRowViewModel(
             ClassPosition: string.Empty,
             CarNumber: string.Empty,
-            Driver: group.ClassName,
+            Driver: DisplayClassName(group.ClassName),
             Gap: FormatCarCount(group.RowCount),
-            Interval: classEstimatedLaps,
+            Interval: ClassEstimatedLaps(group, snapshot, timingByCarIdx),
             Pit: string.Empty,
             IsReference: false,
             IsLeader: false,
             IsClassHeader: true,
             IsPartial: false,
-            CarClassColorHex: group.CarClassColorHex);
+            CarClassColorHex: group.CarClassColorHex,
+            ClassStrengthOfField: strengthOfField is > 0 ? strengthOfField : null);
+    }
+
+    private static string DisplayClassName(string name)
+    {
+        const string suffix = " Class";
+        var trimmed = name.Trim();
+        return trimmed.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)
+            ? trimmed[..^suffix.Length].TrimEnd()
+            : trimmed;
     }
 
     private static string FormatCarCount(int count)
@@ -419,16 +442,20 @@ internal sealed record StandingsOverlayViewModel(
         LiveTelemetrySnapshot snapshot,
         IReadOnlyDictionary<int, LiveTimingRow> timingByCarIdx)
     {
-        if (!IsRaceSession(snapshot))
+        if (!IsRaceSession(snapshot) || IsRacePreGreen(snapshot))
         {
             return string.Empty;
+        }
+
+        if (snapshot.Models.Session.SessionState is >= 6)
+        {
+            return FormatClassLaps(0d);
         }
 
         var projection = snapshot.Models.RaceProjection.ClassProjections
             .FirstOrDefault(candidate => candidate.CarClass == group.CarClass);
 
-        var classLeader = OrderedClassRows(group.Rows).FirstOrDefault(row => row.ClassPosition == 1)
-            ?? OrderedClassRows(group.Rows).FirstOrDefault();
+        var classLeader = OrderedClassRows(group.Rows).FirstOrDefault();
         LiveTimingRow? classLeaderTiming = null;
         if (classLeader is not null)
         {
@@ -443,18 +470,8 @@ internal sealed record StandingsOverlayViewModel(
         var overallProgress = snapshot.Models.RaceProgress.OverallLeaderProgressLaps
             ?? OverallLeaderProgressLaps(snapshot);
         var overallPace = ValidLapTimeSeconds(snapshot.Models.RaceProjection.OverallLeaderPaceSeconds)
-            ?? ValidLapTimeSeconds(snapshot.Models.RaceProgress.RacePaceSeconds)
             ?? OverallLeaderPaceSeconds(snapshot);
-        var raceLapsRemaining = snapshot.Models.RaceProgress.RaceLapsRemaining;
-        double? finishLap = snapshot.Models.RaceProjection.EstimatedFinishLap;
-        if (finishLap is null
-            && overallProgress is { } progress
-            && raceLapsRemaining is { } lapsRemaining
-            && IsFinite(lapsRemaining)
-            && lapsRemaining >= 0d)
-        {
-            finishLap = progress + lapsRemaining;
-        }
+        var finishLap = snapshot.Models.RaceProjection.EstimatedFinishLap;
 
         if (classProgress is { } classProgressLaps
             && classPace is { } classPaceSeconds
@@ -480,26 +497,13 @@ internal sealed record StandingsOverlayViewModel(
             return FormatClassLaps(projectedLaps);
         }
 
-        var pace = classPace
-            ?? group.Rows
-                .Select(row => row.LastLapTimeSeconds ?? row.BestLapTimeSeconds)
-                .FirstOrDefault(IsUsableLapTime)
-            ?? ValidLapTimeSeconds(snapshot.Models.RaceProgress.RacePaceSeconds);
-
-        if (!IsRacePreGreen(snapshot)
-            && snapshot.Models.Session.SessionTimeRemainSeconds is { } sessionTimeRemaining
+        if (snapshot.Models.Session.SessionTimeRemainSeconds is { } sessionTimeRemaining
             && sessionTimeRemaining > 0d
-            && pace is { } paceSeconds)
+            && classPace is { } paceSeconds)
         {
-            return FormatClassLaps(sessionTimeRemaining / paceSeconds + 1d);
-        }
-
-        if (snapshot.Models.RaceProgress.RaceLapsRemaining is { } laps
-            && IsFinite(laps)
-            && laps >= 0d
-            && laps < 1000d)
-        {
-            return FormatClassLaps(laps);
+            var progress = classProgress ?? 0d;
+            var finish = Math.Ceiling(progress + sessionTimeRemaining / paceSeconds);
+            return FormatClassLaps(Math.Max(0d, finish - progress));
         }
 
         return string.Empty;
@@ -524,13 +528,8 @@ internal sealed record StandingsOverlayViewModel(
             return completed + lapDistPct;
         }
 
-        if (scoringRow?.Lap is { } lap && lap >= 0)
-        {
-            return lap;
-        }
-
-        return scoringRow?.LapsComplete is { } lapsComplete && lapsComplete >= 0
-            ? lapsComplete
+        return scoringRow?.LapsComplete is >= 0
+            ? scoringRow.LapsComplete
             : null;
     }
 
@@ -752,7 +751,8 @@ internal sealed record StandingsOverlayViewModel(
             IsClassFastestLap: lapToneFlags.IsClassFastestLap,
             IsClassFastestLastLap: lapToneFlags.IsClassFastestLastLap,
             IsRecentCarBestLap: lapToneFlags.IsRecentCarBestLap,
-            IsRecentCarBestLastLap: lapToneFlags.IsRecentCarBestLastLap);
+            IsRecentCarBestLastLap: lapToneFlags.IsRecentCarBestLastLap,
+            CarIdx: row.CarIdx);
     }
 
     private static StandingsOverlayRowViewModel ToRow(
@@ -789,14 +789,52 @@ internal sealed record StandingsOverlayViewModel(
             IsLeader: (classPositionOverride ?? scoringRow.ClassPosition) == 1,
             IsClassHeader: false,
             IsPartial: timingRow is null || !timingRow.HasTiming,
-            CarClassColorHex: scoringRow.CarClassColorHex,
+            CarClassColorHex: scoringRow.CarClassColorHex ?? timingRow?.CarClassColorHex,
             IsPendingGrid: showPendingGridRows && !hasTakenGrid,
             FastestLap: FormatLapTime(fastestLapSeconds),
             LastLap: FormatLapTime(lastLapSeconds),
             IsClassFastestLap: lapToneFlags.IsClassFastestLap,
             IsClassFastestLastLap: lapToneFlags.IsClassFastestLastLap,
             IsRecentCarBestLap: lapToneFlags.IsRecentCarBestLap,
-            IsRecentCarBestLastLap: lapToneFlags.IsRecentCarBestLastLap);
+            IsRecentCarBestLastLap: lapToneFlags.IsRecentCarBestLastLap,
+            CarIdx: scoringRow.CarIdx);
+    }
+
+    private static IReadOnlyList<StandingsOverlayRowViewModel> DecorateRows(
+        StandingsOverlayRowViewModel[] rows,
+        IReadOnlyDictionary<int, CarRaceControlPenalty>? penalties,
+        IReadOnlyDictionary<int, DateTimeOffset>? driverChanges,
+        DateTimeOffset now)
+    {
+        if (penalties is null && driverChanges is null)
+        {
+            return rows;
+        }
+
+        for (var index = 0; index < rows.Length; index++)
+        {
+            var row = rows[index];
+            if (row.CarIdx is not { } carIdx)
+            {
+                continue;
+            }
+
+            if (penalties?.TryGetValue(carIdx, out var penalty) == true)
+            {
+                row = row with { Penalty = penalty };
+            }
+
+            if (driverChanges?.TryGetValue(carIdx, out var changedAt) == true
+                && changedAt <= now
+                && now - changedAt < LiveTeamDriverChangeTracker.DisplayDuration)
+            {
+                row = row with { DriverChangedAtUtc = changedAt };
+            }
+
+            rows[index] = row;
+        }
+
+        return rows;
     }
 
     private static string SourceText(LiveCoverageModel coverage)
@@ -1075,7 +1113,7 @@ internal sealed record StandingsOverlayViewModel(
             isRecentCarBestLap && !matchesClassFastestLastLap);
     }
 
-    private static string FormatLapTime(double? seconds)
+    internal static string FormatLapTime(double? seconds)
     {
         if (ValidLapTimeSeconds(seconds) is not { } value)
         {
@@ -1161,4 +1199,18 @@ internal sealed record StandingsOverlayRowViewModel(
     bool IsClassFastestLap = false,
     bool IsClassFastestLastLap = false,
     bool IsRecentCarBestLap = false,
-    bool IsRecentCarBestLastLap = false);
+    bool IsRecentCarBestLastLap = false,
+    int? CarIdx = null,
+    DateTimeOffset? DriverChangedAtUtc = null,
+    int? ClassStrengthOfField = null,
+    CarRaceControlPenalty? Penalty = null)
+{
+    public string DriverDisplay => DriverChangedAtUtc is null ? Driver : $"⇄ {Driver}";
+
+    public string ClassHeaderDetail => string.Join(" | ", new[]
+    {
+        Gap,
+        ClassStrengthOfField is { } sof ? $"SOF {sof.ToString(CultureInfo.InvariantCulture)}" : string.Empty,
+        Interval
+    }.Where(part => !string.IsNullOrWhiteSpace(part)));
+}

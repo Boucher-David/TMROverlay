@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { chromium } from '@playwright/test';
-import { browserOverlayPages } from '../../tests/browser-overlays/browserOverlayAssets.js';
+import { browserOverlayPages } from './overlay-assets.js';
 
 const { baseUrl, outputDir, relativeSeconds, requireCaptureLive } = parseArguments(process.argv.slice(2));
 mkdirSync(outputDir, { recursive: true });

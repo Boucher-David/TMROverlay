@@ -1,0 +1,60 @@
+# TmrOverlay VR support assessment
+
+Reviewed December 13, 2026. The roadmap places VR after the desktop and telemetry foundations and calls for a separate renderer with compact flags, radar, and Relative views. A small headset pilot can answer the hardest runtime question early. Start with one out-of-process SteamVR flag/status panel, and run a separate OpenXR compatibility check on the headset the team actually uses. The Windows tray app already owns session detection, telemetry interpretation, and settings. [VR roadmap](model-v2-future-branches.md#v2n---vr-renderer--headset-client)
+
+## Try the SteamVR flags pilot
+
+1. Start SteamVR on the Windows PC and connect the headset.
+2. Quit TmrOverlay if it is running. Open PowerShell in the folder containing the Windows build and start it with the opt-in setting.
+
+   ```powershell
+   $env:TMR_SteamVrFlags__Enabled = 'true'
+   & .\TMROverlay.exe
+   ```
+
+3. In iRacing select OpenVR and enter a live session. Close the SteamVR dashboard and get in the car. The panel appears only for a flag other than green that the existing TmrOverlay Flags model would display. It uses a fixed seat-relative position below and to the right of center.
+4. Use **Disable All Overlays** in the tray to stop the pilot for the current app session. To keep the pilot off on restart, leave `TMR_SteamVrFlags__Enabled` unset or set it to `false`. The default in `appsettings.json` is `SteamVrFlags:Enabled = false`.
+
+The tray reads live normalized telemetry and starts a private worker only while the local driver is in the car. The worker confirms that SteamVR reports a connected headset and `iRacingSim64DX11` as the scene process. It polls those conditions while a flag is requested. The panel hides when the dashboard opens, telemetry or the tray heartbeat expires, or the active scene changes. The tray closes the worker after driving context ends, and reaps a worker that stops responding. Replay and settings previews remain desktop workflows.
+
+The worker uses the installed x64 OpenVR client from SteamVR’s registered runtime path. Keep SteamVR up to date. A missing runtime, headset, or required OpenVR interface leaves the desktop app running. Check the app log or LAN telemetry’s `diagnostics.recentOverlayFailures` for `flags` events with a `steamvr-` stage, such as `steamvr-runtime-not-running` or `steamvr-headset-unavailable`. Worker retries back off for 30 seconds after a failure. [Valve C interface versions](https://github.com/ValveSoftware/openvr/blob/v2.15.6/headers/openvr_capi.h) · [LAN debugging](live-debug-link.md)
+
+Performance diagnostics record the `flags` / `steamvr` worker CPU and the elapsed time for `overlay.flags.steamvr.heartbeat`. Heartbeat time measures from the tray’s send to the worker’s acknowledgment after processing. Keep Valve’s compositor timing alongside these application measurements when checking frame effects in the headset. [Valve compositor frame timings](https://github.com/ValveSoftware/openvr/wiki/Compositor_FrameTiming)
+
+## Runtime choices
+
+iRacing offers OpenXR, OpenVR, and legacy Oculus display modes and recommends trying OpenXR first. A compatibility result belongs to the combination of headset, PC connection, iRacing display mode, and active runtime. For example, Meta Horizon Link supplies an OpenXR runtime, Pimax Play can supply its own, and Valve supports connecting selected standalone headsets to SteamVR over Steam Link. [iRacing VR setup](https://support.iracing.com/support/solutions/articles/31000173566-what-you-need-to-play-iracing-in-vr) · [Meta Horizon Link](https://developers.meta.com/vr/documentation/unity/unity-link/) · [Pimax Play](https://store.pimax.com/blogs/crystal-light-tutorials/pimax-play-tips-and-features-overview) · [Valve Steam Link support](https://help.steampowered.com/en/faqs/view/0E2C-406B-9135-38A4)
+
+| Path | What it can prove | Recommendation |
+| --- | --- | --- |
+| **Desktop panel or mirror** | Fast iteration on text and layout. A VR window-capture tool can also display the panel inside a supported headset/runtime. iOverlay documents this workflow with OpenKneeboard on OpenXR. OpenKneeboard lists iRacing support for native OpenXR and OpenVR, with caveats for some runtime issues. | Use as an immediate usability experiment, especially if the team already races with a non-SteamVR OpenXR runtime. Record the exact third-party version and any capture delay. [iOverlay VR guide](https://ioverlay.app/help/#use-ioverlay-in-vr) · [OpenKneeboard game support](https://openkneeboard.com/compatibility/games/) · [Known issues](https://openkneeboard.com/troubleshooting/known-issues/#iracing) |
+| **SteamVR compositor overlay** | Valve’s `IVROverlay` lets a separate Windows process submit an image over the active SteamVR scene and position it in tracked space. The first test is iRacing in OpenVR, with one panel visible in the driving scene while the SteamVR dashboard is closed. A second test can use iRacing OpenXR with SteamVR as the active runtime. | Best first TmrOverlay-owned headset prototype. Publish support only for the combinations exercised on hardware. [Valve overlay API](https://github.com/ValveSoftware/openvr/wiki/IVROverlay_Overview) · [iRacing’s OpenXR and SteamVR setup](https://support.iracing.com/support/solutions/articles/31000167626-2022-season-3-patch-2-hotfix-1-release-notes-2022-07-06-02-) |
+| **OpenXR composition** | A core OpenXR quad is submitted to its running `XrSession`. Showing a panel over iRacing from another session depends on a runtime-specific facility. Khronos’s published `XR_EXTX_overlay` inventory lists support in some runtimes and omits Meta PC and SteamVR on Windows. Enumerate capabilities on the exact runtime before pursuing this route. | The larger product opportunity if the team prefers vendor OpenXR. First test the existing OpenKneeboard workflow, or a documented runtime facility where available. [OpenXR frame submission](https://registry.khronos.org/OpenXR/specs/1.1/man/html/xrEndFrame.html) · [Khronos runtime inventory](https://github.khronos.org/OpenXR-Inventory/runtime_extension_support.html#xr_extx_overlay) |
+| **OpenXR API layer** | The standard loader can load layers in an OpenXR process. A layer-based overlay brings compatibility work into the sim’s render path, including runtime, graphics API, compositor depth, and interactions with other layers. Existing products document iRacing support on OpenXR. That demonstrates feasibility for those implementations. | Consider separately once actual OpenXR demand warrants the upkeep. Confirm iRacing compatibility for the intended design and installation method. Keep the first pilot out of the sim process. [Khronos loader](https://registry.khronos.org/OpenXR/specs/1.1/loader.html) · [Racelab support matrix](https://garage.racelab.app/docs/vr/compatibility/) · [OpenKneeboard internals](https://openkneeboard.com/internals/) |
+
+OpenKneeboard documents cockpit occlusion, performance, and other depth-composition issues on some iRacing OpenXR stacks, and lists anti-cheat restrictions for other iRacing modes. iRacing separately recommends removing the discontinued OpenXR Toolkit because of performance and display problems. Start compatibility runs with the user’s normal runtime and a record of the installed layers. If that setup relies on a vendor OpenXR runtime, use the desktop-panel route to test usability on it while SteamVR establishes a baseline for the TmrOverlay-owned renderer. [OpenKneeboard known issues](https://openkneeboard.com/troubleshooting/known-issues/#iracing) · [OpenKneeboard game support](https://openkneeboard.com/compatibility/games/) · [iRacing Toolkit notice](https://support.iracing.com/support/solutions/articles/31000177470-notice-regarding-openxr-toolkit)
+
+## Smallest headset pilot
+
+1. Run an optional Windows renderer that creates a single transparent SteamVR panel at a configurable seated pose. Show one short flag/status label and set the panel just outside the road and mirror sightlines. Configure placement while parked and confirm the panel follows the chosen seated reference when the driver recenters.
+2. Start with deterministic clear, actionable flag, and unavailable fixtures. Then drive from the tray app’s existing normalized live state with a small local snapshot containing flag category, display state, source sequence, and freshness. Keep one latest snapshot and one reusable GPU texture. Update the texture when the text or severity changes, and let the runtime handle headset pose and scene composition. Run snapshot transport and text preparation off the render path. [Live telemetry snapshot](../src/TmrOverlay.Core/Telemetry/Live/LiveTelemetrySnapshot.cs) · [Flags behavior](simple-telemetry-overlays-logic.md#flags)
+3. Clear the panel on stale data, game or headset exit, and loss of the intended driving context. Verify disable and restart through the tray or renderer controls. Once the flag pilot is repeatable, evaluate compact Relative and the existing local radar alert separately. Reuse the visibility and availability rules from the existing overlay models. [Roadmap scope](model-v2-future-branches.md#vr-renderer)
+
+For the first pilot, the tray app can publish a versioned, read-only same-machine snapshot to the renderer through a local transport. This keeps rendering and simulator data access in separate processes. The LAN debug link can align raw SDK ticks, normalized values, and diagnostic timestamps during an investigation. Headset images or runtime captures establish the in-headset result. Keep peer Overlay Bridge facts subject to their existing capability and source rules if later VR views consume them. [LAN debugging](live-debug-link.md) · [Team data boundary](model-v2-future-branches.md#overlay-bridge--external-overlay-platform)
+
+## What to measure on hardware
+
+From the repository on Windows, run the targeted fixtures before the headset check. They cover flag selection, stale and out-of-scene transitions, the worker’s byte protocol and close behavior, and the RGBA image sent to OpenVR.
+
+```powershell
+dotnet test tests/TmrOverlay.App.Tests/TmrOverlay.App.Tests.csproj --filter FullyQualifiedName~SteamVrFlagsTests
+```
+
+| Check | Evidence |
+| --- | --- |
+| **In-headset output** | Test with the dashboard closed in iRacing Test Drive. Record headset, PC connection, runtime and versions, iRacing display mode, GPU/driver, refresh rate, and resolution. Check placement through head turns and recentering. Start with one known SteamVR setup, then test the team’s normal vendor OpenXR stack through its chosen route. [iRacing test and recenter guidance](https://support.iracing.com/support/solutions/articles/31000173566-what-you-need-to-play-iracing-in-vr) |
+| **Timing and overhead** | Repeat the same scene with the overlay disabled and enabled. Track p50/p95 scene and compositor frame times, dropped/reprojected frames, and app sample-to-texture-submission time. The frame periods are about 11.1 ms at 90 Hz and 8.3 ms at 120 Hz. Compare against run-to-run variance and verify the overlay fits the test PC’s available headroom. A software timestamp measures delivery to the compositor. Use headset output to check what the driver actually sees. [Valve compositor frame timings](https://github.com/ValveSoftware/openvr/wiki/Compositor_FrameTiming) |
+| **Freshness and recovery** | Replay transitions with identical fixture sequences. Verify flag changes, stale clearing, headset sleep/reconnect, runtime restart, sim exit, and fast disable. Confirm the panel does not remain over another VR application after the iRacing session ends. |
+| **Driving usability** | Ask testers to identify the flag at a glance, check mirrors and the apex, and drive a short session. Iterate on angular text size, contrast, and stable placement. Evaluate compact Relative and side alerts separately once the flag panel is readable with comfortable head movement. |
+
+TmrOverlay headset rendering and compatibility still need hardware verification, including scene switching, pose and recenter behavior, image colors, and frame timing on the intended headset.

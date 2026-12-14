@@ -13,7 +13,8 @@ Implementation files:
 
 The gap-to-leader overlay is a live in-class race trend graph. It shows how the currently focused car and nearby same-class cars relate to the nearest eligible same-lap reference over time. That reference is normally the class leader, but it can move down the order when the focused car is more than a lap behind the cars ahead.
 
-The overlay is race-only product UI. The settings tab omits ordinary display-in-session controls, and the shared overlay session-policy contract permits it only in race sessions.
+The overlay is race-only product UI. The settings tab omits ordinary display-in-session controls, and the shared overlay session-policy contract permits it only in race sessions. On Windows, the live model controls opacity from startup
+so the native window stays transparent until there is graph or trend content.
 
 It is separate from radar. Radar needs live proximity placement. The gap graph can use same-class timing rows even when lap-distance placement is unavailable.
 
@@ -74,7 +75,8 @@ For model-v2 class leader gaps, the first valid rule wins:
    - Use `GapLapsToClassLeader`.
    - Keep the timing evidence source.
 4. If promoted race progress has a reference-to-class-leader lap gap:
-   - `gapLaps = max(0, leaderProgress - referenceProgress)`
+   - Use `leaderProgress - referenceProgress` when the result is finite and nonnegative.
+   - A negative result marks disagreement with the scored order and leaves the progress gap unavailable. Equal progress and a confirmed leader anchor can still supply a real zero.
    - Source is `LiveRaceProgress`.
 5. Otherwise unavailable.
 
@@ -100,7 +102,7 @@ The graph list always attempts to include:
 - Focused/reference car row.
 - Same-class candidate rows.
 
-Candidate source is `LiveTimingModel.ClassRows` when model-v2 timing is available. Those rows already merge focus, player/team, class leader, focus-class rows, class-gap rows, and nearby rows under the shared timing contract.
+Candidate source is `LiveTimingModel.ClassRows` when model-v2 timing is available. The adapter filters those rows to the focused car's class before selecting traces because the shared timing table can also carry other-class leaders. When the class is unknown, it keeps the focus and the explicit class leader supplied by timing.
 
 For each candidate:
 
@@ -108,7 +110,11 @@ For each candidate:
 2. Use second-based gap only when row `GapEvidence.IsUsable`.
 3. Use lap-based gap only when row `GapEvidence.IsUsable`.
 4. For the focused/reference row, fall back to `LiveRaceProgressModel.ReferenceClassLeaderGapLaps` when timing evidence is partial.
-5. Use delta to the focused car only when the row's gap evidence is usable.
+5. Prefer a usable delta to the focused car. When it is missing, subtract the
+   focused car's class-leader gap from the candidate's gap if both gaps use the
+   same timing source. This makes comparable first-lap estimates available to
+   the cars-ahead and cars-behind selector. A positive qualified gap suffices
+   when the focused car is the class leader.
 6. Skip rows that have no chartable gap and no focused-car delta, unless they are the class leader or reference row.
 
 Duplicate car ids are grouped. Focused/reference rows win, then class leader rows.
@@ -284,6 +290,12 @@ The leader baseline is a role. The old leader's car can continue as a normal tra
 
 ## Source And Status Text
 
+The **Last** signal uses the completed-lap time for the focus and comparison
+cars in the shared live timing model. Live collection and raw replay carry
+`CarIdxLastLapTime` and `CarIdxBestLapTime` for the full timing roster. A
+missing or invalid lap stays unavailable. The 5L and 10L signals need that
+many observed completed laps after joining or changing the focal car.
+
 When gap data exists:
 
 - Status shows focused-car class position and class leader gap.
@@ -310,3 +322,9 @@ Live endurance-race review found several product issues that should guide the mo
 - Multi-lap leader gaps can make local position battles unreadable, especially on long laps. The current graph mitigates this by keeping +/- comparisons same-lap and switching the reference to the nearest eligible in-class car when the leader is more than a lap ahead. Future graph modes can still add richer pit-strategy or alternate-reference context if endurance review shows the same-lap rule hides useful strategy information.
 - Threat and leader summary text did not handle pit cycles and on-track pace differences well. That interpretation may belong in future relative, standings, or strategy overlays rather than in this graph.
 - The graph should be tested for more frequent update cadence. The collector reads `CarIdxPosition` and `CarIdxClassPosition` every frame, but we still need to verify from race captures whether iRacing updates those positions continuously or only around lap/scoring events.
+
+## Rendering dense history
+
+Gap history ignores duplicate and older snapshot sequences and resets across changes of session, collection, or a backward race clock. The Windows Design V2 drawing keeps the high and low value of each horizontal plot column, exact endpoints within range, and both sides of lap and trace breaks. It reuses the prepared paths while the graph and plot bounds match. Full history still feeds metrics, markers, and diagnostics.
+
+The vertical scale uses the latest connected segment of each eligible trace inside the visible time window and rounds up using the same steps on Windows and localhost. Older disconnected history remains available for review. Samples outside the active scale create gaps in the drawing and receive no endpoint label. In the Monza NASCAR capture, earlier segments reached 47 seconds while the active pack spanned about 1.3 seconds. Using the connected segments keeps the active pack readable. The timing correction uses the existing `CarIdxLapDistPct`, `CarIdxF2Time`, and `CarIdxEstTime` fields, verified at 72 slots in the season capture. [iRacing release notes](https://support.iracing.com/support/solutions/articles/31000180089-2027-season-1-initial-release-notes-2026-12-08-01-) · [SDK corpus](../fixtures/telemetry-analysis/sdk-field-availability-corpus.md)

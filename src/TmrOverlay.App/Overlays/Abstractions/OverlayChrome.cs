@@ -327,28 +327,30 @@ internal static class OverlayChrome
         Label sourceLabel,
         OverlayChromeState state,
         int? titleWidth = null,
-        Label? timeRemainingLabel = null)
+        Label? timeRemainingLabel = null,
+        int? visibleWidth = null)
     {
         var changed = false;
+        var clientWidth = visibleWidth ?? surface.ClientSize.Width;
         var showStatus = false;
         var showTimeRemaining = state.ShowTimeRemaining && timeRemainingLabel is not null;
         if (titleWidth is { } width)
         {
-            var headerSlots = HeaderSlots(state, surface.ClientSize.Width, width);
+            var headerSlots = HeaderSlots(state, clientWidth, width);
             showStatus = headerSlots.Contains(HeaderStatusSlotKey);
             showTimeRemaining = headerSlots.Contains(HeaderTimeRemainingSlotKey) && timeRemainingLabel is not null;
-            var statusBounds = HeaderStatusBounds(surface.ClientSize.Width, width, showTimeRemaining);
+            var statusBounds = HeaderStatusBounds(clientWidth, width, showTimeRemaining);
             changed |= SetLocationIfChanged(statusLabel, statusBounds.Location);
             changed |= SetSizeIfChanged(statusLabel, statusBounds.Size);
             if (timeRemainingLabel is not null)
             {
-                var timeRemainingBounds = HeaderTimeRemainingBounds(surface.ClientSize.Width, width);
+                var timeRemainingBounds = HeaderTimeRemainingBounds(clientWidth, width);
                 changed |= SetLocationIfChanged(timeRemainingLabel, timeRemainingBounds.Location);
                 changed |= SetSizeIfChanged(timeRemainingLabel, timeRemainingBounds.Size);
             }
         }
 
-        var showSource = ShouldShowFooterSource(state, surface.ClientSize.Width);
+        var showSource = ShouldShowFooterSource(state, clientWidth);
         changed |= SetTextIfChanged(titleLabel, state.Title);
         changed |= SetTextIfChanged(statusLabel, state.Status);
         if (timeRemainingLabel is not null)

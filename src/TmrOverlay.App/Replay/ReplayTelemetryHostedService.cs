@@ -129,7 +129,7 @@ internal sealed class ReplayTelemetryHostedService : IHostedService
 
                 if (semanticFrame.SessionInfoChanged && !string.IsNullOrWhiteSpace(semanticFrame.SessionInfoYaml))
                 {
-                    _liveTelemetrySink.ApplySessionInfo(semanticFrame.SessionInfoYaml);
+                    _liveTelemetrySink.ApplySessionInfo(semanticFrame.SessionInfoYaml, semanticFrame.SessionNumber);
                 }
 
                 var replayedAtUtc = DateTimeOffset.UtcNow;

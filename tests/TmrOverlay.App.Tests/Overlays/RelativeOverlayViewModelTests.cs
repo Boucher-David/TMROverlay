@@ -131,7 +131,7 @@ public sealed class RelativeOverlayViewModelTests
 
     [Theory]
     [InlineData("Practice")]
-    [InlineData("Qualify")]
+    [InlineData("Open Qualify")]
     [InlineData("Race")]
     public void StableRows_UseSameCenteredSlotsAcrossSessionTypes(string sessionType)
     {
@@ -141,6 +141,8 @@ public sealed class RelativeOverlayViewModelTests
             RelativeRow(carIdx: 11, isAhead: true, seconds: 0.4d, classPosition: 5),
             RelativeRow(carIdx: 12, isAhead: false, seconds: -0.5d, classPosition: 7)) with
         {
+            HasFrameForCurrentContext = true,
+            HasSessionInfoForCurrentCollection = true,
             Models = Snapshot(now).Models with
             {
                 Session = LiveSessionModel.Empty with
@@ -267,7 +269,7 @@ public sealed class RelativeOverlayViewModelTests
 
     [Theory]
     [InlineData(null)]
-    [InlineData("Qualify")]
+    [InlineData("Open Qualify")]
     public void From_SuppressesWholeLapRelationshipWhenSessionDoesNotUseRelativeTiming(string? sessionType)
     {
         var now = DateTimeOffset.UtcNow;
@@ -457,7 +459,7 @@ public sealed class RelativeOverlayViewModelTests
                 source: "class-gap",
                 quality: LiveModelQuality.Inferred,
                 placementEvidence: LiveSignalEvidence.Unavailable("class-gap", "no_lap_distance_placement"))),
-            "Qualify");
+            "Open Qualify");
 
         var viewModel = RelativeOverlayViewModel.From(
             snapshot,
@@ -465,10 +467,9 @@ public sealed class RelativeOverlayViewModelTests
             carsAhead: 5,
             carsBehind: 5);
 
-        var reference = Assert.Single(viewModel.Rows);
-        Assert.True(reference.IsReference);
+        Assert.Empty(viewModel.Rows);
         Assert.Equal("source: waiting", viewModel.Source);
-        Assert.Equal("6 - 0 cars", viewModel.Status);
+        Assert.Equal("waiting for shared-track traffic", viewModel.Status);
     }
 
     [Fact]
@@ -512,7 +513,7 @@ public sealed class RelativeOverlayViewModelTests
                     quality: LiveModelQuality.Partial,
                     timingEvidence: LiveSignalEvidence.Partial("proximity-relative-seconds", "relative_seconds_missing"),
                     placementEvidence: LiveSignalEvidence.Unavailable("CarIdxLapDistPct", "missing_lap_distance"))),
-            "Qualify");
+            "Open Qualify");
 
         var viewModel = RelativeOverlayViewModel.From(
             snapshot,
@@ -520,9 +521,23 @@ public sealed class RelativeOverlayViewModelTests
             carsAhead: 5,
             carsBehind: 5);
 
-        var reference = Assert.Single(viewModel.Rows);
-        Assert.True(reference.IsReference);
+        Assert.Empty(viewModel.Rows);
         Assert.Equal("source: waiting", viewModel.Source);
+    }
+
+    [Theory]
+    [InlineData("Lone Qualify", true)]
+    [InlineData("Qualify", true)]
+    [InlineData("Open Qualify", false)]
+    public void From_HidesQualifyingTrafficWithoutCurrentSharedTrackSessionEvidence(string type, bool currentSessionInfo)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var snapshot = WithSession(Snapshot(now, RelativeRow(11, isAhead: true, 0.8d, 5)), type) with
+        {
+            HasSessionInfoForCurrentCollection = currentSessionInfo
+        };
+
+        Assert.Empty(RelativeOverlayViewModel.From(snapshot, now, 5, 5).Rows);
     }
 
     [Fact]
@@ -850,6 +865,8 @@ public sealed class RelativeOverlayViewModelTests
     {
         return snapshot with
         {
+            HasFrameForCurrentContext = true,
+            HasSessionInfoForCurrentCollection = true,
             Models = snapshot.Models with
             {
                 Session = LiveSessionModel.Empty with

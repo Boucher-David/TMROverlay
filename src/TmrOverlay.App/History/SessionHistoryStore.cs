@@ -13,36 +13,138 @@ internal sealed class SessionHistoryStore
     };
 
     private readonly SessionHistoryOptions _options;
+    internal SemaphoreSlim WriteLock { get; } = new(1, 1);
 
     public SessionHistoryStore(SessionHistoryOptions options)
     {
         _options = options;
     }
 
-    public async Task SaveAsync(HistoricalSessionSummary summary, CancellationToken cancellationToken)
+    public Task SaveAsync(HistoricalSessionSummary summary, CancellationToken cancellationToken)
+    {
+        return SaveAsync(summary, recover: false, cancellationToken);
+    }
+
+    public Task RecoverAsync(HistoricalSessionSummary summary, CancellationToken cancellationToken)
+    {
+        return SaveAsync(summary, recover: true, cancellationToken);
+    }
+
+    private async Task SaveAsync(HistoricalSessionSummary summary, bool recover, CancellationToken cancellationToken)
     {
         if (!_options.Enabled)
         {
             return;
         }
 
-        var sessionDirectory = GetSessionDirectory(summary);
-        var summariesDirectory = Path.Combine(sessionDirectory, "summaries");
+        await WriteLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var sessionDirectory = GetSessionDirectory(summary);
+            var summariesDirectory = Path.Combine(sessionDirectory, "summaries");
+            Directory.CreateDirectory(summariesDirectory);
+            var summaryPath = Path.Combine(summariesDirectory, $"{SessionHistoryPath.Slug(summary.SourceCaptureId)}.json");
+            var aggregatePath = Path.Combine(sessionDirectory, "aggregate.json");
+            var aggregate = await ReadAggregateAsync(aggregatePath, cancellationToken).ConfigureAwait(false);
+            var summaryExists = File.Exists(summaryPath);
+            var untrackedThroughUtc = aggregate?.UntrackedSessionsThroughUtc
+                ?? aggregate?.UpdatedAtUtc ?? DateTimeOffset.MinValue;
 
-        Directory.CreateDirectory(summariesDirectory);
+            // Older backups may retain aggregate data without every individual
+            // summary. An older, unlisted capture may already be in that total.
+            // Retain its source file without guessing at a second contribution.
+            var hasRecoveryReceipt = aggregate?.RecoveredCaptureIds?.Contains(
+                summary.SourceCaptureId, StringComparer.OrdinalIgnoreCase) == true;
+            var aggregateMayAlreadyIncludeCapture = aggregate is not null
+                && (hasRecoveryReceipt
+                    || (summaryExists
+                        ? File.GetLastWriteTimeUtc(summaryPath) <= untrackedThroughUtc.UtcDateTime
+                        : recover
+                            && summary.FinishedAtUtc <= untrackedThroughUtc
+                            && Directory.EnumerateFiles(summariesDirectory, "*.json").Count() < aggregate.SessionCount));
+            if (!summaryExists)
+            {
+                await WriteAtomicallyAsync(summaryPath, summary, cancellationToken).ConfigureAwait(false);
+            }
 
-        var summaryPath = Path.Combine(
-            summariesDirectory,
-            $"{SessionHistoryPath.Slug(summary.SourceCaptureId)}.json");
+            if (aggregateMayAlreadyIncludeCapture)
+            {
+                if (recover && !summaryExists && !hasRecoveryReceipt)
+                {
+                    aggregate!.AggregateVersion = HistoricalDataVersions.AggregateVersion;
+                    aggregate.UntrackedSessionsThroughUtc = untrackedThroughUtc;
+                    (aggregate.RecoveredCaptureIds ??= []).Add(summary.SourceCaptureId);
+                    await WriteAtomicallyAsync(aggregatePath, aggregate, cancellationToken).ConfigureAwait(false);
+                }
 
-        await File.WriteAllTextAsync(
-                summaryPath,
-                JsonSerializer.Serialize(summary, JsonOptions),
-                cancellationToken)
-            .ConfigureAwait(false);
+                return;
+            }
 
-        await UpdateAggregateAsync(sessionDirectory, summary, cancellationToken).ConfigureAwait(false);
-        await UpdateCarRadarCalibrationAsync(summary, cancellationToken).ConfigureAwait(false);
+            if (recover && aggregate is null && File.Exists(aggregatePath))
+            {
+                // Keep an older-format aggregate intact. Retained source summaries
+                // cannot reconstruct history whose capture files were pruned.
+                return;
+            }
+
+            if (aggregate is null)
+            {
+                aggregate = await BuildFromStoredSummariesAsync(summariesDirectory, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                SessionHistoryAggregateBuilder.AddSummary(aggregate, summary, DateTimeOffset.UtcNow);
+                (aggregate.RecoveredCaptureIds ??= []).Add(summary.SourceCaptureId);
+            }
+
+            aggregate.UntrackedSessionsThroughUtc = untrackedThroughUtc;
+            await WriteAtomicallyAsync(aggregatePath, aggregate, cancellationToken).ConfigureAwait(false);
+            await UpdateCarRadarCalibrationAsync(summary, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            WriteLock.Release();
+        }
+    }
+
+    private static async Task<HistoricalSessionAggregate> BuildFromStoredSummariesAsync(
+        string summariesDirectory,
+        CancellationToken cancellationToken)
+    {
+        var summaries = new List<HistoricalSessionSummary>();
+        foreach (var path in Directory.EnumerateFiles(summariesDirectory, "*.json"))
+        {
+            await using var stream = File.OpenRead(path);
+            try
+            {
+                if (await JsonSerializer.DeserializeAsync<HistoricalSessionSummary>(stream, JsonOptions, cancellationToken)
+                        .ConfigureAwait(false) is { } summary)
+                {
+                    summaries.Add(summary);
+                }
+            }
+            catch (JsonException)
+            {
+                // A damaged source should not hide other readable summaries.
+            }
+        }
+
+        return SessionHistoryAggregateBuilder.Rebuild(summaries, DateTimeOffset.UtcNow);
+    }
+
+    internal static async Task WriteAtomicallyAsync<T>(string path, T document, CancellationToken cancellationToken)
+    {
+        var temporary = $"{path}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            await File.WriteAllTextAsync(temporary, JsonSerializer.Serialize(document, JsonOptions), cancellationToken)
+                .ConfigureAwait(false);
+            File.Move(temporary, path, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(temporary);
+        }
     }
 
     private string GetSessionDirectory(HistoricalSessionSummary summary)
@@ -64,24 +166,6 @@ internal sealed class SessionHistoryStore
             "cars",
             summary.Combo.CarKey,
             "radar-calibration.json");
-    }
-
-    private static async Task UpdateAggregateAsync(
-        string sessionDirectory,
-        HistoricalSessionSummary summary,
-        CancellationToken cancellationToken)
-    {
-        var aggregatePath = Path.Combine(sessionDirectory, "aggregate.json");
-        var aggregate = await ReadAggregateAsync(aggregatePath, cancellationToken).ConfigureAwait(false)
-            ?? new HistoricalSessionAggregate();
-
-        SessionHistoryAggregateBuilder.AddSummary(aggregate, summary, DateTimeOffset.UtcNow);
-
-        await File.WriteAllTextAsync(
-                aggregatePath,
-                JsonSerializer.Serialize(aggregate, JsonOptions),
-                cancellationToken)
-            .ConfigureAwait(false);
     }
 
     private async Task UpdateCarRadarCalibrationAsync(
@@ -114,7 +198,7 @@ internal sealed class SessionHistoryStore
             .ConfigureAwait(false);
     }
 
-    private static async Task<HistoricalSessionAggregate?> ReadAggregateAsync(
+    internal static async Task<HistoricalSessionAggregate?> ReadAggregateAsync(
         string aggregatePath,
         CancellationToken cancellationToken)
     {
@@ -123,15 +207,22 @@ internal sealed class SessionHistoryStore
             return null;
         }
 
-        await using var stream = File.OpenRead(aggregatePath);
-        var aggregate = await JsonSerializer.DeserializeAsync<HistoricalSessionAggregate>(
-                stream,
-                JsonOptions,
-                cancellationToken)
-            .ConfigureAwait(false);
-        return aggregate?.AggregateVersion == HistoricalDataVersions.AggregateVersion
-            ? aggregate
-            : null;
+        try
+        {
+            await using var stream = File.OpenRead(aggregatePath);
+            var aggregate = await JsonSerializer.DeserializeAsync<HistoricalSessionAggregate>(
+                    stream,
+                    JsonOptions,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            return HistoricalDataVersions.SupportsAggregateVersion(aggregate?.AggregateVersion)
+                ? aggregate
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private static async Task<HistoricalCarRadarCalibrationAggregate?> ReadCarRadarCalibrationAggregateAsync(

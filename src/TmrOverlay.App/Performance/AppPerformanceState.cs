@@ -9,8 +9,12 @@ internal sealed class AppPerformanceState
     private const int RecentSampleCapacity = 512;
 
     private readonly object _sync = new();
+    private readonly object _processCpuSync = new();
+    private readonly ProcessCpuSampler _processCpuSampler = new();
+    private ProcessCpuSample? _lastProcessCpu;
     private readonly DateTimeOffset _startedAtUtc = DateTimeOffset.UtcNow;
     private readonly Dictionary<string, RollingPerformanceMetric> _metrics = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<TrackedOperation> _activeOperations = [];
     private readonly Dictionary<string, RollingValueMetric> _iracingSystemMetrics = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, RollingValueMetric> _overlayUpdateMetrics = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, DateTimeOffset> _lastOverlayRefreshAtUtc = new(StringComparer.OrdinalIgnoreCase);
@@ -64,6 +68,57 @@ internal sealed class AppPerformanceState
     public void RecordOperation(string metricId, long startedTimestamp, bool succeeded = true)
     {
         RecordOperation(metricId, Stopwatch.GetElapsedTime(startedTimestamp), succeeded);
+    }
+
+    public TrackedOperation BeginTrackedOperation(string metricId, string? captureId)
+    {
+        var operation = new TrackedOperation(this, metricId, captureId);
+        lock (_sync)
+        {
+            _activeOperations.Add(operation);
+        }
+
+        return operation;
+    }
+
+    private void EndTrackedOperation(TrackedOperation operation, long startedTimestamp, bool succeeded)
+    {
+        lock (_sync)
+        {
+            if (_activeOperations.Remove(operation))
+            {
+                RecordOperation(operation.Observation.Id, startedTimestamp, succeeded);
+            }
+        }
+    }
+
+    internal sealed class TrackedOperation : IDisposable
+    {
+        private readonly AppPerformanceState _owner;
+        private readonly long _startedTimestamp = Stopwatch.GetTimestamp();
+        private bool _succeeded;
+
+        internal TrackedOperation(AppPerformanceState owner, string metricId, string? captureId)
+        {
+            _owner = owner;
+            Observation = new ActivePerformanceOperationSnapshot(metricId, captureId, DateTimeOffset.UtcNow);
+        }
+
+        internal ActivePerformanceOperationSnapshot Observation { get; }
+
+        public void MarkSucceeded() => _succeeded = true;
+
+        public void Dispose() => _owner.EndTrackedOperation(this, _startedTimestamp, _succeeded);
+    }
+
+    public void RecordOverlayProcessCpu(string overlayId, string processName, ProcessCpuSample sample)
+    {
+        var prefix = $"overlay.{NormalizeMetricSegment(overlayId)}.{NormalizeMetricSegment(processName)}.cpu";
+        lock (_sync)
+        {
+            RecordOverlayUpdateValue($"{prefix}.percent_of_one_processor", sample.PercentOfOneLogicalProcessor, sample.TimestampUtc);
+            RecordOverlayUpdateValue($"{prefix}.percent_of_available_processors", sample.PercentOfAvailableLogicalProcessors, sample.TimestampUtc);
+        }
     }
 
     public void RecordIRacingSystemTelemetry(
@@ -228,7 +283,8 @@ internal sealed class AppPerformanceState
         bool contextAvailable,
         double fadeAlpha,
         bool fadesWhenLiveTelemetryUnavailable,
-        bool pauseEligible)
+        bool pauseEligible,
+        double effectiveOpacity = 1d)
     {
         if (string.IsNullOrWhiteSpace(overlayId))
         {
@@ -269,7 +325,7 @@ internal sealed class AppPerformanceState
             RecordOverlayUpdateValue($"{prefix}.hidden_by_settings", !settingsPreview && !enabled ? 1d : 0d, timestampUtc);
             RecordOverlayUpdateValue($"{prefix}.hidden_by_session", !settingsPreview && enabled && !sessionAllowed ? 1d : 0d, timestampUtc);
             RecordOverlayUpdateValue($"{prefix}.hidden_by_context", !settingsPreview && enabled && sessionAllowed && !contextAvailable ? 1d : 0d, timestampUtc);
-            RecordOverlayUpdateValue($"{prefix}.hidden_or_faded", !actualVisible || fadedUnavailable ? 1d : 0d, timestampUtc);
+            RecordOverlayUpdateValue($"{prefix}.hidden_or_faded", !actualVisible || effectiveOpacity <= 0.001d || fadedUnavailable ? 1d : 0d, timestampUtc);
             RecordOverlayUpdateValue($"{prefix}.pause_eligible", pauseEligible ? 1d : 0d, timestampUtc);
             RecordOverlayUpdateValue($"{prefix}.transition", previous is not null && !previous.Equals(current) ? 1d : 0d, timestampUtc);
             RecordOverlayUpdateValue(
@@ -476,6 +532,15 @@ internal sealed class AppPerformanceState
 
     public AppPerformanceSnapshot Snapshot()
     {
+        using var process = Process.GetCurrentProcess();
+        ProcessCpuSample? processCpu;
+        lock (_processCpuSync)
+        {
+            _lastProcessCpu = _processCpuSampler.TrySample(process) ?? _lastProcessCpu;
+            processCpu = _lastProcessCpu;
+        }
+        var processSnapshot = ProcessPerformanceSnapshot.Capture(process, processCpu);
+
         lock (_sync)
         {
             var timestampUtc = DateTimeOffset.UtcNow;
@@ -516,7 +581,13 @@ internal sealed class AppPerformanceState
                     LastTelemetryFileBytes: _lastTelemetryFileBytes,
                     LastWriteAtUtc: _lastCaptureWriteAtUtc,
                     LastWriteError: _lastCaptureWriteError),
-                Process: ProcessPerformanceSnapshot.Capture());
+                Process: processSnapshot)
+            {
+                ActiveOperations = _activeOperations.Count == 0
+                    ? []
+                    : _activeOperations.Select(operation => operation.Observation)
+                        .OrderBy(operation => operation.StartedAtUtc).ToArray()
+            };
         }
     }
 
@@ -830,6 +901,11 @@ internal static class AppPerformanceMetricIds
     public const string TelemetryFinalizeSaveAnalysis = "telemetry.finalize.save_analysis";
     public const string TelemetryFinalizeEdgeCases = "telemetry.finalize.edge_cases";
     public const string TelemetryFinalizeDiagnosticsBundle = "telemetry.finalize.diagnostics_bundle";
+    public const string TelemetryFinalizeCaptureSynthesis = "telemetry.finalize.capture_synthesis";
+    public const string TelemetryFinalizeSimulatorExitWait = "telemetry.finalize.simulator_exit_wait";
+    public const string TelemetryFinalizeIbtAnalysis = "telemetry.finalize.ibt_analysis";
+    public const string TelemetryFinalizeTrackMap = "telemetry.finalize.track_map";
+    public const string TelemetryFinalizeForensicsPackage = "telemetry.finalize.forensics_package";
     public const string CaptureWriterWrite = "capture.writer_write";
     public const string CaptureWriteStatusCallback = "capture.write_status_callback";
     public const string OverlayStatusRefresh = "overlay.status.refresh";
@@ -911,6 +987,7 @@ internal static class AppPerformanceMetricIds
     public const string OverlaySettingsRefreshBrowserSizes = "overlay.settings.refresh_browser_sizes";
     public const string OverlayManagerApplySettings = "overlay.manager.apply_settings";
     public const string LocalhostRequest = "localhost.request";
+    public const string LanTelemetrySnapshot = "lan_debug.snapshot";
     public const string DiagnosticsBundleCreate = "diagnostics.bundle.create";
     public const string DiagnosticsBundleMetadata = "diagnostics.bundle.metadata";
     public const string DiagnosticsBundleRuntimeSettings = "diagnostics.bundle.runtime_settings";
@@ -1082,7 +1159,15 @@ internal sealed record AppPerformanceSnapshot(
     IReadOnlyList<PerformanceValueSnapshot> OverlayUpdates,
     IReadOnlyList<OverlayWindowDiagnosticSnapshot> OverlayWindows,
     CapturePerformanceSnapshot Capture,
-    ProcessPerformanceSnapshot Process);
+    ProcessPerformanceSnapshot Process)
+{
+    public IReadOnlyList<ActivePerformanceOperationSnapshot> ActiveOperations { get; init; } = [];
+}
+
+internal sealed record ActivePerformanceOperationSnapshot(
+    string Id,
+    string? CaptureId,
+    DateTimeOffset StartedAtUtc);
 
 internal sealed record OverlayWindowDiagnosticSnapshot(
     string OverlayId,
@@ -1155,14 +1240,14 @@ internal sealed record ProcessPerformanceSnapshot(
     int? UserObjectCount,
     int Gen0Collections,
     int Gen1Collections,
-    int Gen2Collections)
+    int Gen2Collections,
+    ProcessCpuSample? Cpu)
 {
     private const int GrGdiObjects = 0;
     private const int GrUserObjects = 1;
 
-    public static ProcessPerformanceSnapshot Capture()
+    public static ProcessPerformanceSnapshot Capture(Process process, ProcessCpuSample? cpu)
     {
-        using var process = Process.GetCurrentProcess();
         return new ProcessPerformanceSnapshot(
             WorkingSetBytes: process.WorkingSet64,
             PrivateMemoryBytes: process.PrivateMemorySize64,
@@ -1171,7 +1256,8 @@ internal sealed record ProcessPerformanceSnapshot(
             UserObjectCount: TryGetGuiResourceCount(process, GrUserObjects),
             Gen0Collections: GC.CollectionCount(0),
             Gen1Collections: GC.CollectionCount(1),
-            Gen2Collections: GC.CollectionCount(2));
+            Gen2Collections: GC.CollectionCount(2),
+            Cpu: cpu);
     }
 
     private static int? TryGetGuiResourceCount(Process process, int flag)

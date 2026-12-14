@@ -12,6 +12,7 @@ using TmrOverlay.App.Settings;
 using TmrOverlay.App.TrackMaps;
 using TmrOverlay.Core.Overlays;
 using TmrOverlay.Core.History;
+using TmrOverlay.Core.TrackMaps;
 using TmrOverlay.Core.Telemetry.EdgeCases;
 using TmrOverlay.Core.Telemetry.Live;
 
@@ -28,11 +29,12 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
     private readonly AppSettingsStore _settingsStore;
     private readonly AppEventRecorder _events;
     private readonly SessionHistoryStore _sessionHistoryStore;
+    private readonly CurrentSessionCarRadarCalibrationStore _currentSessionCarRadarCalibration;
     private readonly PostRaceAnalysisPipeline _postRaceAnalysisPipeline;
     private readonly DiagnosticsBundleService _diagnosticsBundleService;
     private readonly OverlayForensicsPackageService _forensicsPackageService;
     private readonly ILiveTelemetrySink _liveTelemetrySink;
-    private readonly ILiveTelemetrySource _liveTelemetrySource;
+    private readonly LiveTelemetryStore _liveTelemetrySource;
     private readonly TelemetryCaptureState _state;
     private readonly AppPerformanceState _performance;
     private readonly TelemetryEdgeCaseRecorder _edgeCaseRecorder;
@@ -48,6 +50,12 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
     private HistoricalSessionAccumulator? _activeHistory;
     private Task _finalizerTask = Task.CompletedTask;
     private Task _startupArtifactTask = Task.CompletedTask;
+    // Session transitions happen on the SDK callback. Compact sidecars are
+    // written there, but history promotion is serialized off that callback so
+    // aggregate rebuilds cannot race or delay live telemetry ingestion.
+    private Task _fuelV2HistoryImportTask = Task.CompletedTask;
+    private string? _fuelV2RecorderSourceId;
+    private long _collectionGeneration;
     private string? _activeSourceId;
     private DateTimeOffset? _activeStartedAtUtc;
     private IReadOnlyList<string> _activeRawWatchVariableNames = [];
@@ -66,6 +74,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
         AppSettingsStore settingsStore,
         AppEventRecorder events,
         SessionHistoryStore sessionHistoryStore,
+        CurrentSessionCarRadarCalibrationStore currentSessionCarRadarCalibration,
         PostRaceAnalysisPipeline postRaceAnalysisPipeline,
         DiagnosticsBundleService diagnosticsBundleService,
         OverlayForensicsPackageService forensicsPackageService,
@@ -88,6 +97,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
         _settingsStore = settingsStore;
         _events = events;
         _sessionHistoryStore = sessionHistoryStore;
+        _currentSessionCarRadarCalibration = currentSessionCarRadarCalibration;
         _postRaceAnalysisPipeline = postRaceAnalysisPipeline;
         _diagnosticsBundleService = diagnosticsBundleService;
         _forensicsPackageService = forensicsPackageService;
@@ -134,7 +144,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
             _options.ResolvedCaptureRoot,
             _ibtOptions.TelemetryRoot);
         _startupArtifactTask = Task.Run(
-            () => RecoverPendingPostSessionArtifactsAsync(_startupArtifactCancellation.Token),
+            () => RecoverStartupArtifactsAsync(_startupArtifactCancellation.Token),
             CancellationToken.None);
         return Task.CompletedTask;
     }
@@ -150,12 +160,14 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
 
         TelemetryCaptureSession? captureToFinalize;
         HistoricalSessionAccumulator? historyToFinalize;
+        string? sourceIdToComplete;
         var finalization = CaptureFinalizationContext.Empty;
         lock (_sync)
         {
             captureToFinalize = _activeCapture;
             historyToFinalize = _activeHistory;
             finalization = BuildFinalizationContext(captureToFinalize);
+            sourceIdToComplete = _activeSourceId;
             _activeCapture = null;
             _activeHistory = null;
             _activeSourceId = null;
@@ -165,6 +177,8 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
             _sessionInfoSnapshotCount = 0;
             _lastSessionInfoUpdate = -1;
         }
+
+        _currentSessionCarRadarCalibration.CompleteCollection(sourceIdToComplete);
 
         _startupArtifactCancellation.Cancel();
         try
@@ -191,6 +205,8 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
             _state.RecordError($"Capture finalizer failed: {exception.Message}");
             throw;
         }
+
+        await AwaitFuelV2HistoryImportsAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private void HandleConnected()
@@ -211,12 +227,14 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
 
         TelemetryCaptureSession? captureToFinalize;
         HistoricalSessionAccumulator? historyToFinalize;
+        string? sourceIdToComplete;
         var finalization = CaptureFinalizationContext.Empty;
         lock (_sync)
         {
             captureToFinalize = _activeCapture;
             historyToFinalize = _activeHistory;
             finalization = BuildFinalizationContext(captureToFinalize);
+            sourceIdToComplete = _activeSourceId;
             _activeCapture = null;
             _activeHistory = null;
             _activeSourceId = null;
@@ -227,6 +245,8 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
             _lastSessionInfoUpdate = -1;
             _frameIndex = 0;
         }
+
+        _currentSessionCarRadarCalibration.CompleteCollection(sourceIdToComplete);
 
         if (captureToFinalize is not null || historyToFinalize is not null)
         {
@@ -387,9 +407,15 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
             }
 
             _activeHistory = new HistoricalSessionAccumulator();
-            var sourceId = capture?.CaptureId ?? $"session-{startedAtUtc:yyyyMMdd-HHmmss-fff}";
+            var sourceStem = capture?.CaptureId
+                ?? BuildRollingCollectionSourceStem(startedAtUtc, Guid.NewGuid());
+            // A source identifier is also the Fuel V2 recorder ownership
+            // token. Do not rely on a millisecond timestamp (or capture
+            // directory stem) to distinguish a disconnect/reconnect pair.
+            var sourceId = BuildCollectionSourceId(sourceStem, ++_collectionGeneration);
             _activeSourceId = sourceId;
             _activeStartedAtUtc = capture?.StartedAtUtc ?? startedAtUtc;
+            _currentSessionCarRadarCalibration.StartCollection(sourceId);
             var edgeCaseSchema = ReadEdgeCaseSchema(sdk);
             _activeRawWatchVariableNames = edgeCaseSchema.WatchedVariables
                 .Select(variable => variable.Name)
@@ -407,7 +433,10 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
             _edgeCaseRecorder.StartCollection(sourceId, _activeStartedAtUtc.Value, edgeCaseSchema);
             _liveModelParityRecorder.StartCollection(sourceId, _activeStartedAtUtc.Value);
             _liveOverlayDiagnosticsRecorder.StartCollection(sourceId, _activeStartedAtUtc.Value);
-            _fuelV2CaptureRecorder.StartCollection(sourceId, _activeStartedAtUtc.Value);
+            // Fuel V2 is started lazily by RecordFuelV2Frame. A disconnect
+            // finalizer may still be draining the prior source when iRacing
+            // reconnects; retain that owner until it has completed so the new
+            // source cannot reset the singleton recorder underneath it.
 
             if (capture is not null)
             {
@@ -426,6 +455,18 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
 
             return capture;
         }
+    }
+
+    internal static string BuildCollectionSourceId(string sourceStem, long collectionGeneration)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceStem);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(collectionGeneration);
+        return $"{sourceStem}-g{collectionGeneration:D6}";
+    }
+
+    internal static string BuildRollingCollectionSourceStem(DateTimeOffset startedAtUtc, Guid collectionNonce)
+    {
+        return $"session-{startedAtUtc:yyyyMMdd-HHmmss-fff}-{collectionNonce:N}";
     }
 
     private TelemetryCaptureSession? TryStartRawCaptureLocked(
@@ -844,6 +885,17 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
         };
     }
 
+    // Season 3 2026 made the CarIdx SDK arrays grow with the actual entry
+    // table. Derive the bound from this session's telemetry rather than
+    // assuming the former fixed 64-slot table.
+    private static int ReadCarIdxSlotCount(IRacingSDK sdk)
+    {
+        return CarIdxTelemetrySchema.TimingArrayNames
+            .Select(variableName => sdk.GetData(variableName) is Array values ? values.Length : 0)
+            .DefaultIfEmpty(0)
+            .Max();
+    }
+
     private static int? ToInt32OrNull(object? value)
     {
         return value switch
@@ -860,14 +912,17 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
         };
     }
 
-    private static double? ReadDoubleArrayElement(IRacingSDK sdk, string variableName, int index)
+    private static double? ReadDoubleArrayElement(IRacingSDK sdk, string variableName, int index) =>
+        index < 0 ? null : ReadDoubleArrayElement(sdk.GetData(variableName), index);
+
+    private static double? ReadDoubleArrayElement(object? array, int index)
     {
         if (index < 0)
         {
             return null;
         }
 
-        return sdk.GetData(variableName) switch
+        return array switch
         {
             double[] values when index < values.Length => values[index],
             float[] values when index < values.Length => values[index],
@@ -901,11 +956,11 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
         };
     }
 
-    private static CarProgress? ReadLeaderProgress(IRacingSDK sdk)
+    private static CarProgress? ReadLeaderProgress(IRacingSDK sdk, int carIdxSlotCount)
     {
         CarProgress? bestProgress = null;
 
-        for (var carIdx = 0; carIdx < 64; carIdx++)
+        for (var carIdx = 0; carIdx < carIdxSlotCount; carIdx++)
         {
             var progress = ReadCarProgress(sdk, carIdx, requireLapProgress: false);
             if (progress is null)
@@ -932,7 +987,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
         return bestProgress;
     }
 
-    private static CarProgress? ReadClassLeaderProgress(IRacingSDK sdk, int referenceCarIdx)
+    private static CarProgress? ReadClassLeaderProgress(IRacingSDK sdk, int referenceCarIdx, int carIdxSlotCount)
     {
         var referenceClass = ReadInt32ArrayElement(sdk, "CarIdxClass", referenceCarIdx);
         if (referenceClass is null)
@@ -941,7 +996,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
         }
 
         CarProgress? bestClassProgress = null;
-        for (var carIdx = 0; carIdx < 64; carIdx++)
+        for (var carIdx = 0; carIdx < carIdxSlotCount; carIdx++)
         {
             var carClass = ReadInt32ArrayElement(sdk, "CarIdxClass", carIdx);
             if (carClass != referenceClass)
@@ -974,7 +1029,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
         return bestClassProgress;
     }
 
-    private static FocusCarSelection ReadFocusCarSelection(IRacingSDK sdk)
+    private static FocusCarSelection ReadFocusCarSelection(IRacingSDK sdk, int carIdxSlotCount)
     {
         var camCarIdx = ReadNullableInt32(sdk, "CamCarIdx");
         if (camCarIdx is null)
@@ -982,7 +1037,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
             return new FocusCarSelection(null, null, "cam_car_idx_missing");
         }
 
-        if (camCarIdx is < 0 or >= 64)
+        if (camCarIdx is < 0 || camCarIdx >= carIdxSlotCount)
         {
             return new FocusCarSelection(camCarIdx, null, "cam_car_idx_invalid");
         }
@@ -1030,7 +1085,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
             TireCompound: ReadInt32ArrayElement(sdk, "CarIdxTireCompound", carIdx));
     }
 
-    private static IReadOnlyList<HistoricalCarProximity> ReadNearbyCars(IRacingSDK sdk, int referenceCarIdx)
+    private static IReadOnlyList<HistoricalCarProximity> ReadNearbyCars(IRacingSDK sdk, int referenceCarIdx, int carIdxSlotCount)
     {
         if (referenceCarIdx < 0)
         {
@@ -1038,7 +1093,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
         }
 
         var cars = new List<HistoricalCarProximity>();
-        for (var carIdx = 0; carIdx < 64; carIdx++)
+        for (var carIdx = 0; carIdx < carIdxSlotCount; carIdx++)
         {
             if (carIdx == referenceCarIdx)
             {
@@ -1071,7 +1126,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
         return cars;
     }
 
-    private static IReadOnlyList<HistoricalCarProximity> ReadClassCars(IRacingSDK sdk, int referenceCarIdx)
+    private static IReadOnlyList<HistoricalCarProximity> ReadClassCars(IRacingSDK sdk, int referenceCarIdx, int carIdxSlotCount)
     {
         if (referenceCarIdx < 0)
         {
@@ -1085,7 +1140,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
         }
 
         var cars = new List<HistoricalCarProximity>();
-        for (var carIdx = 0; carIdx < 64; carIdx++)
+        for (var carIdx = 0; carIdx < carIdxSlotCount; carIdx++)
         {
             var carClass = ReadInt32ArrayElement(sdk, "CarIdxClass", carIdx);
             if (carClass != referenceClass)
@@ -1125,10 +1180,12 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
         return cars;
     }
 
-    private static IReadOnlyList<HistoricalCarProximity> ReadAllTimingCars(IRacingSDK sdk)
+    private static IReadOnlyList<HistoricalCarProximity> ReadAllTimingCars(IRacingSDK sdk, int carIdxSlotCount)
     {
         var cars = new List<HistoricalCarProximity>();
-        for (var carIdx = 0; carIdx < 64; carIdx++)
+        var lastLapTimes = sdk.GetData("CarIdxLastLapTime");
+        var bestLapTimes = sdk.GetData("CarIdxBestLapTime");
+        for (var carIdx = 0; carIdx < carIdxSlotCount; carIdx++)
         {
             var lapCompleted = ReadInt32ArrayElement(sdk, "CarIdxLapCompleted", carIdx);
             var lapDistPct = ReadDoubleArrayElement(sdk, "CarIdxLapDistPct", carIdx);
@@ -1144,6 +1201,8 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                 continue;
             }
 
+            var lastLap = ReadDoubleArrayElement(lastLapTimes, carIdx);
+            var bestLap = ReadDoubleArrayElement(bestLapTimes, carIdx);
             cars.Add(new HistoricalCarProximity(
                 CarIdx: carIdx,
                 LapCompleted: hasLapProgress ? lapCompleted!.Value : -1,
@@ -1156,7 +1215,9 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                 TrackSurface: trackSurface,
                 OnPitRoad: ReadBooleanArrayElement(sdk, "CarIdxOnPitRoad", carIdx),
                 TireCompound: ReadInt32ArrayElement(sdk, "CarIdxTireCompound", carIdx),
-                SessionFlags: ReadInt32ArrayElement(sdk, "CarIdxSessionFlags", carIdx)));
+                SessionFlags: ReadInt32ArrayElement(sdk, "CarIdxSessionFlags", carIdx),
+                LastLapTimeSeconds: IsPositiveFinite(lastLap) ? lastLap : null,
+                BestLapTimeSeconds: IsPositiveFinite(bestLap) ? bestLap : null));
         }
 
         return cars;
@@ -1467,11 +1528,13 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
     private void RecordHistoricalFrame(IRacingSDK sdk, DateTimeOffset capturedAtUtc, int sessionInfoUpdate)
     {
         HistoricalSessionAccumulator? history;
+        string? sourceId;
         IReadOnlyList<string> rawWatchVariableNames;
         IReadOnlyDictionary<string, string> rawWatchVariableGroups;
         lock (_sync)
         {
             history = _activeHistory;
+            sourceId = _activeSourceId;
             rawWatchVariableNames = _activeRawWatchVariableNames;
             rawWatchVariableGroups = _activeRawWatchVariableGroups;
         }
@@ -1483,7 +1546,8 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
         try
         {
             var playerCarIdx = ReadInt32(sdk, "PlayerCarIdx");
-            var focusSelection = ReadFocusCarSelection(sdk);
+            var carIdxSlotCount = ReadCarIdxSlotCount(sdk);
+            var focusSelection = ReadFocusCarSelection(sdk, carIdxSlotCount);
             var focusCarIdx = focusSelection.FocusCarIdx;
             var focusProgress = focusCarIdx is { } focusProgressCarIdx
                 ? ReadCarProgress(sdk, focusProgressCarIdx, requireLapProgress: false)
@@ -1494,7 +1558,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
             var leaderSucceeded = false;
             try
             {
-                leaderProgress = ReadLeaderProgress(sdk);
+                leaderProgress = ReadLeaderProgress(sdk, carIdxSlotCount);
                 leaderSucceeded = true;
             }
             finally
@@ -1510,7 +1574,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
             var classLeaderSucceeded = false;
             try
             {
-                classLeaderProgress = ReadClassLeaderProgress(sdk, playerCarIdx);
+                classLeaderProgress = ReadClassLeaderProgress(sdk, playerCarIdx, carIdxSlotCount);
                 classLeaderSucceeded = true;
             }
             finally
@@ -1525,7 +1589,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                 ? null
                 : focusCarIdx == playerCarIdx
                     ? classLeaderProgress
-                    : ReadClassLeaderProgress(sdk, focusCarIdx.Value);
+                    : ReadClassLeaderProgress(sdk, focusCarIdx.Value, carIdxSlotCount);
 
             IReadOnlyList<HistoricalCarProximity> nearbyCars;
             var nearbyStarted = Stopwatch.GetTimestamp();
@@ -1533,7 +1597,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
             try
             {
                 nearbyCars = focusCarIdx is { } nearbyFocusCarIdx
-                    ? ReadNearbyCars(sdk, nearbyFocusCarIdx)
+                    ? ReadNearbyCars(sdk, nearbyFocusCarIdx, carIdxSlotCount)
                     : [];
                 nearbySucceeded = true;
             }
@@ -1550,7 +1614,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
             var classCarsSucceeded = false;
             try
             {
-                classCars = ReadClassCars(sdk, playerCarIdx);
+                classCars = ReadClassCars(sdk, playerCarIdx, carIdxSlotCount);
                 classCarsSucceeded = true;
             }
             finally
@@ -1565,8 +1629,8 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                 ? []
                 : focusCarIdx == playerCarIdx
                     ? classCars
-                    : ReadClassCars(sdk, focusCarIdx.Value);
-            var allCars = ReadAllTimingCars(sdk);
+                    : ReadClassCars(sdk, focusCarIdx.Value, carIdxSlotCount);
+            var allCars = ReadAllTimingCars(sdk, carIdxSlotCount);
 
             sample = new HistoricalTelemetrySample(
                 CapturedAtUtc: capturedAtUtc,
@@ -1605,6 +1669,8 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                 IsReplayPlaying: ReadNullableBoolean(sdk, "IsReplayPlaying"),
                 SessionTimeRemain: ReadNullableDouble(sdk, "SessionTimeRemain"),
                 SessionTimeTotal: ReadNullableDouble(sdk, "SessionTimeTotal"),
+                IsOnTrackCar: ReadNullableBoolean(sdk, "IsOnTrackCar"),
+                SessionTimeOfDaySeconds: ReadNullableFiniteDouble(sdk, "SessionTimeOfDay"),
                 SessionLapsRemainEx: ReadInt32(sdk, "SessionLapsRemainEx"),
                 SessionLapsTotal: ReadInt32(sdk, "SessionLapsTotal"),
                 SessionState: ReadInt32(sdk, "SessionState"),
@@ -1731,6 +1797,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                 SteeringWheelAngle: ReadNullableFiniteDouble(sdk, "SteeringWheelAngle"),
                 PlayerYawNorthRadians: ReadNullableFiniteDouble(sdk, "YawNorth"),
                 BrakeAbsActive: ReadNullableBoolean(sdk, "BrakeABSactive"),
+                PitsOpen: ReadNullableBoolean(sdk, "PitsOpen"),
                 EngineWarnings: ReadNullableInt32(sdk, "EngineWarnings"),
                 Voltage: ReadNullableFiniteDouble(sdk, "Voltage"),
                 WaterTempC: ReadNullableFiniteDouble(sdk, "WaterTemp"),
@@ -1774,7 +1841,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                 var liveSnapshot = _liveTelemetrySource.Snapshot();
                 _liveModelParityRecorder.RecordFrame(liveSnapshot);
                 _liveOverlayDiagnosticsRecorder.RecordFrame(liveSnapshot, rawWatch);
-                _fuelV2CaptureRecorder.RecordFrame(liveSnapshot, rawWatch);
+                RecordFuelV2Frame(liveSnapshot, rawWatch);
             }
             catch (Exception exception)
             {
@@ -1818,6 +1885,12 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
         try
         {
             history.RecordFrame(sample);
+            if (sourceId is not null)
+            {
+                _currentSessionCarRadarCalibration.Publish(
+                    sourceId,
+                    history.SnapshotRadarCalibration());
+            }
             historySucceeded = true;
         }
         finally
@@ -1835,7 +1908,8 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
             SourceId: _activeSourceId ?? capture?.CaptureId,
             StartedAtUtc: _activeStartedAtUtc ?? capture?.StartedAtUtc,
             DroppedFrameCount: capture?.DroppedFrameCount ?? 0,
-            SessionInfoSnapshotCount: capture?.SessionInfoSnapshotCount ?? _sessionInfoSnapshotCount);
+            SessionInfoSnapshotCount: capture?.SessionInfoSnapshotCount ?? _sessionInfoSnapshotCount,
+            TireEvidence: _liveTelemetrySource.TireCrossoverEvidence());
     }
 
     private async Task FinalizeCollectionAsync(
@@ -1843,14 +1917,29 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
         HistoricalSessionAccumulator? history,
         CaptureFinalizationContext finalization)
     {
-        var finalizeStarted = Stopwatch.GetTimestamp();
-        var finalizeSucceeded = false;
+        using var finalizationOperation = _performance.BeginTrackedOperation(
+            AppPerformanceMetricIds.TelemetryFinalizeCollection, capture?.CaptureId);
         var parityCompleted = false;
         var overlayDiagnosticsCompleted = false;
         var fuelV2CaptureCompleted = false;
         try
         {
             _state.MarkCaptureStopped();
+            if (capture is not null && finalization.TireEvidence is { } evidence
+                && (evidence.Laps.Count > 0 || evidence.Decisions.Count > 0))
+            {
+                PostSessionEvidence.Save(capture.DirectoryPath, PostSessionEvidence.TireCrossover, evidence, _logger);
+                _liveTelemetrySource.RememberTirePace(capture.CaptureId, evidence);
+            }
+            // Finalize the session-segment recorder before slower capture,
+            // history, and analysis work. That minimizes the reconnect gap
+            // during which the next source must defer its first Fuel V2 frame.
+            await CompleteFuelV2CaptureAsync(
+                    capture?.DirectoryPath,
+                    DateTimeOffset.UtcNow,
+                    finalization.SourceId)
+                .ConfigureAwait(false);
+            fuelV2CaptureCompleted = true;
             if (capture is not null)
             {
                 var captureFinalizeStarted = Stopwatch.GetTimestamp();
@@ -1900,6 +1989,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                         buildSummarySucceeded);
                 }
 
+                PostSessionEvidence.Save(capture?.DirectoryPath, PostSessionEvidence.SessionSummary, summary, _logger);
                 var saveHistoryStarted = Stopwatch.GetTimestamp();
                 var saveHistorySucceeded = false;
                 try
@@ -1919,7 +2009,11 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                 var saveAnalysisSucceeded = false;
                 try
                 {
-                    await _postRaceAnalysisPipeline.SaveFromSummaryAsync(summary, CancellationToken.None).ConfigureAwait(false);
+                    var analysis = await _postRaceAnalysisPipeline.SaveFromSummaryAsync(summary, CancellationToken.None).ConfigureAwait(false);
+                    if (analysis is not null)
+                    {
+                        PostSessionEvidence.Save(capture?.DirectoryPath, PostSessionEvidence.RaceAnalysis, analysis, _logger);
+                    }
                     saveAnalysisSucceeded = true;
                 }
                 finally
@@ -1962,9 +2056,6 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
 
             CompleteLiveOverlayDiagnostics(capture?.DirectoryPath, capture?.FinishedAtUtc ?? DateTimeOffset.UtcNow);
             overlayDiagnosticsCompleted = true;
-            await CompleteFuelV2CaptureAsync(capture?.DirectoryPath, capture?.FinishedAtUtc ?? DateTimeOffset.UtcNow).ConfigureAwait(false);
-            fuelV2CaptureCompleted = true;
-
             if (capture is not null)
             {
                 await WritePostSessionArtifactsAsync(
@@ -1977,7 +2068,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
             CompleteLiveModelParity(capture?.DirectoryPath, capture?.FinishedAtUtc ?? DateTimeOffset.UtcNow);
             parityCompleted = true;
 
-            finalizeSucceeded = true;
+            finalizationOperation.MarkSucceeded();
         }
         catch (Exception exception)
         {
@@ -1998,16 +2089,17 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
 
             if (!fuelV2CaptureCompleted)
             {
-                await CompleteFuelV2CaptureAsync(capture?.DirectoryPath, capture?.FinishedAtUtc ?? DateTimeOffset.UtcNow).ConfigureAwait(false);
+                await CompleteFuelV2CaptureAsync(
+                        capture?.DirectoryPath,
+                        capture?.FinishedAtUtc ?? DateTimeOffset.UtcNow,
+                        finalization.SourceId)
+                    .ConfigureAwait(false);
             }
 
-            _performance.RecordOperation(
-                AppPerformanceMetricIds.TelemetryFinalizeCollection,
-                finalizeStarted,
-                finalizeSucceeded);
+            finalizationOperation.Dispose();
         }
 
-        var diagnosticsBundlePath = CreateEndOfSessionDiagnosticsBundle(finalization);
+        var diagnosticsBundlePath = CreateEndOfSessionDiagnosticsBundle(finalization, capture?.CaptureId);
         if (capture is not null)
         {
             CreateInitialForensicsPackage(
@@ -2042,23 +2134,124 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
         }
     }
 
-    private async Task CompleteFuelV2CaptureAsync(string? captureDirectory, DateTimeOffset finishedAtUtc)
+    private async Task CompleteFuelV2CaptureAsync(
+        string? captureDirectory,
+        DateTimeOffset finishedAtUtc,
+        string? expectedSourceId)
     {
         try
         {
-            var artifactPath = _fuelV2CaptureRecorder.CompleteCollection(finishedAtUtc, captureDirectory);
-            var importResult = await _fuelV2HistoryImporter.ImportAsync(artifactPath, CancellationToken.None).ConfigureAwait(false);
-            if (!importResult.Imported)
+            if (string.IsNullOrWhiteSpace(expectedSourceId))
             {
-                _logger.LogInformation(
-                    "Skipped Fuel V2 learned history import after capture finalization: {Reason}.",
-                    importResult.Reason);
+                return;
             }
+
+            string? artifactPath;
+            lock (_sync)
+            {
+                if (!string.Equals(_fuelV2RecorderSourceId, expectedSourceId, StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                artifactPath = _fuelV2CaptureRecorder.CompleteCollection(
+                    finishedAtUtc,
+                    captureDirectory,
+                    expectedSourceId);
+                _fuelV2RecorderSourceId = null;
+            }
+
+            QueueFuelV2HistoryImport(artifactPath);
+            await AwaitFuelV2HistoryImportsAsync(CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
             _logger.LogWarning(exception, "Failed to complete Fuel V2 capture artifact or learned history import.");
         }
+    }
+
+    private void RecordFuelV2Frame(LiveTelemetrySnapshot snapshot, RawTelemetryWatchSnapshot rawWatch)
+    {
+        string? captureDirectory;
+        string? sourceId;
+        DateTimeOffset? startedAtUtc;
+        lock (_sync)
+        {
+            captureDirectory = _activeCapture?.DirectoryPath;
+            sourceId = _activeSourceId;
+            startedAtUtc = _activeStartedAtUtc;
+            if (string.IsNullOrWhiteSpace(sourceId) || startedAtUtc is null)
+            {
+                return;
+            }
+
+            if (_fuelV2RecorderSourceId is null)
+            {
+                _fuelV2CaptureRecorder.StartCollection(sourceId, startedAtUtc.Value);
+                _fuelV2RecorderSourceId = sourceId;
+            }
+
+            if (!string.Equals(_fuelV2RecorderSourceId, sourceId, StringComparison.Ordinal))
+            {
+                // The previous source is being completed. The next callback
+                // will begin this source only after that ownership clears.
+                return;
+            }
+        }
+
+        foreach (var artifactPath in _fuelV2CaptureRecorder.RecordFrame(snapshot, rawWatch, captureDirectory))
+        {
+            QueueFuelV2HistoryImport(artifactPath);
+        }
+    }
+
+    private void QueueFuelV2HistoryImport(string? artifactPath)
+    {
+        if (string.IsNullOrWhiteSpace(artifactPath))
+        {
+            return;
+        }
+
+        lock (_sync)
+        {
+            _fuelV2HistoryImportTask = _fuelV2HistoryImportTask
+                .ContinueWith(
+                    async _ =>
+                    {
+                        try
+                        {
+                            var importResult = await _fuelV2HistoryImporter
+                                .ImportAsync(artifactPath, CancellationToken.None)
+                                .ConfigureAwait(false);
+                            if (!importResult.Imported)
+                            {
+                                _logger.LogInformation(
+                                    "Skipped Fuel V2 learned history import for {ArtifactPath}: {Reason}.",
+                                    artifactPath,
+                                    importResult.Reason);
+                            }
+                        }
+                        catch (Exception exception)
+                        {
+                            _logger.LogWarning(exception, "Failed to import Fuel V2 learned history artifact {ArtifactPath}.", artifactPath);
+                        }
+                    },
+                    CancellationToken.None,
+                    TaskContinuationOptions.None,
+                    TaskScheduler.Default)
+                .Unwrap();
+        }
+    }
+
+    private async Task AwaitFuelV2HistoryImportsAsync(CancellationToken cancellationToken)
+    {
+        Task pending;
+        lock (_sync)
+        {
+            pending = _fuelV2HistoryImportTask;
+        }
+
+        await pending.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private async Task RecoverPendingPostSessionArtifactsAsync(CancellationToken cancellationToken)
@@ -2078,6 +2271,9 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                     item.CaptureId,
                     item.StartedAtUtc,
                     item.Reason)))
+                .Concat(PostSessionArtifactRecovery.FindInterruptedCaptures(_options.ResolvedCaptureRoot, _logger)
+                    .Select(directory => new PendingArtifactDirectory(
+                        directory, Path.GetFileName(directory), null, "interrupted_post_session_analysis")))
                 .GroupBy(item => item.DirectoryPath, StringComparer.OrdinalIgnoreCase)
                 .Select(group => group
                     .OrderBy(item => item.StartedAtUtc ?? DateTimeOffset.MaxValue)
@@ -2096,7 +2292,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                 ["captureRoot"] = _options.ResolvedCaptureRoot
             });
             _logger.LogInformation(
-                "Startup artifact recovery found {PendingCount} raw captures missing capture synthesis or IBT analysis sidecars.",
+                "Startup artifact recovery found {PendingCount} captures with incomplete post-session analysis.",
                 pendingDirectories.Length);
 
             foreach (var pending in pendingDirectories)
@@ -2129,6 +2325,161 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
         }
     }
 
+    private async Task RecoverStartupArtifactsAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _fuelV2HistoryImporter.MaintainAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            _events.Record("fuel_v2_history_maintenance_failed", new Dictionary<string, string?>
+            {
+                ["error"] = exception.GetType().Name
+            });
+            _logger.LogWarning(exception, "Startup Fuel V2 history maintenance failed.");
+        }
+
+        await PostSessionArtifactRecovery.RecoverSavedResultsAsync(
+            _options.ResolvedCaptureRoot,
+            _sessionHistoryStore,
+            _postRaceAnalysisPipeline,
+            _trackMapStore,
+            recoverTrackMaps: IsTrackMapGenerationEnabled(),
+            _logger,
+            cancellationToken).ConfigureAwait(false);
+        await RecoverPendingFuelV2HistoryImportsAsync(cancellationToken).ConfigureAwait(false);
+        await RecoverPendingPostSessionArtifactsAsync(cancellationToken).ConfigureAwait(false);
+        await RecoverInterruptedTrackMapGenerationAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task RecoverInterruptedTrackMapGenerationAsync(CancellationToken cancellationToken)
+    {
+        if (!_ibtOptions.Enabled || !Directory.Exists(_options.ResolvedCaptureRoot))
+        {
+            return;
+        }
+
+        foreach (var directory in Directory.EnumerateDirectories(_options.ResolvedCaptureRoot, "capture-*"))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                var resultPath = Path.Combine(directory, PostSessionEvidence.DirectoryName, PostSessionEvidence.TrackMap);
+                if (File.Exists(resultPath)
+                    || _ibtAnalysis.FindCompletedTrackMapSource(directory) is not { } ibtPath
+                    || PostSessionArtifactRecovery.TryReadCaptureTrack(directory) is not { } capturedTrack)
+                {
+                    continue;
+                }
+
+                var sourceTrack = _trackMapBuilder.ReadTrackIdentity(ibtPath, cancellationToken);
+                if (TrackMapIdentity.From(capturedTrack).Key != TrackMapIdentity.From(sourceTrack).Key)
+                {
+                    _logger.LogWarning("The retained IBT track layout does not match {CaptureDirectory}.", directory);
+                    continue;
+                }
+
+                var captureId = Path.GetFileName(directory);
+                await TryGenerateTrackMapAsync(directory, ibtPath, captureId, cancellationToken).ConfigureAwait(false);
+                await WritePostSessionArtifactsAsync(directory, captureId, waitForIRacingExit: false, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                _logger.LogWarning(exception, "Startup track-map recovery skipped {CaptureDirectory}.", directory);
+            }
+        }
+    }
+
+    private async Task RecoverPendingFuelV2HistoryImportsAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            IEnumerable<string> captureArtifacts = Directory.Exists(_options.ResolvedCaptureRoot)
+                ? Directory
+                    .EnumerateFiles(
+                        _options.ResolvedCaptureRoot,
+                        $"*{_fuelV2CaptureRecorder.OutputFileName}",
+                        SearchOption.AllDirectories)
+                    .Where(path => string.Equals(
+                        Path.GetFileName(Path.GetDirectoryName(path)),
+                        _fuelV2CaptureRecorder.CaptureDirectoryName,
+                        StringComparison.OrdinalIgnoreCase))
+                : [];
+            IEnumerable<string> rollingArtifacts = Directory.Exists(_fuelV2CaptureRecorder.DiagnosticsLogRoot)
+                ? Directory.EnumerateFiles(
+                    _fuelV2CaptureRecorder.DiagnosticsLogRoot,
+                    $"*{_fuelV2CaptureRecorder.OutputFileName}",
+                    SearchOption.TopDirectoryOnly)
+                : [];
+            var artifacts = captureArtifacts
+                .Concat(rollingArtifacts)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(path => new FileInfo(path))
+                .OrderByDescending(file => file.LastWriteTimeUtc)
+                .Select(file => file.FullName)
+                .ToArray();
+            if (artifacts.Length == 0)
+            {
+                return;
+            }
+
+            var importedCount = 0;
+            foreach (var artifactPath in artifacts)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    var result = await _fuelV2HistoryImporter
+                        .ImportAsync(artifactPath, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (result.Imported)
+                    {
+                        importedCount++;
+                    }
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception exception)
+                {
+                    _logger.LogWarning(
+                        exception,
+                        "Startup Fuel V2 history recovery skipped failed sidecar {ArtifactPath} and will continue.",
+                        artifactPath);
+                }
+            }
+
+            _events.Record("fuel_v2_history_recovery_completed", new Dictionary<string, string?>
+            {
+                ["artifactCount"] = artifacts.Length.ToString(),
+                ["importedCount"] = importedCount.ToString()
+            });
+            _logger.LogInformation(
+                "Startup Fuel V2 history recovery replayed {ArtifactCount} compact sidecars ({ImportedCount} imported or refreshed).",
+                artifacts.Length,
+                importedCount);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Startup recovery is best-effort and may be cancelled during app shutdown.
+        }
+        catch (Exception exception)
+        {
+            _events.Record("fuel_v2_history_recovery_failed", new Dictionary<string, string?>
+            {
+                ["error"] = exception.GetType().Name
+            });
+            _logger.LogWarning(exception, "Startup Fuel V2 learned-history recovery failed.");
+        }
+    }
+
     private async Task WritePostSessionArtifactsAsync(
         string captureDirectory,
         string? captureId,
@@ -2136,6 +2487,8 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
         CancellationToken cancellationToken)
     {
         await _postSessionArtifactSemaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var state = "processing";
+        string? reason = null;
         try
         {
             if (!Directory.Exists(captureDirectory))
@@ -2143,34 +2496,72 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                 return;
             }
 
+            WriteStatus();
             if (!CaptureSynthesisService.HasStableSynthesis(captureDirectory))
             {
                 await WriteCaptureSynthesisAsync(captureDirectory, captureId, cancellationToken).ConfigureAwait(false);
             }
 
-            if (_ibtOptions.Enabled && !_ibtAnalysis.HasAnalysisStatus(captureDirectory))
+            if (_ibtOptions.Enabled && _ibtAnalysis.NeedsAnalysis(captureDirectory))
             {
                 if (waitForIRacingExit)
                 {
+                    using var exitWaitOperation = _performance.BeginTrackedOperation(
+                        AppPerformanceMetricIds.TelemetryFinalizeSimulatorExitWait, captureId);
                     var ibtReady = await WaitForIRacingExitAsync(captureDirectory, captureId, cancellationToken).ConfigureAwait(false);
+                    exitWaitOperation.MarkSucceeded();
                     if (!ibtReady)
                     {
+                        state = "deferred";
+                        reason = "awaiting_sim_exit";
                         return;
                     }
                 }
                 else if (IsIRacingStillRunning(out var blocker))
                 {
                     RecordIbtAnalysisSkippedForRunningSim(captureDirectory, captureId, blocker, "sim_running");
+                    state = "deferred";
+                    reason = "sim_running";
                     return;
                 }
 
                 await WriteIbtAnalysisAsync(captureDirectory, captureId, cancellationToken).ConfigureAwait(false);
             }
+            else if (!_ibtOptions.Enabled)
+            {
+                SaveTrackMapResult(captureDirectory, captureId, "not_attempted", "ibt_analysis_disabled");
+            }
+
+            state = "complete";
+        }
+        catch (OperationCanceledException)
+        {
+            state = "deferred";
+            reason = "cancelled";
+            throw;
+        }
+        catch (Exception exception)
+        {
+            state = "failed";
+            reason = exception.GetType().Name;
+            throw;
         }
         finally
         {
+            if (Directory.Exists(captureDirectory))
+            {
+                WriteStatus();
+            }
             _postSessionArtifactSemaphore.Release();
         }
+
+        void WriteStatus() => PostSessionEvidence.Save(captureDirectory, PostSessionEvidence.ArtifactStatus, new
+        {
+            captureId,
+            state,
+            reason,
+            updatedAtUtc = DateTimeOffset.UtcNow
+        }, _logger);
     }
 
     private async Task WriteCaptureSynthesisAsync(
@@ -2180,9 +2571,12 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
     {
         try
         {
+            using var operation = _performance.BeginTrackedOperation(
+                AppPerformanceMetricIds.TelemetryFinalizeCaptureSynthesis, captureId);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromMilliseconds(_options.MaxSynthesisMilliseconds));
             var result = await CaptureSynthesisService.WriteAsync(captureDirectory, timeout.Token).ConfigureAwait(false);
+            operation.MarkSucceeded();
             _events.Record("capture_synthesis_saved", new Dictionary<string, string?>
             {
                 ["captureId"] = captureId,
@@ -2244,7 +2638,16 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
     {
         try
         {
-            var result = await _ibtAnalysis.WriteAsync(captureDirectory, cancellationToken).ConfigureAwait(false);
+            IbtAnalysisResult result;
+            using (var operation = _performance.BeginTrackedOperation(AppPerformanceMetricIds.TelemetryFinalizeIbtAnalysis, captureId))
+            {
+                result = await _ibtAnalysis.WriteAsync(captureDirectory, cancellationToken).ConfigureAwait(false);
+                if (!string.Equals(result.Status, IbtAnalysisStatus.Failed, StringComparison.OrdinalIgnoreCase))
+                {
+                    operation.MarkSucceeded();
+                }
+            }
+
             var properties = new Dictionary<string, string?>
             {
                 ["captureId"] = captureId,
@@ -2269,12 +2672,13 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                     captureDirectory,
                     result.SourcePath,
                     result.ElapsedMilliseconds);
-                await TryGenerateTrackMapAsync(result.SourcePath, captureId, cancellationToken).ConfigureAwait(false);
+                await TryGenerateTrackMapAsync(captureDirectory, result.SourcePath, captureId, cancellationToken).ConfigureAwait(false);
                 return;
             }
 
             if (string.Equals(result.Status, IbtAnalysisStatus.SucceededWithWarnings, StringComparison.OrdinalIgnoreCase))
             {
+                SaveTrackMapResult(captureDirectory, captureId, "not_attempted", "ibt_analysis_has_warnings");
                 _events.Record("ibt_analysis_saved_with_warnings", properties);
                 _state.RecordWarning($"IBT analysis completed with warnings: {result.Reason ?? "unknown"}");
                 _logger.LogWarning(
@@ -2285,6 +2689,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                 return;
             }
 
+            SaveTrackMapResult(captureDirectory, captureId, "not_attempted", result.Reason ?? result.Status);
             _events.Record(
                 string.Equals(result.Status, IbtAnalysisStatus.Failed, StringComparison.OrdinalIgnoreCase)
                     ? "ibt_analysis_failed"
@@ -2311,6 +2716,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
         }
         catch (Exception exception)
         {
+            SaveTrackMapResult(captureDirectory, captureId, "not_attempted", "ibt_analysis_failed");
             _state.RecordWarning($"IBT analysis failed: {exception.Message}");
             _events.Record("ibt_analysis_failed", new Dictionary<string, string?>
             {
@@ -2323,12 +2729,14 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
     }
 
     private Task TryGenerateTrackMapAsync(
+        string captureDirectory,
         string? ibtPath,
         string? captureId,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(ibtPath))
         {
+            SaveTrackMapResult(captureDirectory, captureId, "not_attempted", "ibt_source_unavailable");
             return Task.CompletedTask;
         }
 
@@ -2336,6 +2744,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
         {
             if (!IsTrackMapGenerationEnabled())
             {
+                SaveTrackMapResult(captureDirectory, captureId, "skipped", "disabled_by_user");
                 _events.Record("track_map_generation_skipped", new Dictionary<string, string?>
                 {
                     ["captureId"] = captureId,
@@ -2345,31 +2754,56 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                 return Task.CompletedTask;
             }
 
+            using var operation = _performance.BeginTrackedOperation(
+                AppPerformanceMetricIds.TelemetryFinalizeTrackMap, captureId);
             var track = _trackMapBuilder.ReadTrackIdentity(ibtPath, cancellationToken);
             if (_trackMapStore.HasCompleteMap(track))
             {
+                SaveTrackMapResult(captureDirectory, captureId, "skipped", "complete_map_already_exists");
                 _events.Record("track_map_generation_skipped", new Dictionary<string, string?>
                 {
                     ["captureId"] = captureId,
                     ["sourcePath"] = ibtPath,
                     ["reason"] = "complete_map_already_exists"
                 });
+                operation.MarkSucceeded();
                 return Task.CompletedTask;
             }
 
             var build = _trackMapBuilder.BuildFromIbt(ibtPath, captureId, cancellationToken);
             if (build.Document is null)
             {
+                SaveTrackMapResult(captureDirectory, captureId, "rejected", "quality_gate", build.RejectionReasons);
                 _events.Record("track_map_generation_rejected", new Dictionary<string, string?>
                 {
                     ["captureId"] = captureId,
                     ["sourcePath"] = ibtPath,
                     ["reasons"] = string.Join(",", build.RejectionReasons)
                 });
+                operation.MarkSucceeded();
+                return Task.CompletedTask;
+            }
+
+            if (!build.Document.IsCompleteForRuntime)
+            {
+                PostSessionEvidence.Save(captureDirectory, PostSessionEvidence.Geometry, build.Document, _logger);
+                SaveTrackMapResult(captureDirectory, captureId, "rejected", "insufficient_runtime_geometry", build.Document.Quality.Reasons);
+                _events.Record("track_map_generation_rejected", new Dictionary<string, string?>
+                {
+                    ["captureId"] = captureId,
+                    ["sourcePath"] = ibtPath,
+                    ["reasons"] = string.Join(",", build.Document.Quality.Reasons)
+                });
                 return Task.CompletedTask;
             }
 
             var save = _trackMapStore.SaveIfImproved(build.Document);
+            if (save.Saved)
+            {
+                PostSessionEvidence.Save(captureDirectory, PostSessionEvidence.Geometry, build.Document, _logger);
+            }
+            SaveTrackMapResult(captureDirectory, captureId, save.Saved ? "generated" : "skipped",
+                save.Reason, mapFileName: Path.GetFileName(save.Path));
             _events.Record(save.Saved ? "track_map_generated" : "track_map_generation_skipped", new Dictionary<string, string?>
             {
                 ["captureId"] = captureId,
@@ -2388,6 +2822,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                     ibtPath,
                     build.Document.Quality.Confidence);
             }
+            operation.MarkSucceeded();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -2395,6 +2830,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
         }
         catch (Exception exception)
         {
+            SaveTrackMapResult(captureDirectory, captureId, "failed", exception.GetType().Name);
             _events.Record("track_map_generation_failed", new Dictionary<string, string?>
             {
                 ["captureId"] = captureId,
@@ -2406,6 +2842,19 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
 
         return Task.CompletedTask;
     }
+
+    private void SaveTrackMapResult(
+        string captureDirectory, string? captureId, string state, string? reason,
+        IReadOnlyList<string>? rejectionReasons = null, string? mapFileName = null) =>
+        PostSessionEvidence.Save(captureDirectory, PostSessionEvidence.TrackMap, new
+        {
+            captureId,
+            state,
+            reason,
+            rejectionReasons,
+            mapFileName,
+            updatedAtUtc = DateTimeOffset.UtcNow
+        }, _logger);
 
     private bool IsTrackMapGenerationEnabled()
     {
@@ -2510,10 +2959,10 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
             reason);
     }
 
-    private string? CreateEndOfSessionDiagnosticsBundle(CaptureFinalizationContext finalization)
+    private string? CreateEndOfSessionDiagnosticsBundle(CaptureFinalizationContext finalization, string? captureId)
     {
-        var diagnosticsStarted = Stopwatch.GetTimestamp();
-        var diagnosticsSucceeded = false;
+        using var operation = _performance.BeginTrackedOperation(
+            AppPerformanceMetricIds.TelemetryFinalizeDiagnosticsBundle, captureId);
         string? bundlePath = null;
         try
         {
@@ -2528,7 +2977,7 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                 "Created end-of-session diagnostics bundle {DiagnosticsBundlePath} for {SourceId}.",
                 bundlePath,
                 finalization.SourceId);
-            diagnosticsSucceeded = true;
+            operation.MarkSucceeded();
         }
         catch (Exception exception)
         {
@@ -2543,13 +2992,6 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                 "Failed to create end-of-session diagnostics bundle for {SourceId}.",
                 finalization.SourceId);
         }
-        finally
-        {
-            _performance.RecordOperation(
-                AppPerformanceMetricIds.TelemetryFinalizeDiagnosticsBundle,
-                diagnosticsStarted,
-                diagnosticsSucceeded);
-        }
 
         return bundlePath;
     }
@@ -2562,7 +3004,10 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
     {
         try
         {
+            using var operation = _performance.BeginTrackedOperation(
+                AppPerformanceMetricIds.TelemetryFinalizeForensicsPackage, captureId);
             _forensicsPackageService.CreateInitialPackage(captureDirectory, captureId, diagnosticsBundlePath, source);
+            operation.MarkSucceeded();
         }
         catch (Exception exception)
         {
@@ -2584,7 +3029,8 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
         string? SourceId,
         DateTimeOffset? StartedAtUtc,
         int DroppedFrameCount,
-        int SessionInfoSnapshotCount)
+        int SessionInfoSnapshotCount,
+        TireCrossoverSessionEvidence? TireEvidence = null)
     {
         public static CaptureFinalizationContext Empty { get; } = new(null, null, 0, 0);
     }

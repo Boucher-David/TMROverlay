@@ -284,6 +284,34 @@ public sealed class OverlayRealDataSnapshotProductionModelTests
             Assert.DoesNotContain(response.Model.Metrics, row => string.Equals(row.Label, label, StringComparison.OrdinalIgnoreCase));
             Assert.DoesNotContain(response.Model.Metrics.SelectMany(row => row.Segments), segment => string.Equals(segment.Label, label, StringComparison.OrdinalIgnoreCase));
         }
+
+        Assert.Equal("info", fuel.Segments[1].Tone);
+        Assert.Equal("service-active", response.Model.PitServiceFuelComparison?.State);
+
+        // The archived PitSvFuel is unchanged on exit, but the request bit was cleared.
+        var exitFuelPit = fuelPit with
+        {
+            PitstopActive = false,
+            PlayerCarInPitStall = false,
+            PitServiceFlags = Int(pitWindow, "lastPitServiceFlags"),
+            PitServiceFuelLiters = Double(pitWindow, "lastPitServiceFuelLiters")
+        };
+        Assert.Equal(fuelPit.PitServiceFuelLiters, exitFuelPit.PitServiceFuelLiters);
+        var exitSnapshot = snapshot with
+        {
+            Sequence = snapshot.Sequence + 1,
+            Models = snapshot.Models with
+            {
+                FuelPit = exitFuelPit,
+                PitService = LivePitServiceModel.FromFuelPit(exitFuelPit, LiveTireCompoundModel.Empty)
+            }
+        };
+        Assert.True(Factory().TryBuild("pit-service", exitSnapshot, settings, now, out var exitResponse));
+        var exitFuel = Assert.Single(exitResponse.Model.Metrics, row => row.Label == "Fuel request");
+        Assert.Equal("none", exitFuel.Value);
+        Assert.Equal("--", exitFuel.Segments[1].Value);
+        Assert.Equal("waiting", exitFuel.Segments[1].Tone);
+        Assert.Equal("not-selected", exitResponse.Model.PitServiceFuelComparison?.State);
     }
 
     [Fact]

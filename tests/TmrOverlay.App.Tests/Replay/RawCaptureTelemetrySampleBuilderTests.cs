@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using TmrOverlay.App.Replay;
 using TmrOverlay.App.Telemetry;
+using TmrOverlay.Core.Telemetry.Live;
 using Xunit;
 
 namespace TmrOverlay.App.Tests.Replay;
@@ -95,6 +96,78 @@ public sealed class RawCaptureTelemetrySampleBuilderTests
         var spatialOpponent = Assert.Single(allCars, car => car.CarIdx == 14);
         Assert.Equal(-1, spatialOpponent.LapCompleted);
         Assert.Equal(0.70d, spatialOpponent.LapDistPct);
+    }
+
+    [Fact]
+    public void Build_UsesCapturedSeventyTwoSlotCarIdxSchemaInsteadOfLegacySixtyFourSlotLimit()
+    {
+        // A real Windows capture has 27 CarIdx arrays with 72 elements.
+        // Populate its final valid index to prove replay honors that schema.
+        const int capturedCarIdxSlotCount = 72;
+        const int expandedCarIdx = capturedCarIdxSlotCount - 1;
+        var frame = RawFrameBuilder.Create()
+            .AddInt("PlayerCarIdx")
+            .AddInt("CamCarIdx")
+            .AddIntArray("CarIdxClass", capturedCarIdxSlotCount)
+            .AddIntArray("CarIdxLapCompleted", capturedCarIdxSlotCount)
+            .AddDoubleArray("CarIdxLapDistPct", capturedCarIdxSlotCount)
+            .AddIntArray("CarIdxTrackSurface", capturedCarIdxSlotCount)
+            .AddIntArray("CarIdxPosition", capturedCarIdxSlotCount)
+            .AddIntArray("CarIdxClassPosition", capturedCarIdxSlotCount)
+            .AddDoubleArray("CarIdxF2Time", capturedCarIdxSlotCount)
+            .AddDoubleArray("CarIdxEstTime", capturedCarIdxSlotCount)
+            .AddDoubleArray("CarIdxLastLapTime", capturedCarIdxSlotCount)
+            .AddDoubleArray("CarIdxBestLapTime", capturedCarIdxSlotCount)
+            .Build();
+
+        for (var carIdx = 0; carIdx <= expandedCarIdx; carIdx++)
+        {
+            frame.WriteIntArray("CarIdxClass", carIdx, -1);
+            frame.WriteIntArray("CarIdxLapCompleted", carIdx, -1);
+            frame.WriteDoubleArray("CarIdxLapDistPct", carIdx, -1d);
+            frame.WriteIntArray("CarIdxTrackSurface", carIdx, 0);
+            frame.WriteIntArray("CarIdxPosition", carIdx, -1);
+            frame.WriteIntArray("CarIdxClassPosition", carIdx, -1);
+            frame.WriteDoubleArray("CarIdxF2Time", carIdx, -1d);
+            frame.WriteDoubleArray("CarIdxEstTime", carIdx, -1d);
+            frame.WriteDoubleArray("CarIdxLastLapTime", carIdx, -1d);
+            frame.WriteDoubleArray("CarIdxBestLapTime", carIdx, -1d);
+        }
+
+        frame.WriteInt("PlayerCarIdx", expandedCarIdx);
+        frame.WriteInt("CamCarIdx", expandedCarIdx);
+        frame.WriteIntArray("CarIdxClass", expandedCarIdx, 4098);
+        frame.WriteIntArray("CarIdxLapCompleted", expandedCarIdx, 7);
+        frame.WriteDoubleArray("CarIdxLapDistPct", expandedCarIdx, 0.25d);
+        frame.WriteIntArray("CarIdxTrackSurface", expandedCarIdx, 3);
+        frame.WriteIntArray("CarIdxPosition", expandedCarIdx, 1);
+        frame.WriteIntArray("CarIdxClassPosition", expandedCarIdx, 1);
+        const int opponentCarIdx = expandedCarIdx - 1;
+        WriteSpatialCar(frame, opponentCarIdx, carClass: 4098, lapDistPct: 0.2d);
+        frame.WriteIntArray("CarIdxLapCompleted", opponentCarIdx, 7);
+        frame.WriteIntArray("CarIdxPosition", opponentCarIdx, 2);
+        frame.WriteIntArray("CarIdxClassPosition", opponentCarIdx, 2);
+        frame.WriteDoubleArray("CarIdxLastLapTime", opponentCarIdx, 56.6348d);
+        frame.WriteDoubleArray("CarIdxBestLapTime", opponentCarIdx, 56.337d);
+
+        var sample = new RawCaptureTelemetrySampleBuilder(frame.Schema).Build(new TelemetryFrameEnvelope(
+            CapturedAtUtc: DateTimeOffset.UtcNow,
+            FrameIndex: 1,
+            SessionTick: 1,
+            SessionInfoUpdate: 1,
+            SessionTime: 10d,
+            Payload: frame.Payload));
+
+        Assert.Equal(expandedCarIdx, sample.FocusCarIdx);
+        Assert.Equal(expandedCarIdx, sample.LeaderCarIdx);
+        Assert.Contains(sample.AllCars ?? [], car => car.CarIdx == expandedCarIdx);
+        var opponent = Assert.Single(sample.AllCars!, car => car.CarIdx == opponentCarIdx);
+        Assert.Equal(56.6348d, opponent.LastLapTimeSeconds);
+        Assert.Equal(56.337d, opponent.BestLapTimeSeconds);
+        var models = (LiveTelemetrySnapshot.Empty with { LatestSample = sample }).CompleteModels();
+        var opponentTiming = Assert.Single(models.Timing.OverallRows, car => car.CarIdx == opponentCarIdx);
+        Assert.Equal(56.6348d, opponentTiming.LastLapTimeSeconds);
+        Assert.Equal(56.337d, opponentTiming.BestLapTimeSeconds);
     }
 
     private static void WriteSpatialCar(RawFrame frame, int carIdx, int carClass, double lapDistPct)

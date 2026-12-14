@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Drawing;
 using TmrOverlay.App.History;
+using TmrOverlay.App.OverlayBridge;
 using TmrOverlay.App.Overlays.Abstractions;
 using TmrOverlay.App.Overlays.Content;
 using TmrOverlay.App.Overlays.Styling;
@@ -20,6 +21,7 @@ internal sealed class FuelCalculatorForm : PersistentOverlayForm, IUnitSystemAwa
     private const int RefreshIntervalMilliseconds = 1000;
     private static readonly TimeSpan HistoryLookupCacheDuration = TimeSpan.FromSeconds(30);
     private readonly ILiveTelemetrySource _liveTelemetrySource;
+    private readonly IOverlayBridgeFuelInputSource _overlayBridgeFuelInputSource;
     private readonly SessionHistoryQueryService _historyQueryService;
     private readonly AppPerformanceState _performanceState;
     private readonly OverlaySettings _settings;
@@ -57,7 +59,8 @@ internal sealed class FuelCalculatorForm : PersistentOverlayForm, IUnitSystemAwa
         OverlaySettings settings,
         string fontFamily,
         string unitSystem,
-        Action saveSettings)
+        Action saveSettings,
+        IOverlayBridgeFuelInputSource? overlayBridgeFuelInputSource = null)
         : base(
             settings,
             saveSettings,
@@ -65,6 +68,7 @@ internal sealed class FuelCalculatorForm : PersistentOverlayForm, IUnitSystemAwa
             FuelCalculatorOverlayDefinition.Definition.DefaultHeight)
     {
         _liveTelemetrySource = liveTelemetrySource;
+        _overlayBridgeFuelInputSource = overlayBridgeFuelInputSource ?? OverlayBridgeUnavailableFuelInputSource.Instance;
         _historyQueryService = historyQueryService;
         _performanceState = performanceState;
         _settings = settings;
@@ -248,6 +252,7 @@ internal sealed class FuelCalculatorForm : PersistentOverlayForm, IUnitSystemAwa
             var previousSequence = _lastRefreshSequence;
             if (previousSequence == live.Sequence
                 && _lastRefreshShowAdvice == showAdvice
+                && !_overlayBridgeFuelInputSource.RequiresFuelRefresh
                 && string.Equals(_lastRefreshChromeSettings, OverlayChromeSettings.SettingsSignature(_settings), StringComparison.Ordinal))
             {
                 _performanceState.RecordOverlayRefreshDecision(
@@ -266,7 +271,11 @@ internal sealed class FuelCalculatorForm : PersistentOverlayForm, IUnitSystemAwa
             var strategySucceeded = false;
             try
             {
-                strategyModel = LiveFuelStrategyModel.From(live, now, LookupHistory);
+                strategyModel = OverlayBridgeFuelStrategyModelResolver.Resolve(
+                    live,
+                    now,
+                    LookupHistory,
+                    _overlayBridgeFuelInputSource);
                 strategySucceeded = true;
             }
             finally
@@ -277,7 +286,7 @@ internal sealed class FuelCalculatorForm : PersistentOverlayForm, IUnitSystemAwa
                     strategySucceeded);
             }
 
-            if (!strategyModel.IsAvailable)
+            if (!strategyModel.IsAvailable && !FuelLapsWorkbenchViewModel.Enabled)
             {
                 SetLiveTelemetryAvailable(false);
                 var waitingViewModel = FuelCalculatorViewModel.From(strategyModel, showAdvice, _unitSystem, StintRowCount, _settings);
@@ -348,7 +357,7 @@ internal sealed class FuelCalculatorForm : PersistentOverlayForm, IUnitSystemAwa
                     _titleLabel,
                     _statusLabel,
                     _sourceLabel,
-                    ChromeStateFor(viewModel, ChromeTone(strategyModel.Strategy), live, _settings),
+                    ChromeStateFor(viewModel, strategyModel.PitFuel is not null ? OverlayChromeTone.Info : ChromeTone(strategyModel.Strategy), live, _settings),
                     titleWidth: 150,
                     timeRemainingLabel: _timeRemainingLabel);
                 uiChanged |= OverlayChrome.SetTextIfChanged(_overviewValueLabel, viewModel.Overview);
@@ -497,24 +506,21 @@ internal sealed class FuelCalculatorForm : PersistentOverlayForm, IUnitSystemAwa
             boldTextSize: 9.5f);
     }
 
-    private static OverlayChromeState ChromeStateFor(
+    private OverlayChromeState ChromeStateFor(
         FuelCalculatorViewModel viewModel,
         OverlayChromeTone tone,
         LiveTelemetrySnapshot live,
         OverlaySettings settings)
     {
         var showStatus = OverlayChromeSettings.ShowHeaderStatus(settings, live);
-        var timeRemaining = OverlayChromeSettings.ShowHeaderTimeRemaining(settings, live)
-            ? OverlayHeaderTimeFormatter.FormatTimeRemaining(live)
-            : string.Empty;
-        var footerMode = OverlayChromeSettings.ShowFooterSource(settings, live)
-            ? OverlayChromeFooterMode.Always
-            : OverlayChromeFooterMode.Never;
+        var timeRemaining = OverlayTimingChrome.HeaderText(settings, live, _unitSystem);
+        var footer = OverlayTimingChrome.FooterItems(settings, live, _unitSystem);
+        var footerMode = footer.Count > 0 ? OverlayChromeFooterMode.Always : OverlayChromeFooterMode.Never;
         return new OverlayChromeState(
             "Fuel Calculator",
             showStatus ? viewModel.Status : string.Empty,
             tone,
-            viewModel.Source,
+            footer.Count > 0 ? OverlayTimingChrome.FooterText(footer) : viewModel.Source,
             footerMode,
             TimeRemaining: timeRemaining);
     }
@@ -529,7 +535,8 @@ internal sealed class FuelCalculatorForm : PersistentOverlayForm, IUnitSystemAwa
             return OverlayChromeTone.Waiting;
         }
 
-        if (strategy.RhythmComparison is { IsRealistic: true, AdditionalStopCount: > 0 }
+        if (FuelStrategyCalculator.NeedsRefuel(strategy.AdditionalFuelNeededLiters)
+            || strategy.RhythmComparison is { IsRealistic: true, AdditionalStopCount: > 0 }
             || strategy.RequiredFuelSavingPercent is > 0d and <= 0.05d
             || strategy.StopOptimization is { IsRealistic: true, RequiredSavingLitersPerLap: > 0d })
         {

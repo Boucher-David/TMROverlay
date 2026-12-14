@@ -10,6 +10,38 @@ namespace TmrOverlay.App.Tests.TrackMaps;
 public sealed class TrackMapStoreTests
 {
     [Fact]
+    public void RecoverCapturedGeometryRequiresMatchingSourceAndExactLayout()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"tmr-track-map-recovery-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            var track = TestTrack();
+            var geometryPath = Path.Combine(root, "track-map-geometry.json");
+            var captureId = "capture-20261213-194508-289";
+            var document = Document(TrackMapIdentity.From(track), TrackMapConfidence.High) with
+            {
+                Provenance = new TrackMapProvenance("ibt", "local.ibt", 500_000, 12_000, captureId)
+            };
+            File.WriteAllText(geometryPath, JsonSerializer.Serialize(document));
+            var store = new TrackMapStore(StorageOptionsFor(root));
+            Assert.False(store.RecoverCapturedGeometry(geometryPath, "capture-wrong", track));
+            Assert.False(store.RecoverCapturedGeometry(geometryPath, captureId, new HistoricalTrackIdentity { TrackId = 100 }));
+            Assert.Null(store.TryReadBest(track));
+            Assert.True(store.RecoverCapturedGeometry(geometryPath, captureId, track));
+            Assert.False(store.RecoverCapturedGeometry(geometryPath, captureId, track));
+            var reloaded = new TrackMapStore(StorageOptionsFor(root)).TryReadBest(track);
+            Assert.NotNull(reloaded);
+            Assert.Equal(captureId, reloaded.Provenance.CaptureId);
+            Assert.Equal(400, reloaded.RacingLine.Points.Count);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public void SaveIfImproved_SkipsWhenCompleteMapAlreadyExists()
     {
         var root = Path.Combine(Path.GetTempPath(), "tmr-overlay-track-map-store-test", Guid.NewGuid().ToString("N"));

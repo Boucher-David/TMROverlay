@@ -9,6 +9,48 @@ namespace TmrOverlay.App.Tests.Overlays;
 
 public sealed class DesignV2TableRenderingTests
 {
+    [Theory]
+    [InlineData("PIT", 1f)]
+    [InlineData("PIT", 0.6f)]
+    [InlineData("Est", 1f)]
+    [InlineData("Est", 0.6f)]
+    public void TableHeadersAlignWithBodyAndInsetRightmostText(string rightmostLabel, float scale)
+    {
+        var geometry = OverlayGeometryContracts.TableGeometry;
+        var standings = rightmostLabel == "PIT";
+        var columns = new DesignV2Column[]
+        {
+            new("Pos", standings ? geometry.StandingsClassPositionWidth : geometry.RelativePositionWidth, ContentAlignment.MiddleRight),
+            new("Driver", standings ? geometry.StandingsDriverWidth : geometry.RelativeDriverWidth, ContentAlignment.MiddleLeft),
+            new(rightmostLabel, standings ? geometry.StandingsPitStatusWidth : geometry.RelativeDeltaWidth, ContentAlignment.MiddleRight)
+        };
+        var row = new DesignV2TableRow(
+            ["3", "Reference Driver", standings ? "IN" : "+1.200"],
+            IsReference: true,
+            IsClassHeader: false,
+            DesignV2Evidence.Measured,
+            ClassColorHex: null);
+        var table = new DesignV2TableBody(columns, [row]);
+        var unscaled = InvokeInstanceBody("BuildTableLayout", new RectangleF(16f, 12f, 372f, 100f), table);
+        var layout = InvokeBody("ScaleBody", unscaled, scale);
+        var renderedRow = Assert.Single(layout.Rows);
+
+        Assert.Equal(columns.Length, renderedRow.Cells.Count);
+        for (var index = 0; index < columns.Length; index++)
+        {
+            var heading = layout.Columns[index];
+            var cellText = Assert.IsType<DesignV2LayoutRect>(renderedRow.Cells[index].TextBounds);
+            Assert.Equal(heading.Alignment, renderedRow.Cells[index].Alignment);
+            Assert.Equal(heading.TextBounds.X, cellText.X, 3);
+            Assert.Equal(Right(heading.TextBounds), Right(cellText), 3);
+            Assert.InRange(heading.TextBounds.X - heading.Bounds.X, geometry.CompactCellInsetX * scale - 0.001f, geometry.WideCellInsetX * scale + 0.001f);
+        }
+
+        var lastHeading = layout.Columns[^1];
+        Assert.Equal(geometry.RightmostCellInsetMin * scale, Right(lastHeading.Bounds) - Right(lastHeading.TextBounds), 3);
+        Assert.Equal(Right(renderedRow.Bounds), Right(lastHeading.Bounds), 3);
+    }
+
     [Fact]
     public void PartialTableRowsUseFadedNativeTextAndFill()
     {

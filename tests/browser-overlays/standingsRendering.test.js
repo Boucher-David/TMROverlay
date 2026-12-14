@@ -27,6 +27,7 @@ describe('standings browser rendering', () => {
       '3 #91 Chaser +8.9 +5.5 1:55.480 1:56.004 IN'
     ]);
     expect(rows[0].classList.contains('class-header')).toBe(true);
+    expect(rows[2].style.getPropertyValue('--class-header-fg').toLowerCase()).toBe('#ffaa00');
     expect(currentOverlay.dom.window.getComputedStyle(rows[0].querySelector('td')).textTransform).toBe('uppercase');
     expect(rows[4].classList.contains('focus')).toBe(true);
     expect(rows[5].classList.contains('pit')).toBe(true);
@@ -52,6 +53,25 @@ describe('standings browser rendering', () => {
       '3 #12 Chase Driver -- -- -- --'
     ]);
     expect(contentText(currentOverlay.document)).not.toMatch(/\d(?:\.\d+)?L\b/i);
+  });
+
+  it('shows a class-specific SOF and marks only the driver who just took over', async () => {
+    const model = standingsDisplayModel();
+    model.rows[2].headerDetail = '3 cars | SOF 2234 | 12.40 laps';
+    model.rows[4].cells[2] = '⇄ Focus Racer';
+    model.rows[4].driverChangedAtUtc = '2026-12-13T21:00:00Z';
+
+    currentOverlay = await renderBrowserOverlay('standings', {
+      live: freshLiveSnapshot({}),
+      model
+    });
+
+    const headers = [...currentOverlay.document.querySelectorAll('.class-header-detail')]
+      .map(element => element.textContent);
+    expect(headers).toEqual(['2 cars | 10.00 laps', '3 cars | SOF 2234 | 12.40 laps']);
+    const markedNames = [...currentOverlay.document.querySelectorAll('tbody td')]
+      .filter(element => element.textContent.includes('⇄'));
+    expect(markedNames.map(element => element.textContent)).toEqual(['⇄ Focus Racer']);
   });
 
   it('marks partial standings rows for faded rendering', async () => {
@@ -80,6 +100,7 @@ describe('standings browser rendering', () => {
         status: 'waiting for standings',
         columns: [],
         rows: [],
+        footerItems: [{ key: 'focusLastLap', value: 'Last 1:53.112', source: 'CarIdxLastLapTime', carIdx: 42 }],
         shouldRender: true
       },
       waitForSelector: null
@@ -88,6 +109,8 @@ describe('standings browser rendering', () => {
     expect(currentOverlay.document.querySelector('.overlay').style.opacity).toBe('1');
     expect(currentOverlay.document.querySelector('.header-items').textContent).toBe('06:37:08');
     expect(currentOverlay.document.querySelector('table')).toBeNull();
+    expect(currentOverlay.document.getElementById('source').textContent).toBe('Last 1:53.112');
+    expect(currentOverlay.document.getElementById('source').hidden).toBe(false);
     expect(currentOverlay.document.getElementById('content').hidden).toBe(true);
     expect(contentText(currentOverlay.document)).not.toContain('Waiting for live rows.');
   });

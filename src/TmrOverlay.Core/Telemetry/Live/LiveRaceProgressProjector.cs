@@ -5,8 +5,25 @@ namespace TmrOverlay.Core.Telemetry.Live;
 
 internal static class LiveRaceProgressProjector
 {
+    internal const string FinalCrossingPendingSource = "timed race final crossing pending";
+    internal const string WaitingForCleanPaceSource = "timed race waiting for clean pace";
+    internal const string HeldCleanPaceSource = "timed race held clean pace";
     private const int UnlimitedLapsSentinel = 32000;
     private const int MaxPlausibleLiveLapCount = 1000;
+
+    internal static double? EstimatedLeaderLapsRemaining(LiveRaceProgressModel progress, LiveRaceProjectionModel projection)
+    {
+        if (projection.EstimatedFinishLap is not { } finish || ValidLapProgress(finish) is null
+            || progress.OverallLeaderProgressLaps is not { } leader || ValidLapProgress(leader) is null)
+        {
+            return null;
+        }
+
+        return Math.Max(0d, Math.Ceiling(finish) - Math.Floor(leader));
+    }
+
+    private static double? ValidLapProgress(double value) =>
+        double.IsFinite(value) && value >= 0d && value <= MaxPlausibleLiveLapCount ? value : null;
 
     public static LiveRaceLapEstimate EstimateLapsRemaining(
         HistoricalSessionContext context,
@@ -15,14 +32,16 @@ internal static class LiveRaceProgressProjector
         double? overallLeaderProgressLaps,
         double? classLeaderProgressLaps,
         double? racePaceSeconds,
-        string racePaceSource)
+        string racePaceSource,
+        LiveRaceLapBudgetOptions? options = null)
     {
         if (!IsRaceSession(context, session))
         {
             return new LiveRaceLapEstimate(null, "non-race session");
         }
 
-        if (session.SessionState is { } sessionState && sessionState >= 5)
+        var timedRace = LiveRaceLapBudgetEstimator.IsTimedRace(context, session);
+        if (session.SessionState is >= 6 || (session.SessionState == 5 && !timedRace))
         {
             return new LiveRaceLapEstimate(0d, "session ended");
         }
@@ -43,22 +62,27 @@ internal static class LiveRaceProgressProjector
         }
 
         if (!IsRacePreGreen(context, session)
-            && ValidPositive(session.SessionTimeRemainSeconds) is { } timeRemaining
-            && ValidLapTime(racePaceSeconds) is { } racePace)
+            && (ValidPositive(session.SessionTimeRemainSeconds) is not null
+                || (timedRace && (session.SessionState == 5 || session.SessionTimeRemainSeconds == 0d))))
         {
-            var leaderProgress = overallLeaderProgressLaps ?? classLeaderProgressLaps;
-            if (leaderProgress is not null)
+            var budget = LiveRaceLapBudgetEstimator.Estimate(
+                context, session, strategyCarProgressLaps, overallLeaderProgressLaps, classLeaderProgressLaps,
+                racePaceSeconds, racePaceSource, options);
+            switch (budget.Source)
             {
-                var finishLap = Math.Ceiling(leaderProgress.Value + timeRemaining / racePace);
-                var carProgress = strategyCarProgressLaps ?? leaderProgress.Value;
-                return new LiveRaceLapEstimate(
-                    Math.Max(0d, finishLap - carProgress),
-                    $"timed race by {racePaceSource}");
+                case LiveRaceLapBudgetSource.TimedExpiredFinalLap:
+                    var finished = budget.StateFlags.Contains(LiveRaceLapBudgetStateFlag.SessionFinished);
+                    return new LiveRaceLapEstimate(budget.ScoringLapsRemaining,
+                        finished ? "session ended" : FinalCrossingPendingSource);
+                case LiveRaceLapBudgetSource.TimedWaitingForCleanPace:
+                    return new LiveRaceLapEstimate(null, WaitingForCleanPaceSource);
+                case LiveRaceLapBudgetSource.TimedLiveClockHeldCleanPace:
+                    return new LiveRaceLapEstimate(budget.ScoringLapsRemaining, HeldCleanPaceSource);
+                case LiveRaceLapBudgetSource.TimedLiveClock:
+                    var noLeader = overallLeaderProgressLaps is null && classLeaderProgressLaps is null;
+                    return new LiveRaceLapEstimate(noLeader ? budget.PrimaryLapsRemaining : budget.ScoringLapsRemaining,
+                        options?.PaceContaminated == true ? HeldCleanPaceSource : $"timed race by {racePaceSource}");
             }
-
-            return new LiveRaceLapEstimate(
-                Math.Ceiling(timeRemaining / racePace + 1d),
-                $"timed race by {racePaceSource}");
         }
 
         var scheduledLapCount = ParseLapCount(context.Session.SessionLaps);
@@ -78,9 +102,8 @@ internal static class LiveRaceProgressProjector
 
     public static double? CalculateGapLaps(double? leaderProgressLaps, double? carProgressLaps)
     {
-        return leaderProgressLaps is not null && carProgressLaps is not null
-            ? Math.Max(0d, leaderProgressLaps.Value - carProgressLaps.Value)
-            : null;
+        var gap = leaderProgressLaps - carProgressLaps;
+        return gap is >= 0d && double.IsFinite(gap.Value) ? gap : null;
     }
 
     public static double? ValidLapTime(double? seconds)

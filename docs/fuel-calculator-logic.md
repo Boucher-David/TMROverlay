@@ -1,5 +1,7 @@
 # Fuel Calculator Logic
 
+Start with the [Fuel V2 code map](fuel-v2-code-map.md) when changing a model or tracing a displayed value.
+
 This file explains how the fuel calculator derives strategy numbers and display rows.
 Fuel Calculator V2 planning lives in `docs/fuel-calculator-v2.md`; keep this
 file focused on current production behavior unless the production logic changes.
@@ -33,6 +35,60 @@ For V1, the visible overlay deliberately stops there. Rhythm optimization and ti
 
 It uses model-v2 live telemetry first, then exact user history for the same car/track/session combo, then optional baseline history only when baseline lookup is enabled.
 
+## Gated Fuel V2 Presenter
+
+`FuelV2Overlay:Enabled` is a developer/replay gate, not a persisted user
+choice. When enabled it replaces only that renderer instance with the shared
+factual V2 presenter on Windows native, localhost, and production-model replay;
+it does not change V1's default behavior. The V2 top half shows capacity/lap
+context plus aligned `Last / 5L / 10L / History / Max / Min / Quali` fuel and
+range cells. `History` may use only exact classified race, practice, or
+quality-gated Offline Testing (`test`) Fuel V2 history; `test` remains visibly
+separate provenance and is selected only after the matching race/practice
+family. It cannot select a plan, produce fuel-to-add/pit advice, or expose
+lower-half Stint rows. See
+`docs/fuel-calculator-v2.md` for the stricter replay-history cutoff and V2
+promotion rules.
+
+In verified local Test/Practice only, the same V2 presenter can append the
+settings-controlled **Model Readiness** section. It reads immutable exact
+car/layout `test` then `practice` summaries and reports factual local pit-route,
+small/large stationary-refuel, and counter-confirmed tire-service collection.
+It includes an optional no-stall pit-lane pass as travel calibration, but that
+sample does not block collection completion. It does not duplicate the top
+Fuel/Lap usage row, use team pit state, infer a pit-stall number, render raw
+requests or `DCRuleSet` as readiness, treat that raw provenance as a
+service-order rule, or permit strategy. The section disappears for that combo
+after its explicit collection goals are complete; it never appears in race,
+qualifying, or the V2 camera fallback.
+
+Both Fuel versions require the normal local player/focus context for strategy. V2 alone may
+display the factual `Fuel State` in Test, Practice, Qualifying, or Race when
+fresh telemetry proves the non-spectator session `DriverCarIdx` is exactly the
+raw camera car and the only missing focus condition is that camera's
+progress/timing row. The V2 eligibility gate also requires a current frame,
+current session info, and usable current fuel before any surface may show the
+overlay; this prevents the native manager from showing a transient shell that
+the 250ms presenter would immediately hide. The fallback is display-only: it
+never shows burn, range, history, lap, plan, target, add, or stint information,
+and it rejects stale, garage, invalid-camera, conflicting identity, or
+spectator data. The persisted Fuel Calculator **Visible** setting remains the
+outermost gate: the developer V2 flag and factual fallback can never render an
+overlay the user disabled.
+
+In V2's Race Information section, **Remain** counts local scoring crossings
+and **Finish** shows the projected local lap when pace and progress support
+one. Pending or degraded inputs keep the status at **Learning**. An overall
+leader change can move the local finish in either direction in a timed race.
+The forecast follows timing identity, including when a prototype class gains
+or loses the overall lead as grip changes.
+
+## Active local pit service
+
+Both Fuel versions stay visible after switching the camera to another car during a confirmed local stop. The display requires a fresh frame from the current session and collection, a non-spectator session driver matching the SDK player index, the SDK car-presence signal `IsOnTrackCar`, pit road, pit stall, active service, and a positive finite fuel reading. Garage, stale, and spectator samples keep the existing waiting behavior.
+
+The stop display continues to show the live fuel level. It shows estimated range when that Fuel version has usable burn evidence. Race plans, fuel-to-finish, refill recommendations, stint targets, and fuel publishing still require the normal strategy context. Other overlays continue to use their own local-player gates. Pit Service uses the same display exception and shows its requested fuel separately from Fuel Calculator’s measured tank level.
+
 ## Refresh Loop
 
 The Windows fuel overlay refreshes once per second.
@@ -42,7 +98,7 @@ Each refresh:
 1. Reads the latest `LiveTelemetrySnapshot`.
 2. Skips the expensive path when the live snapshot sequence and relevant display options are unchanged.
 3. Verifies the local active driver/team strategy context through `LiveLocalStrategyContext`.
-4. Native overlay management hides the window before refresh when focus is unavailable, focus is another car, the player car is unavailable, the user is in garage/setup context, or there is no active local/pit context. Browser/model callers still receive a waiting state for the same condition instead of strategy rows.
+4. Native overlay management and the browser model use the same display eligibility. The overlay shows waiting or hides when normal local focus, verified V2 fuel context, and active local pit service are all unavailable.
 5. Looks up exact combo history with a 30 second cache.
 6. Builds a `FuelStrategySnapshot`.
 7. Converts the snapshot to display text and rows.
@@ -113,7 +169,7 @@ In practice and qualifying sessions, the overlay can show one observational usag
 - Practice: `Practice Usage`.
 - Qualifying: `Quali Usage`.
 
-The row shows rolling measured completed-lap minimum, average, maximum, and sample count. It stays in `waiting for completed lap` until the measured green-lap estimator has at least one valid sample.
+The row shows rolling measured completed-lap minimum, average, maximum, and sample count. A measurement uses the fuel level at consecutive SDK start/finish crossings. Joining mid-lap, a pit stop, or a localized telemetry reset requires another complete interval. Off-track time within an otherwise valid lap is retained in the diagnostics and has no effect on fuel usage or confidence. The row stays in `waiting for completed lap` until the estimator has at least one valid sample.
 
 This row is not a strategy recommendation. It does not use partial-lap burn, instantaneous `FuelUsePerHour`, or historical fallback data, and it does not enable rhythm, tire, or pit-stop advice.
 
@@ -187,25 +243,28 @@ Selection order:
 
 ## Race Laps Remaining
 
-`LiveRaceProgressProjector` estimates race laps remaining in this order:
+Published remaining laps and finite fixed-lap totals keep their SDK precedence.
+With a total and usable progress, the remaining distance is the total minus the
+team/player progress. Before the live race clock is available, scheduled laps
+or scheduled seconds divided by pace may supply a planning estimate.
 
-1. If session state indicates ended, return `0`.
-2. If `SessionLapsRemainEx` is valid, use it.
-3. If `SessionLapsTotal` is valid:
-   - If team/player progress exists, return `SessionLapsTotal - progress`.
-   - Otherwise return `SessionLapsTotal`.
-4. If timed race remaining seconds and race pace exist, and the active race is not in a pre-green `SessionState`:
-   - If leader progress exists:
-     - `finishLap = ceil(leaderProgress + timeRemaining / racePaceSeconds)`
-     - `lapsRemaining = finishLap - teamOrLeaderProgress`
-   - If no leader progress exists:
-     - `lapsRemaining = ceil(timeRemaining / racePaceSeconds + 1)`
-5. If scheduled session laps can be parsed, use scheduled laps.
-6. If scheduled session time can be parsed and lap time exists:
-   - `ceil(scheduledSeconds / lapTimeSeconds)`
-7. Otherwise unavailable.
+For a running timed race, `LiveRaceProgressProjector` reads the shared lap
+budget. The estimator predicts when the leader reaches the first finish-line
+crossing at or after clock expiry. It then uses that elapsed time, the strategy
+car's position within its lap and its own pace to estimate the car's next
+scoring crossing. The displayed V1 distance includes the current partial lap.
+Laps already lost to the leader do not add to that distance. If the strategy
+car's pace is unavailable, the estimator uses the leader's pace as a fallback.
 
-Progress prefers team car progress, then player progress, then `RaceLaps`.
+At zero on the race clock or SDK Checkered, the model shows the remaining
+local distance as pending when available. A session-wide Checkered signal
+alone leaves the local car pending. A local checkered bit, or a local
+finish-line crossing after an observed leader finish, confirms zero. Session
+cooldown also resolves the session. Pending finish evidence and a degraded
+pace projection stay outside V1's measured refuel recommendation gate.
+Full-course cautions hold rolling clean pace, when available, through the
+leader's mixed restart lap. Local yellow and debris signals can disqualify a
+measured lap while normal timed forecasts continue.
 
 Positive `SessionTimeRemain` during race pre-green can be the grid countdown rather than race time remaining, so fuel strategy skips that live-clock branch for race `SessionState` values `1`, `2`, and `3`. In that phase it falls back to scheduled race laps/time until green/running telemetry exposes normal remaining-race time.
 
@@ -222,6 +281,12 @@ When fuel per lap and race laps remaining both exist:
 When current fuel also exists:
 
 - `additionalFuelNeeded = max(0, fuelToFinish - currentFuelLiters)`
+
+### Pit Service selected fuel
+
+The Pit Service **Selected** cell shows the amount iRacing will add when refueling is checked. A stored SDK amount with the request unchecked stays in raw diagnostics. It does not appear as an active selected amount.
+
+In a Race, the cell uses the Fuel Calculator's measured V1 **Need** as the target when one stop can cover it. A selected amount at or above that number appears green. A smaller amount appears red. Practice, active refueling, a race already covered, multiple planned stops, or an unavailable recommendation leave a checked amount informational. The developer-gated Fuel V2 presenter currently exposes factual range, so it supplies no color recommendation. Bridge overlay models record the selected amount, applicable requirement, and comparison state.
 
 ## Completed Stint Count
 
@@ -287,6 +352,12 @@ For each target stint:
 The overall required saving displayed by the strategy is the maximum required saving across target stints.
 
 The realistic saving threshold is currently 5 percent of selected fuel per lap.
+Balanced stint targets are bounded by the fuel actually available in the
+current tank and the effective session cap for later tanks. When one target
+exceeds that range, the planner reallocates laps to later stints with room
+or adds a stop. A current stint with no reachable full lap shows `Pit due`.
+A measured positive fuel requirement below the display increment is shown
+as `<0.1 L` or `<0.1 gal`.
 
 ## Tire Advice
 

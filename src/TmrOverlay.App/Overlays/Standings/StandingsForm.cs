@@ -45,6 +45,9 @@ internal sealed class StandingsForm : PersistentOverlayForm
     private long? _lastRefreshSequence;
     private string? _lastSettingsSignature;
     private int _activeRowCapacity;
+    private int? _chromeOnlyHeight;
+    private int? _chromeOnlyWidth;
+    private Size? _appliedRegionSize;
     private string? _overlayError;
     private string? _lastLoggedError;
     private DateTimeOffset? _lastLoggedErrorAtUtc;
@@ -165,6 +168,7 @@ internal sealed class StandingsForm : PersistentOverlayForm
         _statusLabel.Size = OverlayChrome.StatusSize(ClientSize.Width, titleWidth: 160, minimumWidth: 120);
         _timeRemainingLabel.Location = OverlayChrome.HeaderTimeRemainingLocation(ClientSize.Width, titleWidth: 160);
         _timeRemainingLabel.Size = new Size(OverlayChrome.HeaderTimeRemainingWidth(ClientSize.Width, titleWidth: 160), OverlayTheme.Layout.OverlayStatusHeight);
+        ApplyCompactRegion();
         ApplyLayoutSizes();
     }
 
@@ -261,7 +265,13 @@ internal sealed class StandingsForm : PersistentOverlayForm
                     DateTimeOffset.UtcNow,
                     CarsInClass(),
                     OtherClassRowsPerClass(),
-                    ClassSeparatorsEnabled());
+                    ClassSeparatorsEnabled(),
+                    OverlayContentColumnSettings.ContentEnabledForSession(
+                        _settings,
+                        OverlayOptionKeys.StandingsClassStrengthOfFieldEnabled,
+                        defaultEnabled: false,
+                        OverlayAvailabilityEvaluator.CurrentSessionKind(snapshot)),
+                    showPenalties: DisplayColumns().Any(column => column.DataKey == OverlayContentColumnSettings.DataPenalty));
                 viewModelSucceeded = true;
             }
             finally
@@ -324,17 +334,27 @@ internal sealed class StandingsForm : PersistentOverlayForm
         try
         {
             var columns = DisplayColumns();
+            var chrome = OverlayAvailabilityEvaluator.FromSnapshot(snapshot, DateTimeOffset.UtcNow).IsAvailable
+                ? ChromeStateFor(viewModel, snapshot, _settings)
+                : new OverlayChromeState("Standings", string.Empty, OverlayChromeTone.Waiting, string.Empty, OverlayChromeFooterMode.Never);
+            var showTable = columns.Count > 0 && viewModel.Rows.Count > 0;
+            _chromeOnlyHeight = showTable ? null : StandingsOverlaySizing.ChromeOnlyHeight(
+                !string.IsNullOrWhiteSpace(chrome.TimeRemaining), chrome.FooterMode == OverlayChromeFooterMode.Always);
+            _chromeOnlyWidth = showTable ? null : StandingsOverlaySizing.ChromeOnlyWidth(
+                ClientSize.Width, chrome.TimeRemaining, chrome.Source);
             changed |= ApplyColumns(columns);
+            changed |= ApplyCompactRegion();
             changed |= ApplyLayoutSizes();
-            changed |= OverlayChrome.SetVisibleIfChanged(_table, viewModel.Rows.Count > 0);
+            changed |= OverlayChrome.SetVisibleIfChanged(_table, showTable);
             changed |= OverlayChrome.ApplyChromeState(
                 this,
                 _titleLabel,
                 _statusLabel,
                 _sourceLabel,
-                ChromeStateFor(viewModel, snapshot, _settings),
-                titleWidth: 160,
-                timeRemainingLabel: _timeRemainingLabel);
+                chrome,
+                titleWidth: _chromeOnlyWidth.HasValue ? 128 : 160,
+                timeRemainingLabel: _timeRemainingLabel,
+                visibleWidth: _chromeOnlyWidth);
 
             var populatedRows = Math.Min(AllocatedRows, viewModel.Rows.Count);
             for (var row = 0; row < populatedRows; row++)
@@ -402,20 +422,38 @@ internal sealed class StandingsForm : PersistentOverlayForm
             OverlayChrome.TableSize(ClientSize.Width, ClientSize.Height, minimumWidth, MinimumTableHeight));
         changed |= OverlayChrome.SetSizeIfChanged(
             _sourceLabel,
-            OverlayChrome.SourceSize(ClientSize.Width, minimumWidth));
+            OverlayChrome.SourceSize(_chromeOnlyWidth ?? ClientSize.Width, minimumWidth));
         if (_table.Location != OverlayChrome.TableLocation())
         {
             _table.Location = OverlayChrome.TableLocation();
             changed = true;
         }
 
-        if (_sourceLabel.Location != OverlayChrome.SourceLocation(ClientSize.Height))
+        var footerLocation = OverlayChrome.SourceLocation(Math.Min(ClientSize.Height, _chromeOnlyHeight ?? ClientSize.Height));
+        if (_sourceLabel.Location != footerLocation)
         {
-            _sourceLabel.Location = OverlayChrome.SourceLocation(ClientSize.Height);
+            _sourceLabel.Location = footerLocation;
             changed = true;
         }
 
         return changed;
+    }
+
+    private bool ApplyCompactRegion()
+    {
+        Size? size = _chromeOnlyHeight is { } height
+            ? new Size(Math.Min(ClientSize.Width, _chromeOnlyWidth ?? ClientSize.Width), Math.Min(ClientSize.Height, height))
+            : null;
+        if (size == _appliedRegionSize)
+        {
+            return false;
+        }
+
+        var previous = Region;
+        Region = size is { } compact ? new Region(new Rectangle(Point.Empty, compact)) : null;
+        _appliedRegionSize = size;
+        previous?.Dispose();
+        return true;
     }
 
     private bool ApplyColumns(IReadOnlyList<OverlayContentColumnState> columns)
@@ -570,6 +608,7 @@ internal sealed class StandingsForm : PersistentOverlayForm
             OverlayContentColumnSettings.ColumnsFor(_settings, OverlayContentColumnSettings.Standings)
                 .Select(column => $"{column.Id}:{column.DataKey}:{column.Enabled}:{column.Order}:{column.Width}:{column.Alignment}")
                 .Prepend(ClassSeparatorsEnabled() ? "true" : "false")
+                .Prepend(_settings.GetBooleanOption(OverlayOptionKeys.StandingsClassStrengthOfFieldEnabled, false).ToString())
                 .Prepend(OtherClassRowsPerClass().ToString(CultureInfo.InvariantCulture))
                 .Prepend(CarsInClass().ToString(CultureInfo.InvariantCulture))
                 .Prepend(OverlayChromeSettings.SettingsSignature(_settings)));
@@ -581,12 +620,15 @@ internal sealed class StandingsForm : PersistentOverlayForm
         {
             OverlayContentColumnSettings.DataClassPosition => row.ClassPosition,
             OverlayContentColumnSettings.DataCarNumber => row.CarNumber,
-            OverlayContentColumnSettings.DataDriver => row.Driver,
+            OverlayContentColumnSettings.DataDriver when row.ClassStrengthOfField is { } sof =>
+                FormattableString.Invariant($"{row.Driver} | SOF {sof}"),
+            OverlayContentColumnSettings.DataDriver => row.DriverDisplay,
             OverlayContentColumnSettings.DataGap => row.Gap,
             OverlayContentColumnSettings.DataInterval => row.Interval,
             OverlayContentColumnSettings.DataFastestLap => row.FastestLap,
             OverlayContentColumnSettings.DataLastLap => row.LastLap,
             OverlayContentColumnSettings.DataPit => row.Pit,
+            OverlayContentColumnSettings.DataPenalty => row.Penalty?.Label ?? string.Empty,
             _ => string.Empty
         };
     }
@@ -725,17 +767,16 @@ internal sealed class StandingsForm : PersistentOverlayForm
         OverlaySettings settings)
     {
         var showStatus = OverlayChromeSettings.ShowHeaderStatus(settings, snapshot);
-        var timeRemaining = OverlayChromeSettings.ShowHeaderTimeRemaining(settings, snapshot)
-            ? OverlayHeaderTimeFormatter.FormatTimeRemaining(snapshot)
-            : string.Empty;
-        var footerMode = OverlayChromeSettings.ShowFooterSource(settings, snapshot)
+        var timeRemaining = OverlayTimingChrome.HeaderText(settings, snapshot, "Metric");
+        var footer = OverlayTimingChrome.FooterItems(settings, snapshot);
+        var footerMode = footer.Count > 0
             ? OverlayChromeFooterMode.Always
             : OverlayChromeFooterMode.Never;
         return new OverlayChromeState(
             "Standings",
             showStatus ? viewModel.Status : string.Empty,
             viewModel.Rows.Count == 0 ? OverlayChromeTone.Waiting : OverlayChromeTone.Normal,
-            viewModel.Source,
+            OverlayTimingChrome.FooterText(footer),
             footerMode,
             TimeRemaining: timeRemaining);
     }

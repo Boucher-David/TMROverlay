@@ -1,16 +1,37 @@
+using TmrOverlay.Core.Fuel.V2;
 using TmrOverlay.Core.History;
 using TmrOverlay.Core.Overlays;
 using TmrOverlay.Core.Telemetry.Live;
 
 namespace TmrOverlay.Core.Fuel;
 
-internal static class FuelStrategyCalculator
+internal static partial class FuelStrategyCalculator
 {
     private const double RealisticFuelSaveThresholdPercent = 0.05d;
+    private const double FuelComparisonTolerance = 0.000001d;
 
     public static FuelStrategySnapshot From(LiveTelemetrySnapshot live, SessionHistoryLookupResult history)
     {
         return From(FuelStrategyInputs.From(live), history);
+    }
+
+    /// <summary>
+    /// Produces the intentionally bounded calculation available from one accepted remote Active
+    /// Team Car input. The Bridge capability does not contain race/session/lap-budget facts, so
+    /// this path never reads local history or race state and cannot emit fuel-to-finish or stop
+    /// planning advice. It is private to the source-selection boundary so callers cannot bypass
+    /// direct-local precedence by invoking a remote calculation directly.
+    /// </summary>
+    private static FuelStrategySnapshot FromCurrentRemoteActiveTeamCar(FuelTeamCarInput activeTeamCar)
+    {
+        ArgumentNullException.ThrowIfNull(activeTeamCar);
+        var inputs = FuelStrategyInputs.FromCurrentRemoteActiveTeamCar(activeTeamCar);
+        var strategy = From(inputs, SessionHistoryLookupResult.Empty(HistoricalComboIdentity.From(inputs.Context)));
+        return strategy with
+        {
+            FuelPerLapMinimumLiters = strategy.MeasuredFuelPerLapMinimumLiters,
+            FuelPerLapMaximumLiters = strategy.MeasuredFuelPerLapMaximumLiters
+        };
     }
 
     private static FuelStrategySnapshot From(FuelStrategyInputs inputs, SessionHistoryLookupResult history)
@@ -20,9 +41,15 @@ internal static class FuelStrategyCalculator
         var fuel = inputs.FuelPit.Fuel;
         var raceProgress = inputs.RaceProgress;
         var currentFuelLiters = ValidPositive(fuel.FuelLevelLiters);
-        var maxFuelLiters = FirstValidPositive(
+        var physicalTankCapacity = FirstValidPositive(
             inputs.Context.Car.DriverCarFuelMaxLiters,
             aggregate?.Car?.DriverCarFuelMaxLiters);
+        var capacity = FuelV2EffectiveCapacityResolver.From(
+            physicalTankCapacity,
+            inputs.Context.FuelCapacityRules.DriverCarMaxFuelPercent,
+            inputs.Context.FuelCapacityRules.CarClassMaxFuelPercent,
+            currentFuelLiters);
+        var maxFuelLiters = capacity.EffectiveCapacityLiters ?? physicalTankCapacity;
         var lapTime = SelectLapTime(inputs, aggregate);
         var racePace = SelectRacePace(inputs, lapTime);
         var fuelPerLap = SelectFuelPerLap(inputs, aggregate, aggregateSource);
@@ -113,7 +140,7 @@ internal static class FuelStrategyCalculator
         {
             return new FuelPerLapSelection(
                 liveFuelPerLap,
-                "measured green lap",
+                inputs.MeasuredFuelPerLapSourceLabel,
                 ValidPositive(historicalRange?.Minimum),
                 ValidPositive(historicalRange?.Maximum));
         }
@@ -159,6 +186,19 @@ internal static class FuelStrategyCalculator
         var source = HistorySourceLabel(aggregateSource, "teammate stints");
         return new HistoricalStintTarget(targetLaps, source);
     }
+
+    public static bool HasMeasuredRaceFuelNeed(FuelStrategySnapshot strategy)
+    {
+        return strategy.FuelPerLapLiters is { } burn && double.IsFinite(burn) && burn > 0d
+            && string.Equals(strategy.FuelPerLapSource, "measured green lap", StringComparison.OrdinalIgnoreCase)
+            && strategy.RaceLapEstimateSource is not (LiveRaceProgressProjector.FinalCrossingPendingSource
+                or LiveRaceProgressProjector.WaitingForCleanPaceSource or LiveRaceProgressProjector.HeldCleanPaceSource)
+            && strategy.RaceLapsRemaining is { } remaining && double.IsFinite(remaining) && remaining >= 0d
+            && strategy.AdditionalFuelNeededLiters is { } need && double.IsFinite(need) && need >= 0d;
+    }
+
+    public static bool NeedsRefuel(double? additionalFuelLiters) =>
+        additionalFuelLiters is > FuelComparisonTolerance && double.IsFinite(additionalFuelLiters.Value);
 
     private static bool IsMeasuredFuelPerLap(LiveFuelSnapshot fuel)
     {
@@ -271,15 +311,22 @@ internal static class FuelStrategyCalculator
                 inputs.RaceProjection.EstimatedTeamLapsRemainingSource);
         }
 
+        var paceContaminated = inputs.RaceProjection.PaceTransitionActive
+            || LiveRaceControlFlags.HasFullCoursePaceTransition(inputs.Session.SessionFlags);
+        var cleanPace = inputs.RaceProjection.OverallLeaderPaceSeconds;
         var estimate = LiveRaceProgressProjector.EstimateLapsRemaining(
             inputs.Context,
             inputs.Session,
             inputs.RaceProgress.StrategyCarProgressLaps,
             inputs.RaceProgress.OverallLeaderProgressLaps,
             inputs.RaceProgress.ClassLeaderProgressLaps,
-            racePace.Value,
-            racePace.Source);
-        if (estimate.LapsRemaining is not null)
+            paceContaminated ? cleanPace : racePace.Value,
+            paceContaminated ? inputs.RaceProjection.OverallLeaderPaceSource : racePace.Source,
+            new LiveRaceLapBudgetOptions(PaceContaminated: paceContaminated,
+                CleanRacePaceSeconds: cleanPace,
+                StrategyPaceSeconds: paceContaminated ? inputs.RaceProjection.TeamPaceSeconds : inputs.RaceProgress.StrategyLapTimeSeconds,
+                StrategyPaceSource: paceContaminated ? inputs.RaceProjection.TeamPaceSource : inputs.RaceProgress.StrategyLapTimeSource));
+        if (estimate.LapsRemaining is not null || estimate.Source == LiveRaceProgressProjector.WaitingForCleanPaceSource)
         {
             return new RaceLapEstimate(estimate.LapsRemaining, estimate.Source);
         }
@@ -315,7 +362,10 @@ internal static class FuelStrategyCalculator
         if (raceLapsRemaining is { } remainingRaceLaps && remainingRaceLaps > 0d)
         {
             var plannedRaceLaps = (int)Math.Ceiling(remainingRaceLaps);
-            var plannedStintCount = CalculatePlannedStintCount(plannedRaceLaps, currentStintLaps, fullTankStintLaps);
+            var firstStintLimit = StintLapLimit(currentStintLaps);
+            var fullStintLimit = StintLapLimit(fullTankStintLaps);
+            var plannedStintCount = CalculatePlannedStintCount(
+                plannedRaceLaps, remainingRaceLaps, currentStintLaps, fullTankStintLaps, firstStintLimit, fullStintLimit);
             if (plannedStintCount is { } count && count > 0)
             {
                 var firstProjectedStintIsTeammate = currentFuelLiters is null;
@@ -323,7 +373,9 @@ internal static class FuelStrategyCalculator
                     plannedRaceLaps,
                     count,
                     teammateStintTargetLaps,
-                    firstProjectedStintIsTeammate);
+                    firstProjectedStintIsTeammate,
+                    firstStintLimit ?? fullStintLimit,
+                    fullStintLimit);
                 var requiredSavings = new List<double>();
                 var displayedLapsConsumed = 0d;
 
@@ -333,7 +385,9 @@ internal static class FuelStrategyCalculator
                     var availableLiters = index == 0 && currentFuelLiters is not null
                         ? currentFuelLiters.Value
                         : maxFuelLiters;
-                    var requiredSaving = CalculateRequiredSavingPerLap(targetLaps, fuelPerLapLiters.Value, availableLiters);
+                    var requiredSaving = count == 1 && currentStintLaps >= remainingRaceLaps
+                        ? 0d
+                        : CalculateRequiredSavingPerLap(targetLaps, fuelPerLapLiters.Value, availableLiters);
                     if (requiredSaving is { } saving && saving > 0d)
                     {
                         requiredSavings.Add(saving);
@@ -345,11 +399,9 @@ internal static class FuelStrategyCalculator
                     stints.Add(new FuelStintEstimate(
                         Number: completedStintCount + index + 1,
                         LengthLaps: displayedLength,
-                        Source: stintTargets.Count == 1
-                            ? "finish"
-                            : index == stintTargets.Count - 1
-                                ? "final"
-                                : "target",
+                        Source: targetLaps == 0 ? "pit due"
+                            : stintTargets.Count == 1 ? "finish"
+                            : index == stintTargets.Count - 1 ? "final" : "target",
                         TargetLaps: targetLaps,
                         TargetFuelPerLapLiters: availableLiters is { } availableFuel && targetLaps > 0
                             ? availableFuel / targetLaps
@@ -461,9 +513,9 @@ internal static class FuelStrategyCalculator
                 : $"{prefix}{stintCount} stints / {stopCount} {Pluralize("stop", stopCount)}";
         }
 
-        if (additionalFuelNeeded is { } needed && needed > 0.1d)
+        if (additionalFuelNeeded is { } needed && NeedsRefuel(needed))
         {
-            return $"+{needed:0.0} L needed";
+            return needed < 0.05d ? "<0.1 L needed" : $"+{needed:0.0} L needed";
         }
 
         return "fuel covers finish";
@@ -491,36 +543,48 @@ internal static class FuelStrategyCalculator
         return source.Contains("leader", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static int? CalculatePlannedStintCount(int plannedRaceLaps, double? currentStintLaps, double? fullTankStintLaps)
+    private static int? StintLapLimit(double? normalRangeLaps) =>
+        normalRangeLaps is { } laps
+            ? (int)Math.Floor(laps / (1d - RealisticFuelSaveThresholdPercent) + FuelComparisonTolerance)
+            : null;
+
+    private static int? CalculatePlannedStintCount(
+        int plannedRaceLaps,
+        double remainingRaceLaps,
+        double? currentStintLaps,
+        double? fullTankStintLaps,
+        int? firstStintLimit,
+        int? fullStintLimit)
     {
         if (plannedRaceLaps <= 0)
         {
             return 0;
         }
 
-        if (currentStintLaps is { } currentLaps && currentLaps > 0d)
+        if (currentStintLaps >= remainingRaceLaps - FuelComparisonTolerance)
         {
-            var remainingAfterCurrent = plannedRaceLaps - currentLaps;
-            if (remainingAfterCurrent <= 0d)
-            {
-                return 1;
-            }
-
-            return fullTankStintLaps is { } fullTankLaps && fullTankLaps > 0d
-                ? 1 + (int)Math.Ceiling(remainingAfterCurrent / fullTankLaps)
-                : 1;
+            return 1;
         }
 
-        return fullTankStintLaps is { } fallbackFullTankLaps && fallbackFullTankLaps > 0d
-            ? (int)Math.Ceiling(plannedRaceLaps / fallbackFullTankLaps)
-            : null;
+        if (fullTankStintLaps is not >= 1d || fullStintLimit is not > 0)
+        {
+            return null;
+        }
+
+        var includedCurrentStint = currentStintLaps.HasValue ? 1 : 0;
+        var normalStintsNeeded = (int)Math.Ceiling(
+            (plannedRaceLaps - (currentStintLaps ?? 0d)) / fullTankStintLaps.Value);
+        var feasibleStintsNeeded = (int)Math.Ceiling((plannedRaceLaps - (firstStintLimit ?? 0)) / (double)fullStintLimit.Value);
+        return includedCurrentStint + Math.Max(normalStintsNeeded, feasibleStintsNeeded);
     }
 
     private static IReadOnlyList<int> DistributeWholeLapTargets(
         int plannedRaceLaps,
         int plannedStintCount,
         int? teammateStintTargetLaps,
-        bool firstProjectedStintIsTeammate)
+        bool firstProjectedStintIsTeammate,
+        int? firstStintLimit,
+        int? fullStintLimit)
     {
         if (plannedRaceLaps <= 0 || plannedStintCount <= 0)
         {
@@ -536,6 +600,30 @@ internal static class FuelStrategyCalculator
         }
 
         ApplyTeammateStintTarget(targets, teammateStintTargetLaps, firstProjectedStintIsTeammate);
+        if (plannedStintCount <= 1)
+        {
+            return targets;
+        }
+
+        // Keep the balanced plan where each target fits its tank. Shift
+        // any unreachable laps to stints with room for them instead.
+        var unallocatedLaps = 0;
+        for (var index = 0; index < targets.Count; index++)
+        {
+            var limit = (index == 0 ? firstStintLimit : fullStintLimit) ?? plannedRaceLaps;
+            var overflow = Math.Max(0, targets[index] - limit);
+            targets[index] -= overflow;
+            unallocatedLaps += overflow;
+        }
+
+        for (var index = 0; index < targets.Count && unallocatedLaps > 0; index++)
+        {
+            var limit = (index == 0 ? firstStintLimit : fullStintLimit) ?? plannedRaceLaps;
+            var reassigned = Math.Min(unallocatedLaps, limit - targets[index]);
+            targets[index] += reassigned;
+            unallocatedLaps -= reassigned;
+        }
+
         return targets;
     }
 
@@ -982,7 +1070,8 @@ internal sealed record FuelStrategyInputs(
     LiveRaceProjectionModel RaceProjection,
     LiveFuelPitModel FuelPit,
     int CompletedStintCount,
-    OverlaySessionKind? SessionKind)
+    OverlaySessionKind? SessionKind,
+    string MeasuredFuelPerLapSourceLabel)
 {
     public static FuelStrategyInputs From(LiveTelemetrySnapshot live)
     {
@@ -995,7 +1084,155 @@ internal sealed record FuelStrategyInputs(
             RaceProjection: models.RaceProjection,
             FuelPit: models.FuelPit,
             CompletedStintCount: live.CompletedStintCount,
-            SessionKind: OverlayAvailabilityEvaluator.CurrentSessionKind(live));
+            SessionKind: OverlayAvailabilityEvaluator.CurrentSessionKind(live),
+            MeasuredFuelPerLapSourceLabel: "measured green lap");
+    }
+
+    /// <summary>
+    /// Maps only the complete remote Active Team Car fact group into the legacy calculator's
+    /// generic input shape. Empty session, race, projection, and history inputs are deliberate:
+    /// none are inferred from the receiver's local telemetry.
+    /// </summary>
+    internal static FuelStrategyInputs FromCurrentRemoteActiveTeamCar(FuelTeamCarInput activeTeamCar)
+    {
+        ArgumentNullException.ThrowIfNull(activeTeamCar);
+
+        var facts = activeTeamCar.Facts;
+        var capacity = facts.FuelCapacity;
+        var context = new HistoricalSessionContext
+        {
+            Car = new HistoricalCarIdentity
+            {
+                CarScreenName = facts.TeamCarKey,
+                DriverCarFuelMaxLiters = ValidPositive(capacity.PhysicalTankCapacityLiters),
+                DriverCarFuelKgPerLiter = ValidPositive(capacity.FuelKgPerLiter)
+            },
+            Track = new HistoricalTrackIdentity
+            {
+                TrackName = activeTeamCar.Provenance.TrackKey
+            },
+            Session = new HistoricalSessionIdentity
+            {
+                SessionType = "bridge-active-team-car",
+                TeamRacing = true
+            },
+            Conditions = new HistoricalSessionInfoConditions()
+        };
+        var fuel = RemoteFuel(activeTeamCar);
+        var fuelPit = LiveFuelPitModel.Empty with
+        {
+            HasData = fuel.HasValidFuel,
+            Quality = fuel.HasValidFuel ? LiveModelQuality.Reliable : LiveModelQuality.Unavailable,
+            Fuel = fuel,
+            PhysicalTankCapacityLiters = ValidPositive(capacity.PhysicalTankCapacityLiters),
+            EffectiveSessionCapacityLiters = ValidPositive(capacity.EffectiveSessionCapacityLiters),
+            MaximumFuelPercent = ValidFuelPercent(capacity.MaximumFuelPercent),
+            FuelKgPerLiter = ValidPositive(capacity.FuelKgPerLiter),
+            OnPitRoad = facts.IsOnPitRoad,
+            PitstopActive = facts.IsPitstopActive == true,
+            PlayerCarInPitStall = facts.IsInPitStall,
+            TeamOnPitRoad = facts.IsOnPitRoad,
+            FuelLevelEvidence = fuel.HasValidFuel
+                ? LiveSignalEvidence.Reliable("bridge-active-team-car")
+                : LiveSignalEvidence.Unavailable("bridge-active-team-car", "remote_current_fuel_unavailable"),
+            MeasuredBurnEvidence = fuel.FuelPerLapLiters is not null
+                ? LiveSignalEvidence.Reliable("bridge-accepted-clean-burn")
+                : LiveSignalEvidence.Unavailable("bridge-accepted-clean-burn", "remote_clean_burn_unavailable")
+        };
+
+        return new FuelStrategyInputs(
+            Context: context,
+            Session: LiveSessionModel.Empty,
+            RaceProgress: LiveRaceProgressModel.Empty,
+            RaceProjection: LiveRaceProjectionModel.Empty,
+            FuelPit: fuelPit,
+            CompletedStintCount: 0,
+            SessionKind: null,
+            MeasuredFuelPerLapSourceLabel: "bridge accepted clean burn");
+    }
+
+    private static LiveFuelSnapshot RemoteFuel(FuelTeamCarInput activeTeamCar)
+    {
+        var facts = activeTeamCar.Facts;
+        var capacity = facts.FuelCapacity;
+        var usableCapacity = FirstValidPositive(
+            capacity.EffectiveSessionCapacityLiters,
+            capacity.PhysicalTankCapacityLiters);
+        var fuelLevelLiters = ValidPositive(facts.CurrentFuelLiters);
+        var fuelPercent = fuelLevelLiters is { } fuelLiters && usableCapacity is { } maximum && maximum > 0d
+            ? Math.Clamp(fuelLiters / maximum, 0d, 1d)
+            : (double?)null;
+        var acceptedSamples = facts.CleanBurnEvidence.Samples
+            .Where(sample => ValidPositive(sample.FuelUsedLiters) is not null)
+            .ToArray();
+        var hasMeasuredEvidence = (facts.CleanBurnEvidence.Confidence is FuelTeamCarEvidenceConfidence.Measured
+            or FuelTeamCarEvidenceConfidence.High)
+            && facts.CleanBurnEvidence.AcceptedSampleCount > 0;
+        var snapshot = new LiveFuelSnapshot(
+            HasValidFuel: fuelLevelLiters is not null,
+            Source: "bridge-active-team-car",
+            FuelLevelLiters: fuelLevelLiters,
+            FuelLevelPercent: fuelPercent,
+            FuelUsePerHourKg: null,
+            FuelUsePerHourLiters: null,
+            FuelPerLapLiters: null,
+            MeasuredFuelPerLapMinimumLiters: null,
+            MeasuredFuelPerLapAverageLiters: null,
+            MeasuredFuelPerLapMaximumLiters: null,
+            MeasuredFuelPerLapSampleCount: 0,
+            LapTimeSeconds: acceptedSamples
+                .Select(sample => ValidLapTime(sample.LapTimeSeconds))
+                .LastOrDefault(seconds => seconds is not null),
+            LapTimeSource: "bridge accepted clean lap",
+            EstimatedMinutesRemaining: null,
+            EstimatedLapsRemaining: null,
+            Confidence: "level-only")
+        {
+            MeasuredFuelBurnSamples = acceptedSamples
+                .Select(sample => new LiveFuelBurnSample(
+                    sample.CompletedLapNumber,
+                    sample.FuelUsedLiters,
+                    sample.LapTimeSeconds))
+                .ToArray()
+        };
+
+        if (!hasMeasuredEvidence || acceptedSamples.Length == 0)
+        {
+            return snapshot;
+        }
+
+        var fuelPerLap = acceptedSamples.Average(sample => sample.FuelUsedLiters);
+        return snapshot.WithMeasuredFuelPerLap(
+            fuelPerLap,
+            acceptedSamples.Min(sample => sample.FuelUsedLiters),
+            acceptedSamples.Max(sample => sample.FuelUsedLiters),
+            Math.Min(facts.CleanBurnEvidence.AcceptedSampleCount, acceptedSamples.Length));
+    }
+
+    private static double? ValidPositive(double? value)
+    {
+        return value is { } scalar && scalar > 0d && !double.IsNaN(scalar) && !double.IsInfinity(scalar)
+            ? scalar
+            : null;
+    }
+
+    private static double? FirstValidPositive(params double?[] values)
+    {
+        return values.Select(ValidPositive).FirstOrDefault(value => value is not null);
+    }
+
+    private static double? ValidFuelPercent(double? value)
+    {
+        return value is { } scalar && scalar >= 0d && scalar <= 100d && !double.IsNaN(scalar) && !double.IsInfinity(scalar)
+            ? scalar
+            : null;
+    }
+
+    private static double? ValidLapTime(double? value)
+    {
+        return value is { } scalar && scalar > 20d && scalar < 1800d && !double.IsNaN(scalar) && !double.IsInfinity(scalar)
+            ? scalar
+            : null;
     }
 }
 

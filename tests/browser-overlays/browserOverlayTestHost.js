@@ -7,7 +7,7 @@ import {
   renderAppValidatorReviewHtml,
   renderOverlayHtml,
   renderOverlayIndexHtml
-} from './browserOverlayAssets.js';
+} from '../../tools/browser-review/overlay-assets.js';
 
 export {
   browserOverlayApiResponse,
@@ -17,7 +17,7 @@ export {
   renderAppValidatorReviewHtml,
   renderOverlayHtml,
   renderOverlayIndexHtml
-} from './browserOverlayAssets.js';
+} from '../../tools/browser-review/overlay-assets.js';
 
 export async function renderBrowserOverlay(name, { live, settings = {}, model = null, failModelFetch = false, waitForSelector = 'table', query = '', userAgent = null }) {
   const fetchCalls = [];
@@ -126,6 +126,7 @@ function installCanvasMock(window) {
     'save',
     'setLineDash',
     'setTransform',
+    'drawImage',
     'stroke',
     'strokeRect'
   ];

@@ -1,8 +1,11 @@
     const page = {{PAGE_JSON}};
+    const browserPageUrl = new URL(document.baseURI);
     const geometry = {{GEOMETRY_JSON}};
     const gapGraphGeometry = geometry?.gapGraph || {};
     const metricRowsGeometry = geometry?.metricRows || {};
+    const tableGeometry = geometry.tableGeometry;
     const streamChatGeometry = geometry?.streamChat || {};
+    const overlaySizesGeometry = geometry?.overlaySizes || {};
     const overlayEl = document.querySelector('.overlay');
     const headerEl = document.querySelector('.header');
     const statusEl = document.getElementById('status');
@@ -12,6 +15,13 @@
     const sourceEl = document.getElementById('source');
     let modelRootOpacity = 1;
     const browserSourceClientId = browserSourceClientIdentity();
+    const pitWallPanelId = browserPageUrl.searchParams.get('pitWallPanel');
+    const pitWallEmbedded = Boolean(pitWallPanelId) && window.parent !== window;
+    let pitWallPanelBatch;
+    if (pitWallEmbedded) {
+      document.body.classList.add('pit-wall-embedded');
+      window.addEventListener('resize', fitPitWallPanel);
+    }
     const browserSourceEventRepeatIntervalMilliseconds = 5000;
     let lastBrowserSourceEventKey = '';
     let lastBrowserSourceEventAtMilliseconds = 0;
@@ -24,7 +34,7 @@
     window.TmrBrowserOverlay = browserOverlay;
 
     function browserSourceClientIdentity() {
-      const params = new URLSearchParams(window.location.search);
+      const params = browserPageUrl.searchParams;
       const explicitClient = String(params.get('client') || params.get('tmrClient') || '').trim();
       const explicitKind = String(params.get('clientKind') || params.get('tmrClientKind') || '').trim().toLowerCase();
       const userAgent = String(window.navigator?.userAgent || '');
@@ -38,8 +48,8 @@
     }
 
     function apiPath(path) {
-      const url = new URL(path, window.location.href);
-      const currentParams = new URLSearchParams(window.location.search);
+      const url = new URL(path, browserPageUrl);
+      const currentParams = browserPageUrl.searchParams;
       const forwardedQueryParameters = Array.isArray(page.forwardQueryParameters)
         ? page.forwardQueryParameters
         : [];
@@ -140,7 +150,8 @@
       const colGroup = fixedWidth > 0
         ? `<colgroup>${headers.map((header) => `<col style="${columnWidthDeclaration(header)}">`).join('')}</colgroup>`
         : '';
-      const headerHtml = headers.map((header) => `<th${cellStyle(header)}>${escapeHtml(header.label)}</th>`).join('');
+      const headerHtml = headers.map((header, index) =>
+        `<th${cellStyle(header, index === headers.length - 1)}>${escapeHtml(header.label)}</th>`).join('');
       const rowHtml = rows.map((row) => {
         const classes = [
           row.isFocus || row.isReference || row.isReferenceCar ? 'focus' : '',
@@ -156,7 +167,8 @@
           return `<tr class="${classes}"${classHeaderStyle(row)}><td colspan="${Math.max(1, headers.length)}">${classHeaderContent(row)}</td></tr>`;
         }
 
-        const cells = headers.map((header, columnIndex) => `<td${cellStyle(header, row, columnIndex)}>${header.value(row)}</td>`).join('');
+        const cells = headers.map((header, index) =>
+          `<td${cellStyle(header, index === headers.length - 1, cellTone(row, index))}>${header.value(row)}</td>`).join('');
         return `<tr class="${classes}"${rowStyle(row)}>${cells}</tr>`;
       }).join('');
       return `<table${tableStyle}>${colGroup}<thead><tr>${headerHtml}</tr></thead><tbody>${rowHtml}</tbody></table>`;
@@ -202,14 +214,20 @@
       return `width:${width}px;`;
     }
 
-    function cellStyle(header, row = null, columnIndex = null) {
+    function cellStyle(header, isRightmost, tone = '') {
       const styles = [];
       const width = columnWidthDeclaration(header);
       if (width) styles.push(width);
       const align = ['left', 'right', 'center'].includes(header?.align) ? header.align : null;
       if (align) styles.push(`text-align:${align}`);
-      if (header?.dataKey === 'driver') styles.push('padding-left:14px');
-      const tone = row ? cellTone(row, columnIndex) : '';
+      const columnSize = columnWidth(header);
+      const inset = columnSize > 0 && columnSize <= tableGeometry.compactCellMaxWidth
+        ? tableGeometry.compactCellInsetX
+        : columnSize > 0 && columnSize <= tableGeometry.mediumCellMaxWidth
+          ? tableGeometry.mediumCellInsetX
+          : tableGeometry.wideCellInsetX;
+      const rightInset = isRightmost ? Math.max(inset, tableGeometry.rightmostCellInsetMin) : inset;
+      styles.push(`padding-left:${inset}px`, `padding-right:${rightInset}px`);
       if (tone === 'best-lap') styles.push('color:var(--tmr-best-lap)');
       if (tone === 'personal-best') styles.push('color:var(--tmr-green)');
       return styles.length ? ` style="${styles.join(';')}"` : '';
@@ -244,7 +262,7 @@
       const color = parseHexColor(value);
       if (!color) return '';
       if (classHeaderStyles.has(color.key)) return classHeaderStyles.get(color.key);
-      const style = ` style="--class-header-bg: rgba(${color.r}, ${color.g}, ${color.b}, 0.28); --class-header-fg: var(--tmr-text);"`;
+      const style = ` style="--class-header-bg: rgba(${color.r}, ${color.g}, ${color.b}, 0.28); --class-header-fg: #${color.key};"`;
       classHeaderStyles.set(color.key, style);
       return style;
     }
@@ -288,8 +306,12 @@
       const hasSegments = segments.length > 0;
       const hasDirectionalSegment = segments.some((segment) => Number.isFinite(Number(segment?.rotationDegrees)));
       const rowColor = metricColorStyle(row?.rowColorHex || row?.carClassColorHex);
+      const requestedSegmentCount = Number(row?.segmentColumnCount);
+      const segmentColumnCount = Number.isInteger(requestedSegmentCount) && requestedSegmentCount >= segments.length
+        ? requestedSegmentCount
+        : segments.length;
       const valueHtml = hasSegments
-        ? `<div class="value value-segments" style="--tmr-segment-count: ${Math.min(segments.length, 6)};">${segments.map(metricSegment).join('')}</div>`
+        ? `<div class="value value-segments" style="--tmr-segment-count: ${Math.min(segmentColumnCount, metricGeometryNumber('maximumMetricSegmentColumns', 7))};">${segments.map(metricSegment).join('')}</div>`
         : `<div class="value">${escapeHtml(row?.value || '--')}</div>`;
       return `
         <div class="metric ${tone}${highlight}${hasSegments ? ' segmented' : ''}${hasDirectionalSegment ? ' directional' : ''}${rowColor ? ' class-colored' : ''}"${rowColor}>
@@ -346,25 +368,32 @@
     }
 
     function gridSection(section) {
-      const headers = Array.isArray(section?.headers) && section.headers.length
+      const headers = Array.isArray(section?.headers)
         ? section.headers
         : ['Info', 'FL', 'FR', 'RL', 'RR'];
+      const hasHeaders = headers.length > 0;
       const rows = Array.isArray(section?.rows) ? section.rows : [];
       if (!rows.length) return '';
       const columns = `repeat(${Math.max(1, headers.length)}, minmax(${metricGeometryNumber('metricGridCellMinimumWidth', 42)}px, 1fr))`;
-      const headerHtml = headers
+      const headerHtml = hasHeaders ? headers
         .map((header, index) => {
           const text = index === 0 ? (section?.title || header || '') : (header || '');
           const classes = index === 0 ? 'tire-grid-header metric-section-title tire-grid-section-title' : 'tire-grid-header';
           return `<div class="${classes}">${escapeHtml(text)}</div>`;
         })
-        .join('');
+        .join('') : '';
+      const titleHtml = !hasHeaders && section?.title
+        ? `<div class="metric-section-title tire-grid-summary-title">${escapeHtml(section.title)}</div>`
+        : '';
       const rowHtml = rows.map((row) => {
         const rowTone = toneClass(row?.tone);
+        if (row?.summary) {
+          return `<div class="tire-grid-summary ${rowTone}">${escapeHtml(row.summary)}</div>`;
+        }
         const cells = Array.isArray(row?.cells) ? row.cells : [];
         const cellHtml = cells
           .slice(0, Math.max(0, headers.length - 1))
-          .map((cell) => `<div class="tire-grid-cell ${toneClass(cell?.tone)}">${escapeHtml(cell?.value || '--')}</div>`)
+          .map((cell) => `<div class="${gridCellClass(cell)}">${escapeHtml(cell?.value || '--')}</div>`)
           .join('');
         return `
           <div class="tire-grid-row ${rowTone}">
@@ -374,21 +403,208 @@
       }).join('');
       return `
         <section class="metric-section">
+          ${titleHtml}
           <div class="tire-grid" style="--tmr-grid-columns: ${escapeHtml(columns)};">
-            <div class="tire-grid-head">${headerHtml}</div>
+            ${hasHeaders ? `<div class="tire-grid-head">${headerHtml}</div>` : ''}
             ${rowHtml}
           </div>
         </section>`;
     }
 
+    function gridCellClass(cell) {
+      return [
+        'tire-grid-cell',
+        toneClass(cell?.tone),
+        cell?.pitContext === true ? 'pit-context' : ''
+      ].filter(Boolean).join(' ');
+    }
+
+    function chartSection(section) {
+      const series = Array.isArray(section?.series) ? section.series : [];
+      const notes = Array.isArray(section?.notes) ? section.notes : [];
+      if (!series.length && !notes.length) return '';
+
+      const viewWidth = 920;
+      const viewHeight = 250;
+      const plot = { left: 48, top: 16, width: 838, height: 174 };
+      const yMin = Number.isFinite(Number(section?.yMin)) ? Number(section.yMin) : 0;
+      const yMax = Number.isFinite(Number(section?.yMax)) && Number(section.yMax) > yMin ? Number(section.yMax) : 1;
+      const yTicks = Array.isArray(section?.yTicks) && section.yTicks.length
+        ? section.yTicks
+        : [
+            { value: yMax, label: formatNumber(yMax, 1) },
+            { value: (yMin + yMax) / 2, label: formatNumber((yMin + yMax) / 2, 1) },
+            { value: yMin, label: formatNumber(yMin, 1) }
+          ];
+      const gridLines = [0, 0.25, 0.5, 0.75, 1]
+        .map((value) => {
+          const x = plot.left + value * plot.width;
+          const y = plot.top + (1 - value) * plot.height;
+          return `
+            <line class="sector-chart-grid" x1="${x.toFixed(1)}" y1="${plot.top}" x2="${x.toFixed(1)}" y2="${plot.top + plot.height}" />
+            <line class="sector-chart-grid" x1="${plot.left}" y1="${y.toFixed(1)}" x2="${plot.left + plot.width}" y2="${y.toFixed(1)}" />`;
+        })
+        .join('');
+      const paths = series
+        .map((item, index) => {
+          const path = sectorChartPath(item?.points, plot, yMin, yMax);
+          if (!path) return '';
+          const classes = [
+            'sector-chart-line',
+            `series-${index % 12}`,
+            item?.degraded ? 'degraded' : '',
+            toneClass(item?.tone)
+          ].filter(Boolean).join(' ');
+          return `<path class="${classes}" d="${path}" />`;
+        })
+        .join('');
+      const trafficPaths = series
+        .map((item, index) => sectorChartTrafficPaths(item?.points, item?.trafficIndexes, plot, yMin, yMax)
+          .map((path) => `<path class="sector-chart-traffic-line series-${index % 12}" d="${path}" />`)
+          .join(''))
+        .join('');
+      const trafficMarkers = series
+        .map((item, index) => sectorChartTrafficMarkers(item?.points, item?.trafficIndexes, plot, yMin, yMax)
+          .map((point) => `<circle class="sector-chart-traffic-marker series-${index % 12}" cx="${point.x}" cy="${point.y}" r="3.2"><title>traffic within 1s</title></circle>`)
+          .join(''))
+        .join('');
+      const legend = series.length
+        ? `<div class="sector-chart-legend">${series.map((item, index) => `
+            <span class="sector-chart-legend-item">
+              <span class="sector-chart-swatch series-${index % 12} ${item?.degraded ? 'degraded' : ''}"></span>
+              <span>${escapeHtml(item?.label || `Lap ${index + 1}`)}</span>
+            </span>`).join('')}</div>`
+        : '';
+      const noteHtml = notes.length
+        ? `<div class="sector-chart-note">${escapeHtml(notes.join(' | '))}</div>`
+        : '';
+      const yTickHtml = yTicks
+        .map((tick) => {
+          const y = plot.top + (1 - sectorChartNormalizeY(tick?.value, yMin, yMax)) * plot.height;
+          return `<text class="sector-chart-tick" x="8" y="${(y + 4).toFixed(1)}">${escapeHtml(tick?.label || formatNumber(Number(tick?.value), 1))}</text>`;
+        })
+        .join('');
+
+      return `
+        <section class="metric-section sector-chart-section">
+          <div class="metric-section-title">${escapeHtml(section?.title || 'Sector shape')}</div>
+          <div class="sector-chart-panel">
+            <svg class="sector-chart-svg" viewBox="0 0 ${viewWidth} ${viewHeight}" role="img" aria-label="${escapeAttribute(section?.title || 'Sector shape chart')}">
+              <text class="sector-chart-axis-label" x="${plot.left}" y="10">${escapeHtml(section?.yAxisLabel || 'projected L/lap')}</text>
+              <text class="sector-chart-axis-label" x="${plot.left}" y="${viewHeight - 8}">lap distance</text>
+              ${yTickHtml}
+              <text class="sector-chart-tick" x="${plot.left}" y="${plot.top + plot.height + 16}">start</text>
+              <text class="sector-chart-tick" x="${plot.left + plot.width - 30}" y="${plot.top + plot.height + 16}">finish</text>
+              ${gridLines}
+              <rect class="sector-chart-frame" x="${plot.left}" y="${plot.top}" width="${plot.width}" height="${plot.height}" />
+              ${paths}
+              ${trafficPaths}
+              ${trafficMarkers}
+            </svg>
+            ${legend}
+            ${noteHtml}
+          </div>
+        </section>`;
+    }
+
+    function sectorChartPath(points, plot, yMin, yMax) {
+      const items = Array.isArray(points) ? points : [];
+      const commands = items.map((point, index) => {
+        const svgPoint = sectorChartSvgPoint(point, plot, yMin, yMax);
+        return `${index === 0 ? 'M' : 'L'} ${svgPoint.x} ${svgPoint.y}`;
+      });
+      return commands.length >= 2 ? commands.join(' ') : '';
+    }
+
+    function sectorChartTrafficPaths(points, trafficIndexes, plot, yMin, yMax) {
+      const items = Array.isArray(points) ? points : [];
+      const traffic = sectorChartIndexSet(trafficIndexes);
+      const segments = [];
+      for (let index = 1; index < items.length; index += 1) {
+        const sectorIndex = Number(items[index]?.sectorIndex);
+        if (!Number.isFinite(sectorIndex) || !traffic.has(sectorIndex)) continue;
+        const start = sectorChartSvgPoint(items[index - 1], plot, yMin, yMax);
+        const end = sectorChartSvgPoint(items[index], plot, yMin, yMax);
+        segments.push(`M ${start.x} ${start.y} L ${end.x} ${end.y}`);
+      }
+      return segments;
+    }
+
+    function sectorChartTrafficMarkers(points, trafficIndexes, plot, yMin, yMax) {
+      const items = Array.isArray(points) ? points : [];
+      const traffic = sectorChartIndexSet(trafficIndexes);
+      return items
+        .filter((point) => traffic.has(Number(point?.sectorIndex)))
+        .map((point) => sectorChartSvgPoint(point, plot, yMin, yMax));
+    }
+
+    function sectorChartIndexSet(indexes) {
+      return new Set((Array.isArray(indexes) ? indexes : [])
+        .map((value) => Number(value))
+        .filter((value) => Number.isFinite(value)));
+    }
+
+    function sectorChartSvgPoint(point, plot, yMin, yMax) {
+      const x = plot.left + clampUnit(point?.x) * plot.width;
+      const y = plot.top + (1 - sectorChartNormalizeY(point?.y, yMin, yMax)) * plot.height;
+      return { x: x.toFixed(1), y: y.toFixed(1) };
+    }
+
+    function sectorChartNormalizeY(value, yMin, yMax) {
+      const numeric = Number(value);
+      if (!Number.isFinite(numeric) || yMax <= yMin) return 0;
+      return clampUnit((numeric - yMin) / (yMax - yMin));
+    }
+
+    function clampUnit(value) {
+      const numeric = Number(value);
+      return Number.isFinite(numeric) ? Math.max(0, Math.min(1, numeric)) : 0;
+    }
+
     async function fetchOverlayModel(overlayId) {
-      const response = await fetch(apiPath(`/api/overlay-model/${encodeURIComponent(overlayId)}`), { cache: 'no-store' });
+      if (pitWallEmbedded && typeof window.parent.TmrPitWallModel === 'function') {
+        pitWallPanelBatch = window.parent.TmrPitWallModel(pitWallPanelId);
+        return pitWallPanelBatch.model;
+      }
+
+      const url = new URL(apiPath(`/api/overlay-model/${encodeURIComponent(overlayId)}`), browserPageUrl);
+      if (pitWallPanelId) url.searchParams.set('pitWallPanel', pitWallPanelId);
+      const requestPath = url.pathname + url.search;
+      const response = await fetch(requestPath, { cache: 'no-store' });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const payload = await response.json();
-      return payload.model || null;
+      const model = payload.model || null;
+      if (pitWallEmbedded) publishPitWallPanelState(model);
+      return model;
+    }
+
+    function fitPitWallPanel() {
+      const sourceWidth = Math.max(overlayEl.offsetWidth, overlayEl.scrollWidth);
+      const sourceHeight = Math.max(overlayEl.offsetHeight, overlayEl.scrollHeight);
+      if (sourceWidth > 0 && sourceHeight > 0) {
+        const fit = Math.min(window.innerWidth / sourceWidth, window.innerHeight / sourceHeight);
+        if (fit > 0) overlayEl.style.zoom = String(Math.min(2, fit));
+      }
+    }
+
+    function publishPitWallPanelState(model, error = null, duration = null) {
+      const visible = model != null && model.shouldRender !== false && !error;
+      const bounds = pitWallPanelBatch?.captureDiagnostics ? overlayEl.getBoundingClientRect() : null;
+      window.parent.postMessage({
+        type: 'tmr-pit-wall-panel',
+        panel: pitWallPanelId,
+        visible,
+        status: error ? 'Panel unavailable' : model?.status || 'Waiting for telemetry',
+        diagnostics: bounds ? {
+          generatedAtUtc: pitWallPanelBatch.generatedAtUtc,
+          visible, contentWidth: Math.round(bounds.width), contentHeight: Math.round(bounds.height),
+          renderMilliseconds: duration, error: error?.name
+        } : null
+      }, browserPageUrl.origin);
     }
 
     function postBrowserSourceEvent(eventName, model = null, error = null) {
+      if (pitWallEmbedded) return;
       const eventKey = [
         eventName,
         page.id,
@@ -410,7 +626,7 @@
         overlayId: page.id || 'unknown',
         clientId: browserSourceClientId.id,
         clientKind: browserSourceClientId.kind,
-        sourceUrl: `${window.location.pathname}${window.location.search}`,
+        sourceUrl: browserPageUrl.pathname + browserPageUrl.search,
         shouldRender: model ? model.shouldRender !== false : null,
         status: model?.status || null,
         error: error?.message || null
@@ -451,9 +667,11 @@
       const metrics = Array.isArray(model.metrics) ? model.metrics : [];
       const metricSections = Array.isArray(model.metricSections) ? model.metricSections : [];
       const gridSections = Array.isArray(model.gridSections) ? model.gridSections : [];
+      const chartSections = Array.isArray(model.chartSections) ? model.chartSections : [];
       const rows = Array.isArray(model.rows) ? model.rows : [];
       const metricSectionHtml = metricSections.map(metricSection).join('');
       const sectionHtml = gridSections.map(gridSection).join('');
+      const chartHtml = chartSections.map(chartSection).join('');
       contentEl.hidden = false;
       if (model.bodyKind === 'summary-table') {
         const summary = metrics.length
@@ -471,8 +689,12 @@
         const metricsHtml = metrics.length && !metricSectionHtml
           ? `<div class="metric-list">${metrics.map(metricRow).join('')}</div>`
           : '';
-        contentEl.innerHTML = metricsHtml || metricSectionHtml || sectionHtml
-          ? `${metricsHtml}${metricSectionHtml}${sectionHtml}`
+        const primaryHtml = `${metricsHtml}${metricSectionHtml}${sectionHtml}`;
+        const bodyHtml = primaryHtml && chartHtml
+          ? `<div class="fuel-workbench-layout"><div class="fuel-workbench-table">${primaryHtml}</div><div class="fuel-workbench-charts">${chartHtml}</div></div>`
+          : `${primaryHtml}${chartHtml}`;
+        contentEl.innerHTML = bodyHtml
+          ? bodyHtml
           : '';
       } else {
         const headers = displayModelHeaders(model);
@@ -491,6 +713,8 @@
     function updateOverlayRuntimeClasses(model) {
       if (!overlayEl) return;
       overlayEl.classList.toggle('fuel-non-race', isFuelNonRaceModel(model));
+      overlayEl.classList.toggle('laps-workbench', isFuelLapsWorkbenchModel(model));
+      overlayEl.classList.toggle('fuel-v2-comparison', isFuelV2ComparisonModel(model));
       if (model?.overlayId === 'fuel-calculator') {
         overlayEl.style.setProperty('--fuel-content-height', `${fuelContentHeightForModel(model)}px`);
       } else {
@@ -609,12 +833,32 @@
     }
 
     function fuelContentHeightForModel(model) {
-      const sections = Array.isArray(model?.metricSections)
+      const metricSections = Array.isArray(model?.metricSections)
         ? model.metricSections.filter((section) => Array.isArray(section?.rows) && section.rows.length > 0)
         : [];
-      const rowCount = sections.reduce((total, section) => total + section.rows.length, 0);
-      const sectionCount = sections.length;
-      let height = fuelContentHeight(rowCount, sectionCount);
+      const gridSections = Array.isArray(model?.gridSections)
+        ? model.gridSections.filter((section) => Array.isArray(section?.rows) && section.rows.length > 0)
+        : [];
+      const chartSections = Array.isArray(model?.chartSections)
+        ? model.chartSections.filter((section) => Array.isArray(section?.series) && section.series.length > 0)
+        : [];
+      const metricRowCount = metricSections.reduce((total, section) => total + section.rows.length, 0);
+      const gridRowCount = gridSections.reduce((total, section) => total + section.rows.length + 1, 0);
+      const rowCount = metricRowCount + gridRowCount;
+      const sectionCount = metricSections.length + gridSections.length;
+      let height = fuelContentHeight(rowCount, sectionCount, {
+        clampToDefault: !isFuelLapsWorkbenchModel(model)
+      });
+      if (chartSections.length > 0) {
+        height += chartSections.reduce((total, section) => total + fuelChartSectionHeight(section), 0)
+          + chartSections.length * 10;
+        if (rowCount > 0) {
+          const chartStackHeight = fuelChartStackHeight(chartSections);
+          height = Math.max(
+            fuelContentHeight(rowCount, sectionCount, { clampToDefault: !isFuelLapsWorkbenchModel(model) }),
+            chartStackHeight);
+        }
+      }
       const hasHeader = Array.isArray(model?.headerItems)
         && model.headerItems.some((item) => String(item?.value || '').trim());
       if (!hasHeader) {
@@ -623,7 +867,51 @@
           height - metricGeometryNumber('headerChromeHeight', 38));
       }
 
-      return height;
+      return isFuelLapsWorkbenchModel(model)
+        ? Math.max(height, 540)
+        : height;
+    }
+
+    function fuelChartSectionHeight(section) {
+      const height = Number(section?.height);
+      return Number.isFinite(height) && height > 0 ? Math.round(height) : 310;
+    }
+
+    function fuelChartStackHeight(sections) {
+      return metricGeometryNumber('headerChromeHeight', 38)
+        + metricGeometryNumber('fuelContentVerticalPadding', 26)
+        + sections.reduce((total, section) => total + fuelChartSectionHeight(section), 0)
+        + Math.max(0, sections.length - 1) * 10
+        + metricGeometryNumber('collapsedFooterReserveHeight', 8);
+    }
+
+    function isFuelLapsWorkbenchModel(model) {
+      if (model?.overlayId !== 'fuel-calculator') {
+        return false;
+      }
+
+      const status = String(model?.status || '').trim().toLowerCase();
+      return status === 'laps workbench'
+        || status === 'fuel/lap workbench'
+        || status === 'fuel/range workbench'
+        || status === 'fuel/target usage workbench'
+        || status === 'fuel/plan workbench'
+        || status === 'fuel/stint targets workbench'
+        || status === 'fuel/stint sequence workbench'
+        || status === 'fuel/model readiness workbench'
+        || status === 'fuel/pit request workbench'
+        || status === 'fuel/sector burn workbench';
+    }
+
+    function isFuelV2ComparisonModel(model) {
+      if (model?.overlayId !== 'fuel-calculator') return false;
+      const metricSections = Array.isArray(model?.metricSections) ? model.metricSections : [];
+      const hasV2ComparisonColumns = metricSections.some((section) =>
+        Array.isArray(section?.rows)
+        && section.rows.some((row) => Array.isArray(row?.segments) && row.segments.length >= 7));
+      return hasV2ComparisonColumns
+        || ['fuel/stint sequence workbench', 'fuel/model readiness workbench']
+          .includes(String(model?.status || '').trim().toLowerCase());
     }
 
     function gapPanelSizeForModel(model) {
@@ -633,19 +921,25 @@
       return { width: 620, height: 275 };
     }
 
-    function fuelContentHeight(rowCount, sectionCount) {
+    function fuelContentHeight(rowCount, sectionCount, options = {}) {
       const minimumHeight = metricGeometryNumber('minimumFuelCalculatorHeight', 126);
       if (rowCount <= 0 || sectionCount <= 0) return minimumHeight;
       const rowGaps = Math.max(0, rowCount - sectionCount) * metricGeometryNumber('rowGap', 5);
       const sectionGaps = Math.max(0, sectionCount - 1) * metricGeometryNumber('sectionGap', 8);
+      const segmentedRowHeight = options?.clampToDefault === false
+        ? 43
+        : metricGeometryNumber('segmentedRowHeight', 35);
       const height = metricGeometryNumber('headerChromeHeight', 38)
         + metricGeometryNumber('fuelContentVerticalPadding', 26)
         + sectionCount * metricGeometryNumber('fuelSectionTitleReserveHeight', 14)
-        + rowCount * metricGeometryNumber('segmentedRowHeight', 35)
+        + rowCount * segmentedRowHeight
         + rowGaps
         + sectionGaps
         + metricGeometryNumber('collapsedFooterReserveHeight', 8);
-      return Math.max(minimumHeight, Math.min(315, height));
+      const maximumHeight = numberOr(overlaySizesGeometry?.fuelCalculatorHeight, 315);
+      return Math.max(
+        minimumHeight,
+        options?.clampToDefault === false ? height : Math.min(maximumHeight, height));
     }
 
     function renderHeaderItems(model, fallbackStatus) {
@@ -684,8 +978,10 @@
 
     function renderFooterSource(model) {
       if (!sourceEl) return;
-      sourceEl.textContent = '';
-      sourceEl.hidden = true;
+      const items = Array.isArray(model?.footerItems) ? model.footerItems : [];
+      const text = items.map((item) => String(item?.value || '').trim()).filter(Boolean).join('  |  ');
+      sourceEl.textContent = text;
+      sourceEl.hidden = !text;
     }
 
     function clearFooterSource() {
@@ -856,6 +1152,7 @@
         ctx.restore();
 
         const latest = pointsForSeries[pointsForSeries.length - 1];
+        if (!gapPointInScale(scale, maxGapSeconds, latest)) return;
         const latestPoint = gapPoint(graph, scale, plot, maxGapSeconds, latest.axisSeconds, latest.gapSeconds);
         labels.push({
           text: item?.isClassLeader ? 'P1' : Number.isFinite(item?.classPosition) ? `P${item.classPosition}` : `#${item?.carIdx ?? '--'}`,
@@ -939,13 +1236,21 @@
     function drawGapSeriesSegments(ctx, graph, scale, plot, maxGapSeconds, points) {
       let segment = [];
       for (const point of points) {
-        if (point.startsSegment === true && segment.length > 0) {
+        const inScale = gapPointInScale(scale, maxGapSeconds, point);
+        if ((!inScale || point.startsSegment === true) && segment.length > 0) {
           drawGapSegment(ctx, segment);
           segment = [];
         }
-        segment.push(gapPoint(graph, scale, plot, maxGapSeconds, point.axisSeconds, point.gapSeconds));
+        if (inScale) segment.push(gapPoint(graph, scale, plot, maxGapSeconds, point.axisSeconds, point.gapSeconds));
       }
       drawGapSegment(ctx, segment);
+    }
+
+    function gapPointInScale(scale, maximum, point) {
+      if (scale?.isFocusRelative !== true) return point.gapSeconds <= maximum;
+      const delta = point.gapSeconds - referenceGapAt(scale.referencePoints || [], point.axisSeconds);
+      return delta >= -Math.max(1, numberOr(scale.aheadSeconds, 1))
+        && delta <= Math.max(1, numberOr(scale.behindSeconds, 1));
     }
 
     function drawGapSegment(ctx, segment) {
@@ -1759,8 +2064,15 @@
           await module.beforeRefresh();
         }
 
+        const start = pitWallPanelBatch?.captureDiagnostics ? performance.now() : null;
         render();
+        if (pitWallEmbedded) {
+          fitPitWallPanel();
+          if (pitWallPanelBatch) publishPitWallPanelState(pitWallPanelBatch.model, null,
+            start === null ? null : performance.now() - start);
+        }
       } catch (error) {
+        if (pitWallEmbedded) publishPitWallPanelState(null, error);
         postBrowserSourceEvent('model-error', null, error);
         if (module?.renderOffline) {
           module.renderOffline(error);
@@ -1775,7 +2087,13 @@
 
     const module = browserOverlay.module;
     postBrowserSourceEvent('page-loaded');
-    if (module?.start) {
+    if (pitWallEmbedded) {
+      async function refreshWorkspacePanel() {
+        await refresh();
+        setTimeout(refreshWorkspacePanel, Math.max(100, page.refreshIntervalMilliseconds || 250));
+      }
+      refreshWorkspacePanel();
+    } else if (module?.start) {
       module.start({ refresh });
     } else {
       refresh();

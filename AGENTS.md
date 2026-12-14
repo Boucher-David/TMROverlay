@@ -7,10 +7,10 @@ Start here when continuing work in this repo.
 - Windows tray application in `src/TmrOverlay.App/`
 - Platform-neutral settings, history, live telemetry, fuel, overlay metadata, and post-race analysis models in `src/TmrOverlay.Core/`
 - Deprecated tracked local macOS harness in `local-mac/TmrOverlayMac/` for secondary mock-telemetry and legacy native-shell scaffolding; it is not a V1 parity, screenshot, or release gate
-- Startup surface: fixed-size settings app window; driving/support overlays are opt-in from settings and default hidden
-- Settings panel owns overlay visibility, scale/custom size, content/header/footer session gates where relevant, shared font/units, and support capture/diagnostics controls; future product surfaces such as Overlay Bridge and post-race analysis should not be exposed as ordinary overlay tabs without a product pass
+- Startup surface: browser-based Pit Wall on localhost, with configurable race panels, saved layouts, units, capture, and LAN debugging
+- The optional Legacy Desktop Workspace owns native overlay visibility and remaining Windows settings, including per-overlay content/header/footer gates. The Windows tray owns collector lifecycle, updates, and diagnostics actions.
 - iRacing ingestion through `irsdkSharp`
-- Default-on localhost routes for supported OBS overlays; future Overlay Bridge work remains separate from localhost
+- Default-on localhost routes for Pit Wall and supported OBS overlays. Team Bridge remains separate from localhost.
 - Raw capture pipeline that writes:
   - `capture-manifest.json`
   - `telemetry-schema.json`
@@ -26,6 +26,7 @@ Start here when continuing work in this repo.
 - `skills/tmr-overlay-hot-start/SKILL.md`
 - `skills/tmr-overlay-validation/SKILL.md`
 - `docs/model-v2-future-branches.md`
+- `docs/iracing-2026-release-note-audit.md`
 - `skills/tmr-overlay-context/references/current-state.md`
 - `skills/tmr-overlay-context/references/fuel-overlay-context.md`
 - `skills/tmr-overlay-context/references/overlay-research.md`
@@ -40,6 +41,7 @@ Start here when continuing work in this repo.
 
 - Preserve the collector-first architecture unless there is a strong reason to change it.
 - Keep Windows as the production/iRacing runtime, browser review as the primary local development surface, and localhost as the OBS route surface.
+- Before developing iRacing telemetry, session-info, pit-service, race-control, ruleset, replay, or schema behavior, review the current [iRacing Release Notes](https://support.iracing.com/support/solutions/31000076778). Identify any relevant SDK/API or session-data change, compare it with the tracked SDK availability corpus and raw-capture schema, and record either the required contract work or an explicit no-impact finding. Do not assume a previously known SDK field/ruleset remains current.
 - The mac harness under `local-mac/TmrOverlayMac/` is tracked source but deprecated secondary scaffolding. Keep it buildable when touched, but do not treat it as a product parity target or screenshot authority.
 - If you change the raw capture format, update `docs/capture-format.md` and `README.md` in the same pass.
 - Prefer shared Core models/read services, descriptor-driven overlay options, and `OverlayTheme` tokens over one-off UI contracts.

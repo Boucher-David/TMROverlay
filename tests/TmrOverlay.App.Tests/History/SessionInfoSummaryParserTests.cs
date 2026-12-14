@@ -6,6 +6,73 @@ namespace TmrOverlay.App.Tests.History;
 public sealed class SessionInfoSummaryParserTests
 {
     [Fact]
+    public void Parse_ReadsPublicDriverControlRuleSetFromWeekendInfo()
+    {
+        var context = SessionInfoSummaryParser.Parse("""
+WeekendInfo:
+ DCRuleSet: IMSA
+""");
+
+        Assert.Equal("IMSA", context.Session.DCRuleSet);
+    }
+
+    [Fact]
+    public void Parse_ReadsDriverAndSelectedClassFuelCapacityRules()
+    {
+        var context = SessionInfoSummaryParser.Parse("""
+DriverInfo:
+ DriverCarIdx: 10
+ DriverCarFuelMaxLtr: 75.000
+ DriverCarMaxFuelPct: 0.800
+ Drivers:
+ - CarIdx: 10
+   IsSpectator: 0
+   CarClassMaxFuelPct: 0.800 %
+ - CarIdx: 12
+   CarClassMaxFuelPct: 0.680 %
+""");
+
+        Assert.Equal(75d, context.Car.DriverCarFuelMaxLiters);
+        Assert.Equal(10, context.DriverCarIdx);
+        Assert.Equal(false, Assert.Single(context.Drivers, driver => driver.CarIdx == 10).IsSpectator);
+        Assert.Equal(0.8d, context.FuelCapacityRules.DriverCarMaxFuelPercent);
+        Assert.Equal(0.8d, context.FuelCapacityRules.CarClassMaxFuelPercent);
+    }
+
+    [Fact]
+    public void Parse_DoesNotUseFirstDriverClassCapWhenDriverCarIndexIsMissing()
+    {
+        var context = SessionInfoSummaryParser.Parse("""
+DriverInfo:
+ DriverCarFuelMaxLtr: 75.000
+ DriverCarMaxFuelPct: 0.800
+ Drivers:
+ - CarIdx: 10
+   CarClassMaxFuelPct: 0.680 %
+""");
+
+        Assert.Equal(0.8d, context.FuelCapacityRules.DriverCarMaxFuelPercent);
+        Assert.Null(context.FuelCapacityRules.CarClassMaxFuelPercent);
+    }
+
+    [Fact]
+    public void Parse_DoesNotUseAnotherClassCapWhenDriverCarIndexHasNoMatch()
+    {
+        var context = SessionInfoSummaryParser.Parse("""
+DriverInfo:
+ DriverCarIdx: 99
+ DriverCarFuelMaxLtr: 75.000
+ Drivers:
+ - CarIdx: 10
+   CarClassMaxFuelPct: 0.680 %
+ - CarIdx: 12
+   CarClassMaxFuelPct: 0.800 %
+""");
+
+        Assert.Null(context.FuelCapacityRules.CarClassMaxFuelPercent);
+    }
+
+    [Fact]
     public void Parse_SelectsCurrentSessionResultsPositions()
     {
         var context = SessionInfoSummaryParser.Parse("""
@@ -86,6 +153,43 @@ DriverInfo:
                 Assert.Equal(12, row.CarIdx);
                 Assert.Equal(4.5d, row.TimeSeconds!.Value);
             });
+    }
+
+    [Fact]
+    public void Parse_KeepsSessionAndScoringWhenQuotedDriverNamesContainCapturedControlCharacters()
+    {
+        var sessionText = """
+SessionInfo:
+ CurrentSessionNum: 0
+ Sessions:
+ - SessionNum: 0
+   SessionType: Practice
+   SessionTrackRubberState: "moderately low usage"
+   ResultsPositions:
+   - Position: 1
+     ClassPosition: 0
+     CarIdx: 13
+     LapsComplete: 4
+DriverInfo:
+ DriverCarIdx: 13
+ Drivers:
+ - CarIdx: 13
+   UserName: "Synthetic USER-CONTROL Driver"
+   AbbrevName: "ABBREV-CONTROL Driver"
+   TeamName: "Example TEAM-CONTROL Team"
+   CarClassID: 4098
+""".Replace("USER-CONTROL", "\u009A", StringComparison.Ordinal)
+            .Replace("ABBREV-CONTROL", "\u0082", StringComparison.Ordinal)
+            .Replace("TEAM-CONTROL", "\u0087", StringComparison.Ordinal);
+
+        var context = SessionInfoSummaryParser.Parse(sessionText);
+
+        Assert.Equal("Practice", context.Session.SessionType);
+        Assert.Equal("moderately low usage", context.Conditions.SessionTrackRubberState);
+        var result = Assert.Single(context.ResultPositions);
+        Assert.Equal(13, result.CarIdx);
+        Assert.Equal(4, result.LapsComplete);
+        Assert.Equal(4098, Assert.Single(context.Drivers).CarClassId);
     }
 
     [Fact]

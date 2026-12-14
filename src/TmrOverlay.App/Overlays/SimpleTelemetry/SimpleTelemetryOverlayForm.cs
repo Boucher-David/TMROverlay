@@ -436,9 +436,8 @@ internal sealed class SimpleTelemetryOverlayForm : PersistentOverlayForm, IUnitS
         LiveTelemetrySnapshot snapshot,
         OverlayChromeFooterMode footerMode)
     {
-        var timeRemaining = OverlayChromeSettings.ShowHeaderTimeRemaining(_settings, snapshot)
-            ? OverlayHeaderTimeFormatter.FormatTimeRemaining(snapshot)
-            : null;
+        var timeRemaining = OverlayTimingChrome.HeaderText(_settings, snapshot, _unitSystem);
+        var footer = OverlayTimingChrome.FooterItems(_settings, snapshot, _unitSystem);
         var status = string.Equals(_definition.Id, PitServiceOverlayDefinition.Definition.Id, StringComparison.Ordinal)
             ? PitServiceOverlayViewModel.HeaderStatus(viewModel.Status)
             : viewModel.Status;
@@ -446,8 +445,8 @@ internal sealed class SimpleTelemetryOverlayForm : PersistentOverlayForm, IUnitS
             viewModel.Title,
             status,
             ChromeTone(viewModel.Tone),
-            viewModel.Source,
-            footerMode,
+            footer.Count > 0 ? OverlayTimingChrome.FooterText(footer) : viewModel.Source,
+            footer.Count > 0 ? OverlayChromeFooterMode.Always : footerMode,
             TimeRemaining: timeRemaining);
     }
 

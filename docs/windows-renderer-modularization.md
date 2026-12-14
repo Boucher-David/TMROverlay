@@ -1,0 +1,30 @@
+# Windows renderer modularization
+
+The shared design contract is already in place. The next step is to put native presentation code beside the overlay or Settings page it serves. A contributor changing an input trace should be able to start in `Overlays/InputState` and find its view model, Windows layout, and painter there. A contributor changing a shared font, dimension, or color starts in the existing design contracts. [Repository map](repo-surface.md) · [Design and behavior contracts](overlay-logic.md)
+
+The first development slice now has separate owners for the [native Input renderer](../src/TmrOverlay.App/Overlays/InputState/InputStateNativeRenderer.cs) and [Settings → General](../src/TmrOverlay.App/Overlays/SettingsPanel/DesignV2SettingsSurface.General.cs). The Settings shell keeps control lifetime. A Support status refresh repaints without replacing controls unless the capture, map, or LAN controls need to change.
+
+## Where the code should live
+
+| Owner | Responsibility |
+| --- | --- |
+| Windows overlay shell | Form lifecycle, refresh cadence, DPI transform, visibility and fade, click-through, window chrome, and the diagnostics entry point. |
+| Each overlay folder | Map normalized state into what the overlay displays. Own native feature layout and painting. Give stateful features their own state and reset rules. |
+| Shared native presentation code | Drawing and measurement primitives that have multiple real consumers, such as table cells and clipping. |
+| Settings shell and pages | The shell owns tab routing and dynamic-control lifecycle. Each page owns its control construction and drawing. |
+| Core and shared contracts | Core owns renderer-independent calculations. The geometry contract owns measured dimensions and evidence. Theme tokens own shared colors and typography. |
+
+## Implementation sequence
+
+1. **Extract Input / Car State.** Move its native body mapping, graph and rail layout, and painting into `Overlays/InputState`. Keep using `InputStateRenderModelBuilder`, which already supplies native and browser paths. Once the extraction passes, have painting and diagnostic geometry consume the same graph and rail rectangles. Input has a bounded surface, exercises both local telemetry and native drawing, and can establish the pattern for the other overlays. [Native input mapping](../src/TmrOverlay.App/Overlays/DesignV2/DesignV2LiveOverlayForm.cs#L1047) · [Input scenarios](../tools/validation/overlay-scenario-contract.json)
+2. **Extract Settings → General in parallel.** Move the units, session preview, and update controls together with their page painter. Preserve navigation and control disposal in the Settings shell. Keep the page on `DesignV2SettingsLayout`; use the existing units, preview, and update-state fixtures. General gives the Settings migration a real page while Support and its live diagnostics are being exercised on Windows. [Settings surface](../src/TmrOverlay.App/Overlays/SettingsPanel/DesignV2SettingsSurface.cs) · [Settings behavior](settings-overlay-logic.md)
+3. **Move Relative and Standings, then the stateful overlays.** Relative and Standings can share native table measurement and drawing while owning their own row selection and presentation. Next, give Gap to Leader a testable timeline and reset boundary, then move its graph layout and drawing. Check reconnect, focus-car changes, and pit windows before consolidating any timeline behavior with the browser implementation. Apply the proven split to the remaining overlays in feature-sized changes. [Native rendering](../src/TmrOverlay.App/Overlays/DesignV2/DesignV2LiveOverlayForm.cs) · [Gap state tests](../tests/TmrOverlay.App.Tests/Overlays/DesignV2GapHistoryTests.cs)
+4. **Retire the old Settings scaffolding once its callers are accounted for.** Trace screenshot navigation, Support actions, settings saves, close, and update handoff before removing the hidden WinForms tabs. Check for remaining references to the old tab builders and document the new entry points in the repository map. [Settings form](../src/TmrOverlay.App/Overlays/SettingsPanel/SettingsOverlayForm.cs)
+
+## How to verify a slice
+
+- **Compare one before and after on Windows.** Use the same fixture, settings, DPI, and viewport. For Input, compare graph-only, rail-only, both, waiting, no content, and minimum scale. Verify text and data, measured bounds, and whether the window renders. Keep the matching browser-review and localhost/OBS cases in the existing screenshot gates. [Screenshot evidence](overlay-evidence-contract-testing.md) · [Scenario matrix](../tools/validation/overlay-scenario-contract.json)
+- **Move evidence with the code.** The Windows screenshot harness reflects the native form’s `_model`, and a static verifier reads the form’s source path. Keep the diagnostics entry point intact during the first move. Update harness access and source probes when their responsibilities move, then verify the same manifest fields and assertions. [Windows harness](../tools/TmrOverlay.WindowsScreenshots/Program.cs) · [Screenshot validator](../tools/validate_overlay_screenshots.py)
+- **Use live debugging to find a case, then replay it.** In Windows, change input, lose and regain local focus, and reconnect. The LAN page can correlate the raw SDK tick with normalized input, browser display state, native window state, and refresh/paint timings. Save a repeatable capture window and replay it on both builds. Capture actual native pixels with the Windows harness or a desktop crop when diagnosing a visual discrepancy. Real-data Input transitions remain a gap in the scenario matrix. [LAN debugging](live-debug-link.md) · [Runtime replay](browser-capture-replay.md#runtime-replay-provider)
+
+Start the extraction from an integrated, buildable baseline with the current Fuel and Bridge work. Each slice is ready to merge when its folder is the obvious place to find the feature, its before-and-after evidence agrees, and the next overlay can reuse the same ownership pattern. Track intentional changes in behavior as separate commits with their own evidence.

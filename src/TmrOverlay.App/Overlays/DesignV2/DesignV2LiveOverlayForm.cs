@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using Microsoft.Extensions.Logging;
 using TmrOverlay.App.Overlays;
+using TmrOverlay.App.OverlayBridge;
 using TmrOverlay.App.History;
 using TmrOverlay.App.Overlays.Abstractions;
 using TmrOverlay.App.Overlays.CarRadar;
@@ -28,7 +29,8 @@ using TmrOverlay.Core.Settings;
 using TmrOverlay.Core.Telemetry.Live;
 using TmrOverlay.Core.TrackMaps;
 using FlagsGeometry = TmrOverlay.App.Overlays.OverlayGeometryContractValues.Flags;
-using InputGeometry = TmrOverlay.App.Overlays.OverlayGeometryContractValues.InputState;
+using TableGeometry = TmrOverlay.App.Overlays.OverlayGeometryContractValues.TableGeometry;
+using static TmrOverlay.App.Overlays.DesignV2.DesignV2RenderPrimitives;
 
 namespace TmrOverlay.App.Overlays.DesignV2;
 
@@ -68,10 +70,6 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
     private const float TableClassHeaderBandTop = 11f;
     private const float TableClassHeaderBandHeight = 24f;
     private const int MinimumColumnWidth = 24;
-    private const float InputGraphMinimumWidth = InputGeometry.GraphMinimumWidth;
-    private const float InputGraphRailGap = InputGeometry.GraphRailGap;
-    private const float InputRailMinimumWidth = InputGeometry.RailMinimumWidth;
-    private const float InputRailMaximumWidth = InputGeometry.RailMaximumWidth;
     private const float FlagOuterPadding = FlagsGeometry.OuterPadding;
     private const float FlagCellGap = FlagsGeometry.CellGap;
     private const float TrackSectorBoundaryTickLength = 17f;
@@ -152,8 +150,14 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
     private readonly DesignV2LiveOverlayKind _kind;
     private readonly OverlayDefinition _definition;
     private readonly ILiveTelemetrySource _liveTelemetrySource;
+    private readonly IOverlayBridgeFuelInputSource _overlayBridgeFuelInputSource;
     private readonly TrackMapStore _trackMapStore;
+    private readonly PitRejoinProjectionQueryService? _pitRejoinQuery;
     private readonly SessionHistoryQueryService _historyQueryService;
+    private readonly FuelV2OverlayOptions _fuelV2OverlayOptions;
+    private readonly FuelV2PitServiceTireHistoryQueryService? _fuelV2TireHistoryQueryService;
+    private readonly FuelV2HistoryNormalBurnQueryService? _fuelV2NormalHistoryQueryService;
+    private readonly FuelV2ModelReadinessQueryService? _fuelV2ModelReadinessQueryService;
     private readonly StreamChatOverlaySource _streamChatSource;
     private readonly AppPerformanceState _performanceState;
     private readonly ILogger _logger;
@@ -170,7 +174,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
     private readonly List<DesignV2GapLeaderChangeMarker> _gapLeaderChangeMarkers = [];
     private readonly Dictionary<int, DesignV2GapCarRenderState> _gapCarRenderStates = [];
     private readonly Dictionary<int, DesignV2GapDriverIdentity> _gapDriverIdentities = [];
-    private readonly List<InputStateTracePoint> _inputTrace = [];
+    private InputStateNativeRenderer? _inputStateRenderer;
     private readonly TrackMapRenderModelBuilder _trackMapRenderBuilder = new();
     private readonly Dictionary<int, double> _smoothedTrackMarkerProgress = new();
     private DesignV2OverlayModel _model;
@@ -187,9 +191,13 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
     private DateTimeOffset? _lastLoggedErrorAtUtc;
     private DateTimeOffset? _lastTrackMarkerSmoothingAtUtc;
     private DateTimeOffset _nextTrackMapReloadAtUtc = DateTimeOffset.MinValue;
-    private long? _lastGapSequence;
+    private readonly GapHistoryCursor _gapHistory = new();
+    private NativeGapPlotCache? _gapPlot;
     private CarRadarRenderModel _lastRadarRenderableModel = CarRadarRenderModel.Empty;
     private DateTimeOffset? _lastRadarFadeAtUtc;
+    private CarRadarPaintInput? _radarPaintInput;
+    private Size _appliedRegionSize;
+    private float _appliedRegionRadius;
     private double _radarSurfaceAlpha;
     private double? _latestGapAxisSeconds;
     private double? _gapTrendStartAxisSeconds;
@@ -199,9 +207,9 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
     private DesignV2GapReferenceContext? _lastGapReferenceContext;
     private int? _lastGapDriversSoFar;
     private int? _lastGapClassLeaderCarIdx;
-    private bool _settingsPreviewVisible;
     private bool _flagsManagedEnabled = true;
     private bool _flagsSettingsOverlayActive;
+    private bool _radarFixturePreviewVisible;
 
     public DesignV2LiveOverlayForm(
         DesignV2LiveOverlayKind kind,
@@ -215,14 +223,26 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         OverlaySettings settings,
         string fontFamily,
         string unitSystem,
-        Action saveSettings)
+        Action saveSettings,
+        FuelV2OverlayOptions? fuelV2OverlayOptions = null,
+        FuelV2PitServiceTireHistoryQueryService? fuelV2TireHistoryQueryService = null,
+        FuelV2HistoryNormalBurnQueryService? fuelV2NormalHistoryQueryService = null,
+        FuelV2ModelReadinessQueryService? fuelV2ModelReadinessQueryService = null,
+        IOverlayBridgeFuelInputSource? overlayBridgeFuelInputSource = null,
+        PitRejoinProjectionQueryService? pitRejoinQuery = null)
         : base(settings, saveSettings, definition.DefaultWidth, definition.DefaultHeight)
     {
         _kind = kind;
         _definition = definition;
         _liveTelemetrySource = liveTelemetrySource;
+        _overlayBridgeFuelInputSource = overlayBridgeFuelInputSource ?? OverlayBridgeUnavailableFuelInputSource.Instance;
         _trackMapStore = trackMapStore;
+        _pitRejoinQuery = pitRejoinQuery;
         _historyQueryService = historyQueryService;
+        _fuelV2OverlayOptions = fuelV2OverlayOptions ?? FuelV2OverlayOptions.Disabled;
+        _fuelV2TireHistoryQueryService = fuelV2TireHistoryQueryService;
+        _fuelV2NormalHistoryQueryService = fuelV2NormalHistoryQueryService;
+        _fuelV2ModelReadinessQueryService = fuelV2ModelReadinessQueryService;
         _streamChatSource = streamChatSource;
         _performanceState = performanceState;
         _logger = logger;
@@ -232,6 +252,10 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         _pitServiceBuilder = PitServiceOverlayViewModel.CreateStatefulBuilder();
         _sessionWeatherBuilder = SessionWeatherOverlayViewModel.CreateStatefulBuilder();
         _model = InitialModelFor(kind);
+        if (OwnsTelemetryVisibility)
+        {
+            SetLiveTelemetryAvailable(false, immediate: true);
+        }
 
         BackColor = UsesTransparentBackground(kind) ? TransparentColor : Color.Black;
         if (UsesTransparentBackground(kind))
@@ -265,20 +289,11 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
 
     }
 
-    public void SetSettingsPreviewVisible(bool previewVisible)
+    internal void SetRadarFixturePreviewVisible()
     {
-        if (_settingsPreviewVisible == previewVisible)
-        {
-            return;
-        }
-
-        _settingsPreviewVisible = previewVisible;
-        if (_kind == DesignV2LiveOverlayKind.CarRadar && previewVisible)
-        {
-            _radarSurfaceAlpha = 1d;
-            _lastRadarFadeAtUtc = null;
-        }
-
+        _radarFixturePreviewVisible = true;
+        _radarSurfaceAlpha = 1d;
+        _lastRadarFadeAtUtc = null;
         Invalidate();
     }
 
@@ -315,6 +330,30 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
     public string DiagnosticBodyKind => BodyName(_model.Body);
 
     public bool DiagnosticShouldRender => _model.ShouldRender;
+
+    internal bool OwnsTelemetryVisibility => _kind is DesignV2LiveOverlayKind.Relative or DesignV2LiveOverlayKind.GapToLeader;
+
+    internal int DiagnosticSurfaceWidth => VisibleClientSize().Width;
+
+    internal int DiagnosticSurfaceHeight => VisibleClientSize().Height;
+
+    internal int? DiagnosticAppliedRegionWidth => _appliedRegionSize.Width > 0 ? _appliedRegionSize.Width : null;
+
+    internal int? DiagnosticAppliedRegionHeight => _appliedRegionSize.Height > 0 ? _appliedRegionSize.Height : null;
+
+    internal int? DiagnosticStandingsHeaderOnlyHeight => _kind == DesignV2LiveOverlayKind.Standings
+        && IsStandingsChromeOnly(_model)
+        && _model is { ShowHeader: true, ShowFooter: false }
+            ? ScaleRenderLayoutDimension(StandingsOverlaySizing.ChromeOnlyClientHeight)
+            : null;
+
+    internal long? DiagnosticModelTelemetrySequence { get; private set; }
+
+    internal string? DiagnosticModelSourceId { get; private set; }
+
+    internal DateTimeOffset? DiagnosticModelBuiltAtUtc { get; private set; }
+
+    internal CarRadarPaintEvidence? DiagnosticRadarPaint { get; private set; }
 
     public bool? DiagnosticRadarShouldRender => _model.Body is DesignV2RadarBody radar
         ? radar.RenderModel.ShouldRender
@@ -422,6 +461,8 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         {
             _refreshTimer.Stop();
             _refreshTimer.Dispose();
+            _gapPlot?.Dispose();
+            _inputStateRenderer?.Dispose();
             Region?.Dispose();
         }
 
@@ -460,17 +501,43 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             return;
         }
 
-        if (ClientSize.Width <= 0 || ClientSize.Height <= 0)
+        var size = VisibleClientSize();
+        var radius = Math.Max(1f, OverlayCornerRadius * RenderScale());
+        if (size.Width <= 0 || size.Height <= 0 || (_appliedRegionSize == size && _appliedRegionRadius == radius))
         {
             return;
         }
 
         using var path = RoundedPath(
-            new RectangleF(0f, 0f, ClientSize.Width, ClientSize.Height),
-            Math.Max(1f, OverlayCornerRadius * RenderScale()));
+            new RectangleF(0f, 0f, size.Width, size.Height), radius);
         var oldRegion = Region;
         Region = new Region(path);
+        _appliedRegionSize = size;
+        _appliedRegionRadius = radius;
         oldRegion?.Dispose();
+    }
+
+    private Size VisibleClientSize() => _kind == DesignV2LiveOverlayKind.Standings
+        && IsStandingsChromeOnly(_model)
+            ? new Size(
+                Math.Min(ClientSize.Width, ScaleRenderLayoutDimension(StandingsOverlaySizing.ChromeOnlyWidth(
+                    RenderLayoutDimension(ClientSize.Width),
+                    _model.ShowHeader ? _model.HeaderText : null,
+                    _model.ShowFooter ? _model.RenderedFooterText : null))),
+                Math.Min(ClientSize.Height, ScaleRenderLayoutDimension(
+                    StandingsOverlaySizing.ChromeOnlyHeight(_model.ShowHeader, _model.ShowFooter))))
+            : ClientSize;
+
+    private static bool IsStandingsChromeOnly(DesignV2OverlayModel? model) =>
+        model is { ShouldRender: true, Body: DesignV2TableBody { Rows.Count: 0 } };
+
+    private Rectangle RenderSurfaceRectangle()
+    {
+        var bounds = RenderLayoutRectangle();
+        var visibleSize = VisibleClientSize();
+        bounds.Width = Math.Min(bounds.Width, RenderLayoutDimension(visibleSize.Width));
+        bounds.Height = Math.Min(bounds.Height, RenderLayoutDimension(visibleSize.Height));
+        return bounds;
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
@@ -503,7 +570,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             e.Graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
             e.Graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
             var renderScale = RenderScale();
-            var renderBounds = RenderLayoutRectangle();
+            var renderBounds = RenderSurfaceRectangle();
             var state = e.Graphics.Save();
             try
             {
@@ -523,6 +590,11 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             }
             succeeded = true;
         }
+        catch (Exception exception)
+        {
+            ReportOverlayError(exception, "paint");
+            throw;
+        }
         finally
         {
             _performanceState.RecordOperation($"overlay.{_definition.Id}.design_v2.paint", started, succeeded);
@@ -535,15 +607,34 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         var succeeded = false;
         try
         {
-            var snapshot = _liveTelemetrySource.Snapshot();
-            _model = BuildModel(snapshot, DateTimeOffset.UtcNow);
+            var snapshot = _kind == DesignV2LiveOverlayKind.InputState
+                ? _liveTelemetrySource.SnapshotWithInputTrace()
+                : _liveTelemetrySource.Snapshot();
+            var builtAtUtc = DateTimeOffset.UtcNow;
+            _model = BuildModel(snapshot, builtAtUtc);
+            DiagnosticModelTelemetrySequence = snapshot.Sequence;
+            DiagnosticModelSourceId = snapshot.SourceId;
+            DiagnosticModelBuiltAtUtc = builtAtUtc;
+            if (_kind == DesignV2LiveOverlayKind.CarRadar)
+            {
+                _radarPaintInput = snapshot.LatestSample is { } sample
+                    ? new CarRadarPaintInput(snapshot.SourceId, snapshot.Sequence, sample.SessionTick,
+                        sample.SessionInfoUpdate, sample.CarLeftRight, sample.PlayerCarIdx,
+                        snapshot.Models.Reference.FocusCarIdx)
+                    : null;
+            }
+            ApplyWindowRegion();
             ApplyModelVisibility(_model);
             Invalidate();
             succeeded = true;
         }
         catch (Exception exception)
         {
-            ReportOverlayError(exception);
+            ReportOverlayError(exception, "refresh");
+            DiagnosticModelTelemetrySequence = null;
+            DiagnosticModelSourceId = null;
+            DiagnosticModelBuiltAtUtc = null;
+            _radarPaintInput = null;
             _model = new DesignV2OverlayModel(
                 TitleFor(_kind),
                 "overlay error",
@@ -559,6 +650,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
                     ShowHeader = true
                 };
             }
+            ApplyWindowRegion();
             ApplyModelVisibility(_model);
             Invalidate();
         }
@@ -568,6 +660,8 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         }
     }
 
+    private InputStateNativeRenderer InputStateRenderer => _inputStateRenderer ??= new(_fontFamily);
+
     private DesignV2OverlayModel BuildModel(LiveTelemetrySnapshot snapshot, DateTimeOffset now)
     {
         snapshot = snapshot with { Models = snapshot.CompleteModels() };
@@ -576,9 +670,14 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             DesignV2LiveOverlayKind.Standings => BuildStandingsModel(snapshot, now),
             DesignV2LiveOverlayKind.Relative => BuildRelativeModel(snapshot, now),
             DesignV2LiveOverlayKind.FuelCalculator => BuildFuelModel(snapshot, now),
-            DesignV2LiveOverlayKind.SessionWeather => FromSimple(_sessionWeatherBuilder.Build(snapshot, now, _unitSystem, _settings)),
-            DesignV2LiveOverlayKind.PitService => FromSimple(_pitServiceBuilder.Build(snapshot, now, _unitSystem, _settings)),
-            DesignV2LiveOverlayKind.InputState => BuildInputModel(snapshot, now),
+            DesignV2LiveOverlayKind.SessionWeather => SimpleModelFrom(_sessionWeatherBuilder.Build(snapshot, now, _unitSystem, _settings)),
+            DesignV2LiveOverlayKind.PitService => SimpleModelFrom(_pitServiceBuilder.Build(
+                snapshot,
+                now,
+                _unitSystem,
+                _settings,
+                PitServiceFuelComparison.From(snapshot, now, LookupHistory, _fuelV2OverlayOptions.Enabled))),
+            DesignV2LiveOverlayKind.InputState => InputStateRenderer.BuildModel(snapshot, now, _unitSystem, _settings),
             DesignV2LiveOverlayKind.Flags => BuildFlagsModel(snapshot, now),
             DesignV2LiveOverlayKind.CarRadar => BuildRadarModel(snapshot, now),
             DesignV2LiveOverlayKind.GapToLeader => BuildGapModel(snapshot, now),
@@ -621,13 +720,14 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             };
         }
 
-        var headerText = BuildHeaderText(_settings, snapshot, HeaderStatusFor(_kind, model.Status));
+        var headerText = BuildHeaderText(_settings, snapshot, HeaderStatusFor(_kind, model.Status), _unitSystem);
         var showHeader = !string.IsNullOrWhiteSpace(headerText);
-        var showFooter = ShowFooterForSettings(_kind, _settings, snapshot);
+        var footer = OverlayTimingChrome.FooterItems(_settings, snapshot, _unitSystem);
         return model with
         {
             HeaderText = headerText,
-            ShowFooter = showFooter,
+            FooterItems = footer,
+            ShowFooter = footer.Count > 0,
             ShowHeader = showHeader
         };
     }
@@ -639,24 +739,12 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             : status;
     }
 
-    internal static string BuildHeaderText(OverlaySettings settings, LiveTelemetrySnapshot snapshot, string status)
-    {
-        var parts = new List<string>(2);
-        if (OverlayChromeSettings.ShowHeaderTimeRemaining(settings, snapshot))
-        {
-            var timeRemaining = OverlayHeaderTimeFormatter.FormatTimeRemaining(snapshot);
-            if (!string.IsNullOrWhiteSpace(timeRemaining))
-            {
-                parts.Add(timeRemaining);
-            }
-        }
-
-        return string.Join(" | ", parts);
-    }
+    internal static string BuildHeaderText(OverlaySettings settings, LiveTelemetrySnapshot snapshot, string status, string unitSystem = "Metric") =>
+        OverlayTimingChrome.HeaderText(settings, snapshot, unitSystem);
 
     internal static bool ShowFooterForSettings(DesignV2LiveOverlayKind kind, OverlaySettings settings, LiveTelemetrySnapshot snapshot)
     {
-        return false;
+        return OverlayTimingChrome.FooterItems(settings, snapshot).Count > 0;
     }
 
     private void ApplyModelVisibility(DesignV2OverlayModel model)
@@ -674,6 +762,13 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
 
     private DesignV2OverlayModel BuildStandingsModel(LiveTelemetrySnapshot snapshot, DateTimeOffset now)
     {
+        var availability = OverlayAvailabilityEvaluator.FromSnapshot(snapshot, now);
+        if (!availability.IsAvailable)
+        {
+            return new DesignV2OverlayModel("Standings", availability.StatusText, "source: waiting",
+                DesignV2Evidence.Unavailable, new DesignV2TableBody([], []), ShouldRender: false);
+        }
+
         var sessionKind = OverlayAvailabilityEvaluator.CurrentSessionKind(snapshot);
         var showClassSeparators = OverlayContentColumnSettings.Standings.Blocks is { Count: > 0 } blocks
             && OverlayContentColumnSettings.BlockEnabled(_settings, blocks[0], sessionKind);
@@ -685,7 +780,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             defaultValue: StandingsOverlayViewModel.DefaultMaximumRows,
             minimum: StandingsBrowserSettings.MinimumCarsInClass,
             maximum: StandingsBrowserSettings.MaximumCarsInClass);
-        var showHeader = !string.IsNullOrWhiteSpace(BuildHeaderText(_settings, snapshot, HeaderStatusFor(_kind, string.Empty)));
+        var showHeader = !string.IsNullOrWhiteSpace(BuildHeaderText(_settings, snapshot, HeaderStatusFor(_kind, string.Empty), _unitSystem));
         var showFooter = ShowFooterForSettings(_kind, _settings, snapshot);
         var visibleRows = StandingsVisibleRowsForHeight(RenderLayoutRectangle().Height, showHeader, showFooter);
         if (snapshot.Models.Scoring.HasData && ShouldAutoExpandStandingsRows(snapshot))
@@ -701,13 +796,19 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             }
         }
 
+        var visibleColumns = OverlayContentColumnSettings.VisibleColumnsFor(_settings, OverlayContentColumnSettings.Standings, sessionKind);
         var viewModel = StandingsOverlayViewModel.From(
             snapshot,
             now,
             maximumRows: carsInClass,
             otherClassRowsPerClass: otherRows,
-            showClassSeparators: showClassSeparators);
-        var visibleColumns = OverlayContentColumnSettings.VisibleColumnsFor(_settings, OverlayContentColumnSettings.Standings, sessionKind);
+            showClassSeparators: showClassSeparators,
+            showClassStrengthOfField: OverlayContentColumnSettings.ContentEnabledForSession(
+                _settings,
+                OverlayOptionKeys.StandingsClassStrengthOfFieldEnabled,
+                defaultEnabled: false,
+                sessionKind),
+            showPenalties: visibleColumns.Any(column => column.DataKey == OverlayContentColumnSettings.DataPenalty));
         var table = StandingsTableBodyFrom(viewModel, visibleColumns);
         return new DesignV2OverlayModel(
             "Standings",
@@ -722,6 +823,11 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         StandingsOverlayViewModel viewModel,
         IReadOnlyList<OverlayContentColumnState> visibleColumns)
     {
+        if (visibleColumns.Count == 0)
+        {
+            return new DesignV2TableBody([], []);
+        }
+
         var rows = viewModel.Rows.Select(row => new DesignV2TableRow(
             ValuesForStandingsRow(row, visibleColumns),
             row.IsReference,
@@ -729,11 +835,12 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             row.IsPartial ? DesignV2Evidence.Partial : DesignV2Evidence.Measured,
             row.CarClassColorHex,
             row.IsClassHeader ? row.Driver : string.Empty,
-            row.IsClassHeader ? ClassHeaderDetail(row) : string.Empty,
+            row.IsClassHeader ? row.ClassHeaderDetail : string.Empty,
             CellForegrounds: CellForegroundsForStandingsRow(row, visibleColumns),
             IsPit: !string.IsNullOrWhiteSpace(row.Pit),
             IsPendingGrid: row.IsPendingGrid,
-            CellTones: CellTonesForStandingsRow(row, visibleColumns))).ToArray();
+            CellTones: CellTonesForStandingsRow(row, visibleColumns),
+            Penalty: row.Penalty)).ToArray();
         var columns = rows.Length > 0
             ? visibleColumns
                 .Select(column => new DesignV2Column(column.Label, column.Width, AlignmentFor(column.Alignment)))
@@ -796,12 +903,13 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         {
             [OverlayContentColumnSettings.DataClassPosition] = row.IsClassHeader ? string.Empty : row.ClassPosition,
             [OverlayContentColumnSettings.DataCarNumber] = row.IsClassHeader ? string.Empty : row.CarNumber,
-            [OverlayContentColumnSettings.DataDriver] = row.Driver,
+            [OverlayContentColumnSettings.DataDriver] = row.DriverDisplay,
             [OverlayContentColumnSettings.DataGap] = row.Gap,
             [OverlayContentColumnSettings.DataInterval] = row.Interval,
             [OverlayContentColumnSettings.DataFastestLap] = row.FastestLap,
             [OverlayContentColumnSettings.DataLastLap] = row.LastLap,
-            [OverlayContentColumnSettings.DataPit] = row.Pit
+            [OverlayContentColumnSettings.DataPit] = row.Pit,
+            [OverlayContentColumnSettings.DataPenalty] = row.Penalty?.Label ?? string.Empty
         };
         return visibleColumns
             .Select(column => valuesByKey.TryGetValue(column.DataKey, out var value) ? value : string.Empty)
@@ -862,14 +970,6 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
                 && row.IsRecentCarBestLastLap;
     }
 
-    private static string ClassHeaderDetail(StandingsOverlayRowViewModel row)
-    {
-        var parts = new[] { row.Gap, row.Interval }
-            .Where(part => !string.IsNullOrWhiteSpace(part))
-            .ToArray();
-        return string.Join(" | ", parts);
-    }
-
     private static string ClassHeaderDisplayText(string? value)
     {
         return string.IsNullOrWhiteSpace(value)
@@ -880,7 +980,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
     private DesignV2OverlayModel BuildRelativeModel(LiveTelemetrySnapshot snapshot, DateTimeOffset now)
     {
         var sessionKind = OverlayAvailabilityEvaluator.CurrentSessionKind(snapshot);
-        if (OverlayAvailabilityEvaluator.NormalizeSessionKind(sessionKind) is OverlaySessionKind.Qualifying)
+        if (!OverlaySessionPolicyEvaluator.IsAllowed(RelativeOverlayDefinition.Definition.Id, sessionKind, snapshot))
         {
             return new DesignV2OverlayModel(
                 "Relative",
@@ -897,12 +997,13 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         }
 
         var carsEachSide = RelativeBrowserSettings.CarsEachSide(_settings);
+        var visibleColumns = OverlayContentColumnSettings.VisibleColumnsFor(_settings, OverlayContentColumnSettings.Relative, sessionKind);
         var viewModel = RelativeOverlayViewModel.From(
             snapshot,
             now,
             carsEachSide,
-            carsEachSide);
-        var visibleColumns = OverlayContentColumnSettings.VisibleColumnsFor(_settings, OverlayContentColumnSettings.Relative, sessionKind);
+            carsEachSide,
+            showPenalties: visibleColumns.Any(column => column.DataKey == OverlayContentColumnSettings.DataPenalty));
         var table = RelativeTableBodyFrom(viewModel, visibleColumns, carsEachSide, carsEachSide);
         return new DesignV2OverlayModel(
             "Relative",
@@ -934,7 +1035,8 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
                     row.IsPartial ? DesignV2Evidence.Partial : DesignV2Evidence.Measured,
                     row.ClassColorHex,
                     RelativeLapDelta: row.LapDeltaToReference,
-                    IsPit: row.IsPit))
+                    IsPit: row.IsPit,
+                    Penalty: row.Penalty))
             .ToArray();
         return new DesignV2TableBody(
             columns,
@@ -972,7 +1074,8 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             [OverlayContentColumnSettings.DataRelativePosition] = row.Position,
             [OverlayContentColumnSettings.DataDriver] = row.Driver,
             [OverlayContentColumnSettings.DataGap] = row.Gap,
-            [OverlayContentColumnSettings.DataPit] = row.IsPit ? "PIT" : string.Empty
+            [OverlayContentColumnSettings.DataPit] = row.IsPit ? "PIT" : string.Empty,
+            [OverlayContentColumnSettings.DataPenalty] = row.Penalty?.Label ?? string.Empty
         };
         return visibleColumns
             .Select(column => valuesByKey.TryGetValue(column.DataKey, out var value) ? value : string.Empty)
@@ -981,7 +1084,32 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
 
     private DesignV2OverlayModel BuildFuelModel(LiveTelemetrySnapshot snapshot, DateTimeOffset now)
     {
-        var strategyModel = LiveFuelStrategyModel.From(snapshot, now, LookupHistory);
+        if (_fuelV2OverlayOptions.Enabled)
+        {
+            var tireHistory = _fuelV2TireHistoryQueryService?.Lookup(
+                snapshot.Context,
+                snapshot.Models.PitService.Request);
+            var normalHistory = _fuelV2NormalHistoryQueryService?.Lookup(snapshot.Context);
+            var modelReadiness = _fuelV2ModelReadinessQueryService?.Lookup(snapshot.Context);
+            var v2ViewModel = FuelV2OverlayViewModel.From(
+                snapshot,
+                _unitSystem,
+                now,
+                _settings,
+                tireHistory,
+                normalHistory,
+                modelReadiness);
+            return SimpleModelFrom(v2ViewModel.Overlay) with
+            {
+                FuelV2TireHistory = v2ViewModel.TireHistory
+            };
+        }
+
+        var strategyModel = OverlayBridgeFuelStrategyModelResolver.Resolve(
+            snapshot,
+            now,
+            LookupHistory,
+            _overlayBridgeFuelInputSource);
         if (!strategyModel.IsAvailable)
         {
             return new DesignV2OverlayModel(
@@ -999,7 +1127,13 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             _unitSystem,
             maximumRows: FuelVisibleRowsForHeight(RenderLayoutRectangle().Height, ShowFooterForSettings(_kind, _settings, snapshot)),
             contentSettings: _settings);
-        var metricSections = viewModel.MetricSections.Select(section => new DesignV2MetricSection(
+        // Match BrowserOverlayModelFactory's contract: empty sections are
+        // absent rather than renderer-visible empty headings.  Keeping this
+        // projection pure lets the parity tests compare body semantics without
+        // constructing a WinForms form.
+        var metricSections = viewModel.MetricSections
+            .Where(section => section.Rows.Count > 0)
+            .Select(section => new DesignV2MetricSection(
             section.Title,
             section.Rows.Select(row => new DesignV2MetricRow(
                 row.Label,
@@ -1019,7 +1153,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             "Fuel Calculator",
             viewModel.Status,
             viewModel.Source,
-            DesignV2Evidence.Modeled,
+            strategyModel.PitFuel is not null ? DesignV2Evidence.Live : DesignV2Evidence.Modeled,
             new DesignV2MetricRowsBody(rows, metricSections, []),
             ShouldRender: rows.Length > 0 || metricSections.Any(section => section.Rows.Count > 0));
     }
@@ -1036,47 +1170,6 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         return Math.Max(1, (int)Math.Floor(availableHeight / (geometry.SegmentedRowHeight + geometry.RowGap)));
     }
 
-    private DesignV2OverlayModel BuildInputModel(LiveTelemetrySnapshot snapshot, DateTimeOffset now)
-    {
-        var inputModel = InputStateRenderModelBuilder.Build(snapshot, now, _unitSystem, _settings, _inputTrace);
-        return new DesignV2OverlayModel(
-            "Inputs",
-            inputModel.Status,
-            inputModel.Source,
-            EvidenceFor(inputModel.Tone),
-            InputsBodyFrom(inputModel),
-            ShouldRender: inputModel.HasContent);
-    }
-
-    internal static DesignV2InputsBody InputsBodyFrom(InputStateRenderModel inputModel)
-    {
-        return new DesignV2InputsBody(
-            inputModel.Throttle,
-            inputModel.Brake,
-            inputModel.Clutch,
-            inputModel.SteeringWheelAngle,
-            inputModel.SpeedMetersPerSecond,
-            inputModel.Gear,
-            inputModel.SpeedText,
-            inputModel.GearText,
-            inputModel.SteeringText,
-            inputModel.BrakeAbsActive,
-            inputModel.ShowThrottleTrace,
-            inputModel.ShowBrakeTrace,
-            inputModel.ShowClutchTrace,
-            inputModel.IsAvailable,
-            inputModel.ShowThrottle,
-            inputModel.ShowBrake,
-            inputModel.ShowClutch,
-            inputModel.ShowSteering,
-            inputModel.ShowGear,
-            inputModel.ShowSpeed,
-            inputModel.HasGraph,
-            inputModel.HasRail,
-            inputModel.HasContent,
-            inputModel.Trace);
-    }
-
     private DesignV2OverlayModel BuildRadarModel(LiveTelemetrySnapshot snapshot, DateTimeOffset now)
     {
         var calibration = CarRadarCalibrationProfile.FromHistory(LookupCarRadarCalibration(snapshot.Models.Session.Combo));
@@ -1088,7 +1181,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         var viewModel = CarRadarOverlayViewModel.From(
             snapshot,
             now,
-            previewVisible: _settingsPreviewVisible,
+            previewVisible: _radarFixturePreviewVisible,
             showMulticlassWarning: showMulticlassWarning,
             calibrationProfile: calibration,
             multiclassWarningRangeSeconds: MulticlassWarningRangeSeconds(_settings),
@@ -1252,23 +1345,15 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         var viewModel = GapToLeaderOverlayViewModel.From(snapshot, now);
         var gap = viewModel.Gap;
         var hasLiveGapData = viewModel.IsAvailable && gap.HasData;
-        if (_lastGapSequence != snapshot.Sequence)
+        if (hasLiveGapData
+            && RecordGapSnapshot(snapshot, gap, now)
+            && viewModel.FocusedTrendPointSeconds is { } seconds
+            && IsFinite(seconds))
         {
-            _lastGapSequence = snapshot.Sequence;
-            if (hasLiveGapData)
+            _gapPoints.Add(seconds);
+            if (_gapPoints.Count > 120)
             {
-                RecordGapSnapshot(snapshot, gap, now);
-            }
-
-            if (hasLiveGapData
-                && viewModel.FocusedTrendPointSeconds is { } seconds
-                && IsFinite(seconds))
-            {
-                _gapPoints.Add(seconds);
-                if (_gapPoints.Count > 120)
-                {
-                    _gapPoints.RemoveRange(0, _gapPoints.Count - 120);
-                }
+                _gapPoints.RemoveRange(0, _gapPoints.Count - 120);
             }
         }
 
@@ -1332,12 +1417,17 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
                 sessionKind));
     }
 
-    private void RecordGapSnapshot(LiveTelemetrySnapshot snapshot, LiveLeaderGapSnapshot gap, DateTimeOffset now)
+    private bool RecordGapSnapshot(LiveTelemetrySnapshot snapshot, LiveLeaderGapSnapshot gap, DateTimeOffset now)
     {
         var modelSnapshot = snapshot with { Models = snapshot.CompleteModels() };
         var timestamp = snapshot.LastUpdatedAtUtc
             ?? now;
         var axisSeconds = SelectGapAxisSeconds(timestamp, modelSnapshot.Models.Session.SessionTimeSeconds);
+        if (!_gapHistory.TryAdvance(snapshot, axisSeconds, out var newSession))
+        {
+            return false;
+        }
+
         _latestGapAxisSeconds = axisSeconds;
         if (_gapTrendStartAxisSeconds is null || axisSeconds < _gapTrendStartAxisSeconds.Value)
         {
@@ -1348,7 +1438,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         var context = new DesignV2GapReferenceContext(
             modelSnapshot.Models.Reference.FocusCarIdx ?? modelSnapshot.Models.Timing.FocusCarIdx,
             modelSnapshot.Models.Reference.ReferenceCarClass ?? modelSnapshot.Models.Timing.FocusRow?.CarClass);
-        if (_lastGapReferenceContext is not null && _lastGapReferenceContext != context)
+        if (newSession || (_lastGapReferenceContext is not null && _lastGapReferenceContext != context))
         {
             ResetGapReferenceContext(axisSeconds);
         }
@@ -1402,6 +1492,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
 
         UpdateGapCarRenderStates(modelSnapshot, gap, axisSeconds, lapReferenceSeconds);
         PruneGapSeries(axisSeconds);
+        return true;
     }
 
     private void ResetGapReferenceContext(double axisSeconds)
@@ -2659,10 +2750,9 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
                 continue;
             }
 
-            foreach (var point in points.Where(point =>
-                point.AxisSeconds >= selection.DrawStartSeconds
-                && point.AxisSeconds >= startSeconds
-                && point.AxisSeconds <= endSeconds))
+            foreach (var point in GapToLeaderPresentationRules.LatestVisibleSegment(
+                points, Math.Max(startSeconds, selection.DrawStartSeconds), endSeconds,
+                point => point.AxisSeconds, point => point.StartsSegment))
             {
                 var delta = point.GapSeconds - GapReferenceAt(referencePoints, point.AxisSeconds);
                 hasLocalComparison |= !selection.State.IsReference && Math.Abs(delta) > 0.001d;
@@ -2678,8 +2768,8 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         }
 
         var minimumRange = GapFocusScaleMinimumRange();
-        var aheadRange = NiceCeiling(Math.Max(minimumRange, maxAheadSeconds * GapFocusScalePaddingMultiplier));
-        var behindRange = NiceCeiling(Math.Max(minimumRange, maxBehindSeconds * GapFocusScalePaddingMultiplier));
+        var aheadRange = GapToLeaderPresentationRules.ScaleCeiling(Math.Max(minimumRange, maxAheadSeconds * GapFocusScalePaddingMultiplier));
+        var behindRange = GapToLeaderPresentationRules.ScaleCeiling(Math.Max(minimumRange, maxBehindSeconds * GapFocusScalePaddingMultiplier));
         var localRange = Math.Max(aheadRange, behindRange);
         var forceFocusScaleForLappedReference = ShouldForceDesignV2FocusScaleForLappedReference(latestReferenceGap);
         if (!forceFocusScaleForLappedReference
@@ -2715,12 +2805,13 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
     {
         var maxGap = selectedSeries
             .Where(selection => _gapSeries.ContainsKey(selection.State.CarIdx))
-            .SelectMany(selection => _gapSeries[selection.State.CarIdx].Where(point => point.AxisSeconds >= selection.DrawStartSeconds))
-            .Where(point => point.AxisSeconds >= startSeconds && point.AxisSeconds <= endSeconds)
+            .SelectMany(selection => GapToLeaderPresentationRules.LatestVisibleSegment(
+                _gapSeries[selection.State.CarIdx], Math.Max(startSeconds, selection.DrawStartSeconds), endSeconds,
+                point => point.AxisSeconds, point => point.StartsSegment))
             .Select(point => point.GapSeconds)
             .DefaultIfEmpty(1d)
             .Max();
-        return NiceCeiling(Math.Max(1d, maxGap));
+        return GapToLeaderPresentationRules.ScaleCeiling(maxGap);
     }
 
     private double GapFocusScaleMinimumReferenceGap()
@@ -2942,8 +3033,12 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
 
     private DesignV2OverlayModel BuildTrackMapModel(LiveTelemetrySnapshot snapshot, DateTimeOffset now)
     {
-        RefreshTrackMap(snapshot, now);
-        var viewModel = TrackMapOverlayViewModel.From(snapshot, now, _settings, _trackMap);
+        if (TrackMapModes.FromSettings(_settings) == TrackMapModes.Track)
+        {
+            RefreshTrackMap(snapshot, now);
+        }
+
+        var viewModel = TrackMapOverlayViewModel.From(snapshot, now, _settings, _trackMap, _pitRejoinQuery);
         var renderModel = _trackMapRenderBuilder.Build(viewModel, now);
         return new DesignV2OverlayModel(
             viewModel.Title,
@@ -2951,7 +3046,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             viewModel.Source,
             viewModel.IsAvailable ? DesignV2Evidence.Live : DesignV2Evidence.Unavailable,
             new DesignV2TrackMapBody(renderModel),
-            ShouldRender: viewModel.IsAvailable && renderModel.Primitives.Count > 0);
+            ShouldRender: viewModel.IsAvailable && renderModel.HasContent);
     }
 
     private void RefreshTrackMap(LiveTelemetrySnapshot snapshot, DateTimeOffset now)
@@ -3081,7 +3176,11 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             ShouldRender: !viewModel.IsWaiting && flags.Length > 0);
     }
 
-    private DesignV2OverlayModel FromSimple(SimpleTelemetryOverlayViewModel viewModel)
+    // This is a pure native projection, intentionally exposed to the test
+    // assembly so semantic parity can be checked without constructing a
+    // WinForms window. It remains renderer-local rather than becoming a new
+    // cross-renderer runtime model.
+    internal static DesignV2OverlayModel SimpleModelFrom(SimpleTelemetryOverlayViewModel viewModel)
     {
         var shouldRender = HasSimpleTelemetryContent(viewModel);
         var rows = viewModel.Rows.Select(row => new DesignV2MetricRow(
@@ -3097,22 +3196,27 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
                 segment.RotationDegrees)).ToArray(),
             RowColorHex = row.RowColorHex
         }).ToArray();
-        var metricSections = viewModel.MetricSections.Select(section => new DesignV2MetricSection(
-            section.Title,
-            section.Rows.Select(row => new DesignV2MetricRow(
-                row.Label,
-                row.Value,
-                EvidenceFor(row.Tone))
-            {
-                Segments = row.Segments.Select(segment => new DesignV2MetricSegment(
-                    segment.Label,
-                    segment.Value,
-                    EvidenceFor(segment.Tone),
-                    segment.AccentHex,
-                    segment.RotationDegrees)).ToArray(),
-                RowColorHex = row.RowColorHex
-            }).ToArray())).ToArray();
-        var gridSections = viewModel.Sections.Select(section => new DesignV2MetricGridSection(
+        var metricSections = viewModel.MetricSections
+            .Where(section => section.Rows.Count > 0)
+            .Select(section => new DesignV2MetricSection(
+                section.Title,
+                section.Rows.Select(row => new DesignV2MetricRow(
+                    row.Label,
+                    row.Value,
+                    EvidenceFor(row.Tone))
+                {
+                    Segments = row.Segments.Select(segment => new DesignV2MetricSegment(
+                        segment.Label,
+                        segment.Value,
+                        EvidenceFor(segment.Tone),
+                        segment.AccentHex,
+                        segment.RotationDegrees)).ToArray(),
+                    RowColorHex = row.RowColorHex
+                }).ToArray()))
+            .ToArray();
+        var gridSections = viewModel.Sections
+            .Where(section => section.Rows.Count > 0)
+            .Select(section => new DesignV2MetricGridSection(
             section.Title,
             section.Headers,
             section.Rows.Select(row => new DesignV2MetricGridRow(
@@ -3120,7 +3224,8 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
                 row.Cells.Select(cell => new DesignV2MetricGridCell(
                     cell.Value,
                     EvidenceFor(cell.Tone))).ToArray(),
-                EvidenceFor(row.Tone))).ToArray())).ToArray();
+                EvidenceFor(row.Tone))).ToArray()))
+            .ToArray();
         return new DesignV2OverlayModel(
             viewModel.Title,
             viewModel.Status,
@@ -3262,7 +3367,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
     private DesignV2LayoutDiagnostics BuildScaledLayoutDiagnostics(DesignV2OverlayModel model)
     {
         var renderScale = RenderScale();
-        var unscaledLayout = BuildLayoutDiagnostics(RenderLayoutRectangle(), model);
+        var unscaledLayout = BuildLayoutDiagnostics(RenderSurfaceRectangle(), model);
         if (IsNeutralScale(renderScale))
         {
             return unscaledLayout with
@@ -3337,7 +3442,8 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         return column with
         {
             RenderedWidth = ScaleValue(column.RenderedWidth, scale),
-            Bounds = ScaleRect(column.Bounds, scale)
+            Bounds = ScaleRect(column.Bounds, scale),
+            TextBounds = ScaleRect(column.TextBounds, scale)
         };
     }
 
@@ -3485,6 +3591,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
                 {
                     Bounds = ScaleRect(item.Bounds, scale),
                     StrokeWidth = ScaleNullableValue(item.StrokeWidth, scale),
+                    PenaltyBadgeBounds = ScaleRect(item.PenaltyBadgeBounds, scale),
                     AlertRingBounds = ScaleRect(item.AlertRingBounds, scale),
                     AlertRingStrokeWidth = ScaleNullableValue(item.AlertRingStrokeWidth, scale)
                 }).ToArray(),
@@ -3608,7 +3715,8 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             ShowHeader = model.ShowHeader,
             ShowFooter = model.ShowFooter,
             HeaderText = model.ShowHeader ? model.HeaderText ?? string.Empty : null,
-            FooterText = model.ShowFooter ? model.Footer : null,
+            FooterText = model.ShowFooter ? model.RenderedFooterText : null,
+            FooterItems = model.ShowFooter ? model.FooterItems : null,
             BodyLayout = BuildBodyLayout(body, model.Body)
         };
     }
@@ -3631,7 +3739,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
                 Body = LayoutRect(rect),
                 BodyLayout = BuildRadarLayout(rect, radar)
             },
-            DesignV2InputsBody inputs => BuildInputsLayoutDiagnostics(rect, client, constants, model, inputs),
+            DesignV2InputsBody inputs => BuildInputsLayoutDiagnostics(rect, client, constants, inputs),
             DesignV2TrackMapBody trackMap => new DesignV2LayoutDiagnostics(
                 "design-v2-layout/v1",
                 KindName(_kind),
@@ -3658,10 +3766,9 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         RectangleF rect,
         DesignV2LayoutRect client,
         DesignV2LayoutConstants constants,
-        DesignV2OverlayModel model,
         DesignV2InputsBody inputs)
     {
-        var content = InputsContentBounds(rect);
+        var content = InputStateNativeRenderer.ContentBounds(rect);
         return new DesignV2LayoutDiagnostics(
             "design-v2-layout/v1",
             KindName(_kind),
@@ -3672,7 +3779,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             Body = LayoutRect(content),
             ShowHeader = false,
             ShowFooter = false,
-            BodyLayout = BuildInputsLayout(content, inputs)
+            BodyLayout = InputStateNativeRenderer.BuildLayout(content, inputs)
         };
     }
 
@@ -3684,7 +3791,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             DesignV2MetricRowsBody metrics => BuildMetricRowsLayout(rect, metrics),
             DesignV2GraphBody graph => BuildGraphLayout(rect, graph),
             DesignV2ChatBody chat => BuildChatLayout(rect, chat),
-            DesignV2InputsBody inputs => BuildInputsLayout(rect, inputs),
+            DesignV2InputsBody inputs => InputStateNativeRenderer.BuildLayout(rect, inputs),
             DesignV2RadarBody radar => BuildRadarLayout(rect, radar),
             DesignV2FlagsBody flags => BuildFlagsLayout(rect, flags),
             DesignV2TrackMapBody trackMap => BuildTrackMapLayout(rect, trackMap),
@@ -3710,13 +3817,15 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         {
             var column = table.Columns[columnIndex];
             var width = Math.Max(MinimumColumnWidth, column.Width) * fit;
+            var bounds = new RectangleF(x, rect.Top + TableHeaderTop, width, TableHeaderHeight);
             columns.Add(new DesignV2LayoutColumn(
                 columnIndex,
                 column.Label,
                 column.Width,
                 width,
                 AlignmentName(column.Alignment),
-                LayoutRect(new RectangleF(x, rect.Top + TableHeaderTop, width, TableHeaderHeight))));
+                LayoutRect(bounds),
+                LayoutRect(TableCellTextBounds(bounds, columnIndex == table.Columns.Count - 1))));
             x += width;
         }
 
@@ -3783,12 +3892,9 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             for (var columnIndex = 0; columnIndex < columns.Count; columnIndex++)
             {
                 var column = columns[columnIndex];
-                var padding = TableCellHorizontalPadding(column.RenderedWidth);
-                var cellRect = new RectangleF(
-                    x + padding,
-                    rowRect.Top,
-                    Math.Max(1f, column.RenderedWidth - padding * 2f),
-                    rowRect.Height);
+                var cellRect = TableCellTextBounds(
+                    new RectangleF(x, rowRect.Top, column.RenderedWidth, rowRect.Height),
+                    columnIndex == columns.Count - 1);
                 cells.Add(new DesignV2LayoutCell(
                     columnIndex,
                     column.Label,
@@ -3798,9 +3904,9 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
                 {
                     Foreground = ColorHex(TableCellTextColor(row, columnIndex, rowTextColor)),
                     TextBounds = LayoutRect(new RectangleF(
-                        x + padding,
+                        cellRect.Left,
                         textTop,
-                        Math.Max(1f, column.RenderedWidth - padding * 2f),
+                        cellRect.Width,
                         16f)),
                     TextFontPointSize = 9f,
                     TextFontStyle = row.IsReference || columnIndex == 0 ? "bold" : "regular"
@@ -3817,6 +3923,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
                 Cells = cells,
                 Evidence = row.Evidence.ToString(),
                 RelativeLapDelta = row.RelativeLapDelta,
+                Penalty = row.Penalty,
                 ClassColorHex = row.ClassColorHex,
                 Background = ColorHex(TableRowFillColor(table, row)),
                 Foreground = ColorHex(row.IsReference ? TextPrimary : rowTextColor)
@@ -3997,7 +4104,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             16);
         var valueRect = MetricValueRect(rowRect, row.Segments.Count > 0);
         var segments = new List<DesignV2LayoutMetricSegment>();
-        var count = Math.Min(6, row.Segments.Count);
+        var count = Math.Min(geometry.MaximumMetricSegmentColumns, row.Segments.Count);
         if (count > 0)
         {
             var gap = geometry.ValueSegmentGap;
@@ -4271,7 +4378,10 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
                     point.AxisSeconds,
                     point.GapSeconds,
                     point.StartsSegment,
-                    LayoutPoint(graphPoint));
+                    LayoutPoint(graphPoint))
+                {
+                    OutsideScale = !GapPointInScale(point, graph, maxGapSeconds)
+                };
             })
             .ToArray();
         var latest = orderedPoints.LastOrDefault();
@@ -4299,7 +4409,9 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         {
             Points = orderedPoints,
             LatestPoint = latest?.Point,
-            EndpointLabel = endpointLabel
+            EndpointLabel = endpointLabel,
+            EndpointVisible = latest is { OutsideScale: false }
+                && !(graph.Scale is { IsFocusRelative: true } && series.IsClassLeader)
         };
     }
 
@@ -4608,215 +4720,6 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         };
     }
 
-    private static DesignV2LayoutBody BuildInputsLayout(RectangleF content, DesignV2InputsBody body)
-    {
-        var railWidth = InputRailWidth(content, body.HasGraph, body.HasRail);
-        RectangleF? graph = body.HasGraph
-            ? new RectangleF(
-                content.Left,
-                content.Top,
-                InputGraphWidth(content, railWidth, body.HasRail),
-                Math.Max(40, content.Height))
-            : null;
-        RectangleF? rail = null;
-        IReadOnlyList<DesignV2LayoutInputItem> inputItems = [];
-        if (body.HasRail)
-        {
-            var railLeft = graph is { } railGraph
-                ? railGraph.Right + InputGraphRailGap
-                : content.Left + (content.Width - railWidth) / 2f;
-            rail = new RectangleF(railLeft, content.Top, railWidth, content.Height);
-            var railContent = InputRailContentBounds(rail.Value);
-            inputItems = BuildInputRailLayout(
-                    railContent,
-                    body.ShowThrottle,
-                    body.ShowBrake,
-                    body.ShowClutch,
-                    body.ShowSteering,
-                    body.ShowGear,
-                    body.ShowSpeed)
-                .Items
-                .Select(item => new DesignV2LayoutInputItem(item.Kind.ToString(), LayoutRect(item.Bounds))
-                {
-                    Label = InputRailLabel(body, item.Kind),
-                    Text = InputRailText(body, item.Kind)
-                })
-                .ToArray();
-        }
-
-        return new DesignV2LayoutBody("inputs", LayoutRect(content))
-        {
-            Inputs = new DesignV2LayoutInputs(
-                body.HasContent,
-                body.IsAvailable,
-                LayoutRect(graph),
-                LayoutRect(rail),
-                railWidth,
-                body.Trace.Count,
-                inputItems)
-            {
-                SampleIntervalMilliseconds = InputStateRenderModelBuilder.RefreshIntervalMilliseconds,
-                MaximumTracePoints = InputStateRenderModelBuilder.MaximumTracePoints,
-                TraceSeries = BuildInputTraceLayouts(graph, body),
-                GridLines = BuildInputGridLines(graph)
-            }
-        };
-    }
-
-    private static string InputRailLabel(DesignV2InputsBody body, DesignV2InputRailItemKind kind)
-    {
-        return kind switch
-        {
-            DesignV2InputRailItemKind.Throttle => "THR",
-            DesignV2InputRailItemKind.Brake => body.BrakeAbsActive ? "ABS" : "BRK",
-            DesignV2InputRailItemKind.Clutch => "CLT",
-            DesignV2InputRailItemKind.SteeringWheel => "WHEEL",
-            DesignV2InputRailItemKind.Gear => "GEAR",
-            DesignV2InputRailItemKind.Speed => "SPD",
-            _ => kind.ToString()
-        };
-    }
-
-    private static string InputRailText(DesignV2InputsBody body, DesignV2InputRailItemKind kind)
-    {
-        var label = InputRailLabel(body, kind);
-        var value = kind switch
-        {
-            DesignV2InputRailItemKind.Throttle => FormatPercent(body.Throttle),
-            DesignV2InputRailItemKind.Brake => FormatPercent(body.Brake),
-            DesignV2InputRailItemKind.Clutch => FormatPercent(body.Clutch),
-            DesignV2InputRailItemKind.SteeringWheel => body.SteeringText,
-            DesignV2InputRailItemKind.Gear => body.GearText,
-            DesignV2InputRailItemKind.Speed => body.SpeedText,
-            _ => string.Empty
-        };
-        return string.IsNullOrWhiteSpace(value) ? label : $"{label} {value}";
-    }
-
-    private static IReadOnlyList<DesignV2LayoutInputTraceSeries> BuildInputTraceLayouts(RectangleF? graph, DesignV2InputsBody body)
-    {
-        if (graph is not { } graphRect)
-        {
-            return [];
-        }
-
-        var series = new List<DesignV2LayoutInputTraceSeries>();
-        AddTrace(body.ShowThrottleTrace, "throttle", Green, point => point.Throttle);
-        AddTrace(body.ShowBrakeTrace, "brake", Error, point => point.Brake);
-        AddTrace(body.ShowClutchTrace, "clutch", Cyan, point => point.Clutch);
-        if (body.ShowBrakeTrace && body.Trace.Count >= 2)
-        {
-            var absSegments = new List<DesignV2LayoutTraceCurveSegment>();
-            for (var index = 1; index < body.Trace.Count; index++)
-            {
-                if (!body.Trace[index].BrakeAbsActive)
-                {
-                    continue;
-                }
-
-                var start = InputTracePoint(body.Trace[index - 1].Brake, index - 1, body.Trace.Count, graphRect);
-                var end = InputTracePoint(body.Trace[index].Brake, index, body.Trace.Count, graphRect);
-                absSegments.Add(new DesignV2LayoutTraceCurveSegment(start, start, end, end));
-            }
-
-            if (absSegments.Count > 0)
-            {
-                series.Add(new DesignV2LayoutInputTraceSeries("brake-abs", ColorHex(Amber), 3f)
-                {
-                    Curves = absSegments
-                });
-            }
-        }
-
-        return series;
-
-        void AddTrace(bool enabled, string kind, Color color, Func<InputStateTracePoint, double> select)
-        {
-            if (!enabled)
-            {
-                return;
-            }
-
-            if (body.Trace.Count < 2)
-            {
-                var y = graphRect.Top + graphRect.Height / 2f;
-                var start = LayoutPoint(graphRect.Left + 8f, y);
-                var end = LayoutPoint(graphRect.Right - 8f, y);
-                series.Add(new DesignV2LayoutInputTraceSeries(kind, ColorHex(Color.FromArgb(60, color)), 2f)
-                {
-                    Curves = [new DesignV2LayoutTraceCurveSegment(start, start, end, end)]
-                });
-                return;
-            }
-
-            var points = body.Trace
-                .Select((point, index) => InputTracePoint(select(point), index, body.Trace.Count, graphRect))
-                .ToArray();
-            series.Add(new DesignV2LayoutInputTraceSeries(kind, ColorHex(color), 2f)
-            {
-                Points = points,
-                Curves = BuildSmoothTraceCurves(points)
-            });
-        }
-    }
-
-    private static IReadOnlyList<DesignV2LayoutLine> BuildInputGridLines(RectangleF? graph)
-    {
-        if (graph is not { } graphRect)
-        {
-            return [];
-        }
-
-        var lines = new List<DesignV2LayoutLine>();
-        for (var step = 1; step < 4; step++)
-        {
-            var y = graphRect.Top + graphRect.Height * step / 4f;
-            lines.Add(new DesignV2LayoutLine(
-                "input-grid",
-                LayoutPoint(graphRect.Left, y),
-                LayoutPoint(graphRect.Right, y))
-            {
-                Color = ColorHex(Color.FromArgb(46, TextMuted)),
-                StrokeWidth = 1f
-            });
-        }
-
-        return lines;
-    }
-
-    private static DesignV2LayoutPoint InputTracePoint(double value, int index, int count, RectangleF rect)
-    {
-        return LayoutPoint(
-            rect.Left + index / (float)Math.Max(1, count - 1) * rect.Width,
-            rect.Bottom - (float)Math.Clamp(value, 0d, 1d) * rect.Height);
-    }
-
-    private static IReadOnlyList<DesignV2LayoutTraceCurveSegment> BuildSmoothTraceCurves(IReadOnlyList<DesignV2LayoutPoint> points)
-    {
-        if (points.Count < 2)
-        {
-            return [];
-        }
-
-        var curves = new List<DesignV2LayoutTraceCurveSegment>();
-        for (var index = 0; index < points.Count - 1; index++)
-        {
-            var p0 = index == 0 ? points[index] : points[index - 1];
-            var p1 = points[index];
-            var p2 = points[index + 1];
-            var p3 = index + 2 < points.Count ? points[index + 2] : p2;
-            var control1 = LayoutPoint(
-                p1.X + (p2.X - p0.X) / 6f,
-                ClampSmoothInputControlY(p1.Y + (p2.Y - p0.Y) / 6f, p1.Y, p2.Y));
-            var control2 = LayoutPoint(
-                p2.X - (p3.X - p1.X) / 6f,
-                ClampSmoothInputControlY(p2.Y - (p3.Y - p1.Y) / 6f, p1.Y, p2.Y));
-            curves.Add(new DesignV2LayoutTraceCurveSegment(p1, control1, control2, p2));
-        }
-
-        return curves;
-    }
-
     private static DesignV2LayoutBody BuildRadarLayout(RectangleF rect, DesignV2RadarBody radar)
     {
         var model = radar.RenderModel;
@@ -4846,10 +4749,10 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
                 Items = model.Cars.Select(car => new DesignV2LayoutVectorItem(
                     car.Kind,
                     car.CarIdx,
-                    LayoutRect(ScaleRect(radarRect, car.X, car.Y, car.Width, car.Height, scaleX, scaleY)))
+                    LayoutRect(CarRadarNativeRenderer.ScaleRect(radarRect, car.X, car.Y, car.Width, car.Height, scaleX, scaleY)))
                 {
-                    Fill = ColorHex(RenderColor(car.Fill, surfaceAlpha)),
-                    Stroke = ColorHex(RenderColor(car.Stroke, surfaceAlpha)),
+                    Fill = ColorHex(CarRadarNativeRenderer.RenderColor(car.Fill, surfaceAlpha)),
+                    Stroke = ColorHex(CarRadarNativeRenderer.RenderColor(car.Stroke, surfaceAlpha)),
                     StrokeWidth = Math.Max(1f, (float)car.StrokeWidth * Math.Min(scaleX, scaleY))
                 }).ToArray(),
                 Primitives = primitives,
@@ -4874,7 +4777,15 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         var labels = model.Markers
             .Where(marker => !string.IsNullOrWhiteSpace(marker.Label))
             .Select(marker => TrackMapMarkerLabelLayout(target, marker, scaleX, scaleY))
+            .Concat((model.Labels ?? []).Select(label => new DesignV2LayoutVectorLabel(
+                label.Text,
+                LayoutRect(CarRadarNativeRenderer.ScaleRect(target, label.Bounds.X, label.Bounds.Y, label.Bounds.Width, label.Bounds.Height, scaleX, scaleY)),
+                label.FontSize * Math.Min(scaleX, scaleY),
+                label.Bold,
+                label.Alignment,
+                ColorHex(RenderTrackMapColor(label.Color)))))
             .ToArray();
+        var primitives = model.Primitives.Concat(model.PitRejoin?.Primitives ?? []).ToArray();
         return new DesignV2LayoutBody("track-map", LayoutRect(rect))
         {
             Vector = new DesignV2LayoutVector(
@@ -4884,14 +4795,15 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
                 scaleX,
                 scaleY,
                 model.Markers.Count,
-                model.Primitives.Count,
+                primitives.Length,
                 labels.Length)
             {
                 Items = model.Markers.Select(marker => TrackMapMarkerItem(target, marker, scaleX, scaleY)).ToArray(),
-                Primitives = model.Primitives.Select(primitive => TrackMapPrimitiveLayout(target, primitive, scaleX, scaleY)).ToArray(),
+                Primitives = primitives.Select(primitive => TrackMapPrimitiveLayout(target, primitive, scaleX, scaleY)).ToArray(),
+                PitRejoin = model.PitRejoin?.Evidence,
                 Labels = labels,
                 MapKind = model.MapKind,
-                ShouldRender = model.IsAvailable && model.Primitives.Count > 0
+                ShouldRender = model.IsAvailable && model.HasContent
             }
         };
     }
@@ -4968,13 +4880,13 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         {
             primitives.Add(new DesignV2LayoutVectorPrimitive(
                 "arc",
-                LayoutRect(ScaleRect(target, arc.X, arc.Y, arc.Width, arc.Height, scaleX, scaleY)),
+                LayoutRect(CarRadarNativeRenderer.ScaleRect(target, arc.X, arc.Y, arc.Width, arc.Height, scaleX, scaleY)),
                 [],
                 false,
                 arc.StartDegrees,
                 arc.SweepDegrees,
                 null,
-                ColorHex(RenderColor(arc.Stroke, surfaceAlpha)),
+                ColorHex(CarRadarNativeRenderer.RenderColor(arc.Stroke, surfaceAlpha)),
                 Math.Max(1f, (float)arc.StrokeWidth * Math.Min(scaleX, scaleY))));
         }
 
@@ -4991,13 +4903,13 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
     {
         return new DesignV2LayoutVectorPrimitive(
             kind,
-            LayoutRect(ScaleRect(target, circle.X, circle.Y, circle.Width, circle.Height, scaleX, scaleY)),
+            LayoutRect(CarRadarNativeRenderer.ScaleRect(target, circle.X, circle.Y, circle.Width, circle.Height, scaleX, scaleY)),
             [],
             false,
             null,
             null,
-            circle.Fill is { } fill ? ColorHex(RenderColor(fill, surfaceAlpha)) : null,
-            circle.Stroke is { } stroke ? ColorHex(RenderColor(stroke, surfaceAlpha)) : null,
+            circle.Fill is { } fill ? ColorHex(CarRadarNativeRenderer.RenderColor(fill, surfaceAlpha)) : null,
+            circle.Stroke is { } stroke ? ColorHex(CarRadarNativeRenderer.RenderColor(stroke, surfaceAlpha)) : null,
             circle.Stroke is not null && circle.StrokeWidth > 0d
                 ? Math.Max(1f, (float)circle.StrokeWidth * Math.Min(scaleX, scaleY))
                 : 0f);
@@ -5013,11 +4925,11 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         var scale = Math.Min(scaleX, scaleY);
         return new DesignV2LayoutVectorLabel(
             label.Text,
-            LayoutRect(ScaleRect(target, label.X, label.Y, label.Width, label.Height, scaleX, scaleY)),
+            LayoutRect(CarRadarNativeRenderer.ScaleRect(target, label.X, label.Y, label.Width, label.Height, scaleX, scaleY)),
             label.FontSize * scale,
             label.Bold,
             label.Alignment,
-            ColorHex(RenderColor(label.Color, surfaceAlpha)));
+            ColorHex(CarRadarNativeRenderer.RenderColor(label.Color, surfaceAlpha)));
     }
 
     private static DesignV2LayoutVectorItem TrackMapMarkerItem(
@@ -5048,6 +4960,11 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             Label = marker.Label,
             LabelColor = ColorHex(RenderTrackMapColor(marker.LabelColor)),
             AlertKind = marker.AlertKind,
+            Penalty = marker.PenaltyBadge?.Penalty,
+            PenaltyBadgeBounds = marker.PenaltyBadge is { Bounds: var badgeBounds }
+                ? LayoutRect(CarRadarNativeRenderer.ScaleRect(
+                    target, badgeBounds.X, badgeBounds.Y, badgeBounds.Width, badgeBounds.Height, scaleX, scaleY))
+                : null,
             AlertRingBounds = alertRingBounds,
             AlertRingStroke = marker.AlertRingStroke is { } ringStroke ? ColorHex(RenderTrackMapColor(ringStroke)) : null,
             AlertRingStrokeWidth = marker.AlertRingStrokeWidth > 0d
@@ -5086,7 +5003,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         return new DesignV2LayoutVectorPrimitive(
             primitive.Kind,
             primitive.Rect is { } rect
-                ? LayoutRect(ScaleRect(target, rect.X, rect.Y, rect.Width, rect.Height, scaleX, scaleY))
+                ? LayoutRect(CarRadarNativeRenderer.ScaleRect(target, rect.X, rect.Y, rect.Width, rect.Height, scaleX, scaleY))
                 : BoundsForPoints(points),
             points,
             primitive.Closed,
@@ -5111,44 +5028,10 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         return new DesignV2LayoutRect(left, top, Math.Max(0f, right - left), Math.Max(0f, bottom - top));
     }
 
-    private static DesignV2LayoutRect LayoutRect(Rectangle bounds)
-    {
-        return new DesignV2LayoutRect(bounds.X, bounds.Y, bounds.Width, bounds.Height);
-    }
-
-    private static DesignV2LayoutRect LayoutRect(RectangleF bounds)
-    {
-        return new DesignV2LayoutRect(
-            RoundLayout(bounds.X),
-            RoundLayout(bounds.Y),
-            RoundLayout(bounds.Width),
-            RoundLayout(bounds.Height));
-    }
-
-    private static DesignV2LayoutRect? LayoutRect(RectangleF? bounds)
-    {
-        return bounds is { } value ? LayoutRect(value) : null;
-    }
-
-    private static DesignV2LayoutPoint LayoutPoint(PointF point)
-    {
-        return LayoutPoint(point.X, point.Y);
-    }
-
-    private static DesignV2LayoutPoint LayoutPoint(float x, float y)
-    {
-        return new DesignV2LayoutPoint(RoundLayout(x), RoundLayout(y));
-    }
-
     private static float GapAxisToX(DesignV2GraphBody graph, RectangleF plot, double axisSeconds)
     {
         var domain = Math.Max(1d, graph.EndSeconds - graph.StartSeconds);
         return plot.Left + (float)Math.Clamp((axisSeconds - graph.StartSeconds) / domain, 0d, 1d) * plot.Width;
-    }
-
-    private static float RoundLayout(float value)
-    {
-        return MathF.Round(value, 3);
     }
 
     private static string AlignmentName(ContentAlignment alignment)
@@ -5159,11 +5042,6 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             ContentAlignment.TopCenter or ContentAlignment.MiddleCenter or ContentAlignment.BottomCenter => "center",
             _ => "left"
         };
-    }
-
-    private static string ColorHex(Color color)
-    {
-        return $"#{color.A:X2}{color.R:X2}{color.G:X2}{color.B:X2}";
     }
 
     private static string ColorRgbHex(Color color)
@@ -5182,10 +5060,18 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         switch (model.Body)
         {
             case DesignV2RadarBody radar:
-                DrawRadarOverlay(graphics, rect, radar);
+                var drawn = CarRadarNativeRenderer.Draw(graphics, rect, radar.RenderModel, radar.SurfaceAlpha, _fontFamily);
+                if (_radarPaintInput is { } input)
+                {
+                    DiagnosticRadarPaint = new CarRadarPaintEvidence(
+                        input, DateTimeOffset.UtcNow, drawn, radar.PreviewVisible, radar.HasLeft, radar.HasRight,
+                        radar.SurfaceAlpha, DeviceDpi, ClientSize.Width, ClientSize.Height, RenderScale(),
+                        drawn ? radar.RenderModel.Cars : [], drawn ? radar.RenderModel.Labels : [],
+                        drawn ? radar.RenderModel.MulticlassArc : null, radar.StrongestMulticlassApproach);
+                }
                 return true;
             case DesignV2InputsBody inputs:
-                DrawInputsOverlay(graphics, rect, model, inputs);
+                InputStateRenderer.Draw(graphics, rect, inputs);
                 return true;
             case DesignV2TrackMapBody trackMap:
                 DrawTrackMapOverlay(graphics, rect, trackMap);
@@ -5249,7 +5135,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         if (model.ShowFooter)
         {
             using var footerFont = FontOf(9f);
-            DrawText(graphics, model.Footer, footerFont, TextMuted, FooterBounds(outer));
+            DrawText(graphics, model.RenderedFooterText, footerFont, TextMuted, FooterBounds(outer));
         }
     }
 
@@ -5270,10 +5156,10 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
                 DrawChat(graphics, rect, chat.Rows);
                 break;
             case DesignV2InputsBody inputs:
-                DrawInputs(graphics, rect, inputs);
+                InputStateRenderer.Draw(graphics, rect, inputs);
                 break;
             case DesignV2RadarBody radar:
-                DrawRadar(graphics, rect, radar);
+                CarRadarNativeRenderer.Draw(graphics, rect, radar.RenderModel, radar.SurfaceAlpha, _fontFamily);
                 break;
         }
     }
@@ -5296,10 +5182,14 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         var renderedTableWidth = configuredWidth * fit;
         var x = rect.Left;
         using var headerFont = FontOf(7.8f, FontStyle.Bold);
-        foreach (var column in table.Columns)
+        for (var columnIndex = 0; columnIndex < table.Columns.Count; columnIndex++)
         {
+            var column = table.Columns[columnIndex];
             var width = Math.Max(MinimumColumnWidth, column.Width) * fit;
-            DrawText(graphics, column.Label, headerFont, TextMuted, new RectangleF(x, rect.Top + TableHeaderTop, width, TableHeaderHeight), column.Alignment);
+            var bounds = TableCellTextBounds(
+                new RectangleF(x, rect.Top + TableHeaderTop, width, TableHeaderHeight),
+                columnIndex == table.Columns.Count - 1);
+            DrawText(graphics, column.Label, headerFont, TextMuted, bounds, column.Alignment);
             x += width;
         }
 
@@ -5384,7 +5274,9 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
                 var column = table.Columns[columnIndex];
                 var width = Math.Max(MinimumColumnWidth, column.Width) * fit;
                 var value = columnIndex < row.Values.Count ? row.Values[columnIndex] : string.Empty;
-                var padding = TableCellHorizontalPadding(width);
+                var bounds = TableCellTextBounds(
+                    new RectangleF(x, textTop, width, 16),
+                    columnIndex == table.Columns.Count - 1);
                 if (columnIndex > 0)
                 {
                     graphics.DrawLine(separatorPen, x, rowRect.Top + 4, x, rowRect.Bottom - 4);
@@ -5395,7 +5287,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
                     value,
                     row.IsReference || columnIndex == 0 ? rowBoldFont : rowFont,
                     TableCellTextColor(row, columnIndex, rowTextColor),
-                    new RectangleF(x + padding, textTop, Math.Max(1f, width - padding * 2f), 16),
+                    bounds,
                     column.Alignment);
                 x += width;
             }
@@ -5451,7 +5343,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
 
     private static Color TableCellTextColor(DesignV2TableRow row, int columnIndex, Color rowTextColor)
     {
-        var tone = row.CellTones is not null
+        string? tone = row.CellTones is not null
             && columnIndex >= 0
             && columnIndex < row.CellTones.Count
             ? row.CellTones[columnIndex]
@@ -5737,7 +5629,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         RectangleF rect,
         IReadOnlyList<DesignV2MetricSegment> segments)
     {
-        var count = Math.Min(6, segments.Count);
+        var count = Math.Min(MetricGeometry.MaximumMetricSegmentColumns, segments.Count);
         if (count <= 0)
         {
             return;
@@ -6641,30 +6533,13 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             pen.DashStyle = DashStyle.Dash;
         }
 
-        using var path = new GraphicsPath();
-        var hasPoint = false;
-        foreach (var point in series.Points.OrderBy(point => point.AxisSeconds))
-        {
-            var graphPoint = GapGraphPoint(point, graph, plot, maxGapSeconds);
-            if (!hasPoint || point.StartsSegment)
-            {
-                path.StartFigure();
-                path.AddLine(graphPoint, graphPoint);
-                hasPoint = true;
-                continue;
-            }
-
-            path.AddLine(path.GetLastPoint(), graphPoint);
-        }
-
-        graphics.DrawPath(pen, path);
-        var latest = series.Points.OrderBy(point => point.AxisSeconds).LastOrDefault();
-        if (latest is null)
+        var prepared = (_gapPlot ??= new NativeGapPlotCache()).Get(graph, series, plot, maxGapSeconds);
+        graphics.DrawPath(pen, prepared.Path);
+        if (prepared.Endpoint is not { } latestPoint)
         {
             return null;
         }
 
-        var latestPoint = GapGraphPoint(latest, graph, plot, maxGapSeconds);
         var label = series.IsClassLeader
             ? "P1"
             : series.ClassPosition is { } position
@@ -6872,6 +6747,17 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         double maxGapSeconds)
     {
         return GapGraphPoint(point.AxisSeconds, point.GapSeconds, graph, plot, maxGapSeconds);
+    }
+
+    internal static bool GapPointInScale(DesignV2GapTrendPoint point, DesignV2GraphBody graph, double maximumGap)
+    {
+        if (graph.Scale is not { IsFocusRelative: true } scale)
+        {
+            return point.GapSeconds <= maximumGap;
+        }
+
+        var delta = point.GapSeconds - GapReferenceAt(scale.ReferencePoints, point.AxisSeconds);
+        return delta >= -scale.AheadSeconds && delta <= scale.BehindSeconds;
     }
 
     private static PointF GapGraphPoint(
@@ -7200,210 +7086,6 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         };
     }
 
-    private void DrawInputs(Graphics graphics, RectangleF rect, DesignV2InputsBody body)
-    {
-        DrawInputsOverlay(
-            graphics,
-            rect,
-            new DesignV2OverlayModel("Inputs", body.IsAvailable ? "live" : "waiting", "source: local input telemetry", body.IsAvailable ? DesignV2Evidence.Live : DesignV2Evidence.Unavailable, body),
-            body);
-    }
-
-    private void DrawInputsOverlay(Graphics graphics, RectangleF rect, DesignV2OverlayModel model, DesignV2InputsBody body)
-    {
-        FillRounded(graphics, rect, 8, Surface, Color.FromArgb(235, Cyan));
-
-        using (var accent = new SolidBrush(Magenta))
-        {
-            graphics.FillRectangle(accent, rect.Left, rect.Top + 7, 3, Math.Max(1, rect.Height - 14));
-        }
-
-        var content = InputsContentBounds(rect);
-        if (!body.HasContent)
-        {
-            using var waitingFont = FontOf(11, FontStyle.Bold);
-            DrawText(graphics, "no input content enabled", waitingFont, TextMuted, content, ContentAlignment.MiddleCenter);
-            return;
-        }
-
-        var railWidth = InputRailWidth(content, body.HasGraph, body.HasRail);
-        RectangleF? graph = body.HasGraph
-            ? new RectangleF(
-                content.Left,
-                content.Top,
-                InputGraphWidth(content, railWidth, body.HasRail),
-                Math.Max(40, content.Height))
-            : null;
-        if (graph is { } graphRect)
-        {
-            FillRounded(graphics, graphRect, 5, SurfaceInset, BorderMuted);
-            DrawInputGrid(graphics, graphRect);
-        }
-
-        if (body.ShowThrottleTrace && graph is { } throttleGraph)
-        {
-            DrawInputTrace(graphics, body.Trace, throttleGraph, Green, point => point.Throttle);
-        }
-        if (body.ShowBrakeTrace && graph is { } brakeGraph)
-        {
-            DrawInputTrace(graphics, body.Trace, brakeGraph, Error, point => point.Brake);
-            DrawInputAbsTrace(graphics, body.Trace, brakeGraph);
-        }
-        if (body.ShowClutchTrace && graph is { } clutchGraph)
-        {
-            DrawInputTrace(graphics, body.Trace, clutchGraph, Cyan, point => point.Clutch);
-        }
-        if (graph is { } waitingGraph && body.Trace.Count < 2 && !body.IsAvailable)
-        {
-            using var waitingFont = FontOf(11, FontStyle.Bold);
-            DrawText(graphics, "waiting for inputs", waitingFont, TextMuted, waitingGraph, ContentAlignment.MiddleCenter);
-        }
-
-        if (body.HasRail)
-        {
-            var railLeft = graph is { } railGraph
-                ? railGraph.Right + InputGraphRailGap
-                : content.Left + (content.Width - railWidth) / 2f;
-            var rail = new RectangleF(railLeft, content.Top, railWidth, content.Height);
-            FillRounded(graphics, rail, 5, SurfaceRaised, BorderMuted);
-            DrawInputRail(graphics, body, InputRailContentBounds(rail));
-        }
-    }
-
-    private static void DrawInputGrid(Graphics graphics, RectangleF rect)
-    {
-        using var pen = new Pen(Color.FromArgb(46, TextMuted), 1);
-        for (var step = 1; step < 4; step++)
-        {
-            var y = rect.Top + rect.Height * step / 4f;
-            graphics.DrawLine(pen, rect.Left, y, rect.Right, y);
-        }
-    }
-
-    private static void DrawInputTrace(
-        Graphics graphics,
-        IReadOnlyList<InputStateTracePoint> trace,
-        RectangleF rect,
-        Color color,
-        Func<InputStateTracePoint, double> select)
-    {
-        if (trace.Count < 2)
-        {
-            using var waitingPen = new Pen(Color.FromArgb(60, color), 2);
-            graphics.DrawLine(waitingPen, rect.Left + 8, rect.Top + rect.Height / 2f, rect.Right - 8, rect.Top + rect.Height / 2f);
-            return;
-        }
-
-        using var pen = new Pen(color, 2)
-        {
-            StartCap = LineCap.Round,
-            EndCap = LineCap.Round,
-            LineJoin = LineJoin.Round
-        };
-        var points = trace.Select((point, index) => new PointF(
-            rect.Left + index / (float)Math.Max(1, trace.Count - 1) * rect.Width,
-            rect.Bottom - (float)Math.Clamp(select(point), 0d, 1d) * rect.Height)).ToArray();
-        if (points.Length > 1)
-        {
-            using var path = SmoothInputTracePath(points);
-            graphics.DrawPath(pen, path);
-        }
-    }
-
-    private static GraphicsPath SmoothInputTracePath(IReadOnlyList<PointF> points)
-    {
-        var path = new GraphicsPath();
-        path.StartFigure();
-        for (var index = 0; index < points.Count - 1; index++)
-        {
-            var p0 = index == 0 ? points[index] : points[index - 1];
-            var p1 = points[index];
-            var p2 = points[index + 1];
-            var p3 = index + 2 < points.Count ? points[index + 2] : p2;
-            var control1 = new PointF(
-                p1.X + (p2.X - p0.X) / 6f,
-                ClampSmoothInputControlY(p1.Y + (p2.Y - p0.Y) / 6f, p1.Y, p2.Y));
-            var control2 = new PointF(
-                p2.X - (p3.X - p1.X) / 6f,
-                ClampSmoothInputControlY(p2.Y - (p3.Y - p1.Y) / 6f, p1.Y, p2.Y));
-            path.AddBezier(p1, control1, control2, p2);
-        }
-
-        return path;
-    }
-
-    private static float ClampSmoothInputControlY(float value, float segmentStartY, float segmentEndY)
-    {
-        var min = Math.Min(segmentStartY, segmentEndY);
-        var max = Math.Max(segmentStartY, segmentEndY);
-        return Math.Clamp(value, min, max);
-    }
-
-    private static void DrawInputAbsTrace(Graphics graphics, IReadOnlyList<InputStateTracePoint> trace, RectangleF rect)
-    {
-        if (trace.Count < 2)
-        {
-            return;
-        }
-
-        using var pen = new Pen(Amber, 3)
-        {
-            StartCap = LineCap.Round,
-            EndCap = LineCap.Round
-        };
-        for (var index = 1; index < trace.Count; index++)
-        {
-            if (!trace[index].BrakeAbsActive)
-            {
-                continue;
-            }
-
-            var previous = trace[index - 1];
-            var current = trace[index];
-            var x1 = rect.Left + (index - 1) / (float)Math.Max(1, trace.Count - 1) * rect.Width;
-            var x2 = rect.Left + index / (float)Math.Max(1, trace.Count - 1) * rect.Width;
-            var y1 = rect.Bottom - (float)Math.Clamp(previous.Brake, 0d, 1d) * rect.Height;
-            var y2 = rect.Bottom - (float)Math.Clamp(current.Brake, 0d, 1d) * rect.Height;
-            graphics.DrawLine(pen, x1, y1, x2, y2);
-        }
-    }
-
-    private void DrawInputRail(Graphics graphics, DesignV2InputsBody body, RectangleF rect)
-    {
-        var layout = BuildInputRailLayout(
-            rect,
-            body.ShowThrottle,
-            body.ShowBrake,
-            body.ShowClutch,
-            body.ShowSteering,
-            body.ShowGear,
-            body.ShowSpeed);
-        foreach (var item in layout.Items)
-        {
-            switch (item.Kind)
-            {
-                case DesignV2InputRailItemKind.Throttle:
-                    DrawInputBar(graphics, "THR", body.Throttle, Green, item.Bounds);
-                    break;
-                case DesignV2InputRailItemKind.Brake:
-                    DrawInputBar(graphics, body.BrakeAbsActive ? "ABS" : "BRK", body.Brake, body.BrakeAbsActive ? Amber : Error, item.Bounds);
-                    break;
-                case DesignV2InputRailItemKind.Clutch:
-                    DrawInputBar(graphics, "CLT", body.Clutch, Cyan, item.Bounds);
-                    break;
-                case DesignV2InputRailItemKind.SteeringWheel:
-                    DrawInputWheel(graphics, body.SteeringWheelAngle, body.SteeringText, item.Bounds);
-                    break;
-                case DesignV2InputRailItemKind.Gear:
-                    DrawInputReadout(graphics, "GEAR", body.GearText, item.Bounds);
-                    break;
-                case DesignV2InputRailItemKind.Speed:
-                    DrawInputReadout(graphics, "SPD", body.SpeedText, item.Bounds);
-                    break;
-            }
-        }
-    }
-
     internal static DesignV2InputRailLayout BuildInputRailLayout(
         RectangleF rect,
         bool showThrottle,
@@ -7413,502 +7095,12 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         bool showGear,
         bool showSpeed)
     {
-        var items = new List<DesignV2InputRailItem>();
-        var compact = rect.Height < 190f;
-        var barHeight = compact ? 16f : 27f;
-        var barGap = compact ? 2f : 11f;
-        var readoutHeight = compact ? 16f : 20f;
-        var readoutGap = compact ? 2f : 8f;
-        var readoutKinds = new List<DesignV2InputRailItemKind>();
-        if (showGear)
-        {
-            readoutKinds.Add(DesignV2InputRailItemKind.Gear);
-        }
-
-        if (showSpeed)
-        {
-            readoutKinds.Add(DesignV2InputRailItemKind.Speed);
-        }
-
-        var readoutReserve = readoutKinds.Count == 0
-            ? 0f
-            : readoutKinds.Count * readoutHeight + Math.Max(0, readoutKinds.Count - 1) * readoutGap;
-        var y = rect.Top;
-        AddBar(showThrottle, DesignV2InputRailItemKind.Throttle);
-        AddBar(showBrake, DesignV2InputRailItemKind.Brake);
-        AddBar(showClutch, DesignV2InputRailItemKind.Clutch);
-
-        if (showSteering)
-        {
-            var readoutGapReserve = readoutReserve > 0f ? compact ? 2f : 8f : 0f;
-            var wheelBottom = rect.Bottom - readoutReserve - readoutGapReserve;
-            var wheelAvailable = wheelBottom - y;
-            var minimumWheelHeight = compact ? 8f : 24f;
-            if (wheelAvailable >= minimumWheelHeight)
-            {
-                var wheelHeight = Math.Min(compact ? 43f : 78f, Math.Max(minimumWheelHeight, wheelAvailable));
-                items.Add(new DesignV2InputRailItem(
-                    DesignV2InputRailItemKind.SteeringWheel,
-                    new RectangleF(rect.Left, y, rect.Width, wheelHeight)));
-            }
-        }
-
-        if (readoutKinds.Count > 0)
-        {
-            var readoutTop = Math.Max(rect.Top, rect.Bottom - readoutReserve);
-            for (var index = 0; index < readoutKinds.Count; index++)
-            {
-                items.Add(new DesignV2InputRailItem(
-                    readoutKinds[index],
-                    new RectangleF(
-                        rect.Left,
-                        readoutTop + index * (readoutHeight + readoutGap),
-                        rect.Width,
-                        readoutHeight)));
-            }
-        }
-
-        return new DesignV2InputRailLayout(items);
-
-        void AddBar(bool enabled, DesignV2InputRailItemKind kind)
-        {
-            if (!enabled)
-            {
-                return;
-            }
-
-            items.Add(new DesignV2InputRailItem(kind, new RectangleF(rect.Left, y, rect.Width, barHeight)));
-            y += barHeight + barGap;
-        }
-    }
-
-    private void DrawInputBar(Graphics graphics, string label, double? value, Color color, RectangleF rect)
-    {
-        using var font = FontOf(9.5f, FontStyle.Bold);
-        using var valueFont = FontOf(8.5f, FontStyle.Bold);
-        DrawText(graphics, label, font, TextMuted, new RectangleF(rect.Left, rect.Top + 3, 42, 14));
-        var bar = new RectangleF(rect.Left + 48, rect.Top + 5, Math.Max(8, rect.Width - 48), 12);
-        FillRounded(graphics, bar, 6, SurfaceRaised, null);
-        var fill = new RectangleF(bar.Left, bar.Top, bar.Width * (float)Math.Clamp(value ?? 0d, 0d, 1d), bar.Height);
-        FillRounded(graphics, fill, 6, color, null);
-        DrawText(graphics, FormatPercent(value), valueFont, TextMuted, new RectangleF(bar.Left, bar.Bottom + 1, bar.Width, 11), ContentAlignment.MiddleRight);
-    }
-
-    private void DrawInputReadout(Graphics graphics, string label, string value, RectangleF rect)
-    {
-        using var labelFont = FontOf(8.5f, FontStyle.Bold);
-        using var valueFont = FontOf(12.5f, FontStyle.Bold);
-        DrawText(graphics, label, labelFont, TextMuted, new RectangleF(rect.Left, rect.Top + 3, 42, 14));
-        DrawText(graphics, value, valueFont, TextPrimary, new RectangleF(rect.Left + 50, rect.Top, rect.Width - 50, 18), ContentAlignment.MiddleRight);
-    }
-
-    private void DrawInputWheel(Graphics graphics, double? angleRadians, string angleText, RectangleF rect)
-    {
-        using var labelFont = FontOf(8.5f, FontStyle.Bold);
-        using var valueFont = FontOf(10.5f, FontStyle.Bold);
-        DrawText(graphics, "WHEEL", labelFont, TextMuted, new RectangleF(rect.Left, rect.Top, 54, 14));
-        DrawText(graphics, angleText, valueFont, TextPrimary, new RectangleF(rect.Left + 58, rect.Top - 1, rect.Width - 58, 16), ContentAlignment.MiddleRight);
-
-        var compact = rect.Height < 48f;
-        var wheelTopOffset = compact ? 18f : 20f;
-        var wheelVerticalInset = compact ? 20f : 22f;
-        var wheelSlot = new RectangleF(
-            rect.Left + 2,
-            rect.Top + wheelTopOffset,
-            Math.Max(1, rect.Width - 4),
-            Math.Max(1, rect.Height - wheelVerticalInset));
-        var diameter = Math.Max(8, Math.Min(wheelSlot.Width, wheelSlot.Height) - 4);
-        var wheel = new RectangleF(
-            wheelSlot.Left + (wheelSlot.Width - diameter) / 2f,
-            wheelSlot.Top + (wheelSlot.Height - diameter) / 2f,
-            diameter,
-            diameter);
-        using var ringPen = new Pen(TextSecondary, 3.4f);
-        graphics.DrawEllipse(ringPen, wheel);
-        var center = new PointF(wheel.Left + wheel.Width / 2f, wheel.Top + wheel.Height / 2f);
-        var angle = (float)(InputStateRenderModelBuilder.VisualSteeringWheelAngle(angleRadians) ?? 0d);
-        using var spokePen = new Pen(Cyan, 3f)
-        {
-            StartCap = LineCap.Round,
-            EndCap = LineCap.Round
-        };
-        foreach (var spokeAngle in new[] { -Math.PI / 2d, Math.PI / 6d, Math.PI * 5d / 6d })
-        {
-            var combined = spokeAngle + angle;
-            var end = new PointF(
-                center.X + (float)Math.Cos(combined) * wheel.Width * 0.34f,
-                center.Y + (float)Math.Sin(combined) * wheel.Height * 0.34f);
-            graphics.DrawLine(spokePen, center, end);
-        }
-    }
-
-    private void DrawRadar(Graphics graphics, RectangleF rect, DesignV2RadarBody radar)
-    {
-        DrawRadarOverlay(graphics, rect, radar);
-    }
-
-    private void DrawRadarOverlay(Graphics graphics, RectangleF rect, DesignV2RadarBody radar)
-    {
-        var model = radar.RenderModel;
-        var surfaceAlpha = Math.Clamp(radar.SurfaceAlpha, 0d, 1d);
-        if (!model.ShouldRender || surfaceAlpha <= model.MinimumVisibleAlpha)
-        {
-            return;
-        }
-
-        var diameter = Math.Max(20, Math.Min(rect.Width, rect.Height));
-        var radarRect = new RectangleF(
-            rect.Left + (rect.Width - diameter) / 2f,
-            rect.Top + (rect.Height - diameter) / 2f,
-            diameter,
-            diameter);
-        var scaleX = radarRect.Width / (float)Math.Max(1d, model.Width);
-        var scaleY = radarRect.Height / (float)Math.Max(1d, model.Height);
-
-        DrawRenderCircle(graphics, radarRect, model.Background, scaleX, scaleY, surfaceAlpha);
-        if (model.MulticlassArc is { } arc)
-        {
-            DrawRenderArc(graphics, radarRect, arc, scaleX, scaleY, surfaceAlpha);
-        }
-
-        foreach (var ring in model.Rings)
-        {
-            DrawRenderCircle(graphics, radarRect, ring, scaleX, scaleY, surfaceAlpha);
-        }
-
-        foreach (var car in model.Cars)
-        {
-            DrawRenderRectangle(graphics, radarRect, car, scaleX, scaleY, surfaceAlpha);
-        }
-
-        foreach (var label in model.Labels)
-        {
-            DrawRenderText(graphics, radarRect, label, scaleX, scaleY, surfaceAlpha);
-        }
-    }
-
-    private static void DrawRenderCircle(
-        Graphics graphics,
-        RectangleF target,
-        CarRadarRenderCircle circle,
-        float scaleX,
-        float scaleY,
-        double alphaMultiplier)
-    {
-        var rect = ScaleRect(target, circle.X, circle.Y, circle.Width, circle.Height, scaleX, scaleY);
-        if (circle.Fill is { } fill)
-        {
-            using var brush = new SolidBrush(RenderColor(fill, alphaMultiplier));
-            graphics.FillEllipse(brush, rect);
-        }
-
-        if (circle.Stroke is { } stroke && circle.StrokeWidth > 0d)
-        {
-            using var pen = new Pen(RenderColor(stroke, alphaMultiplier), Math.Max(1f, (float)circle.StrokeWidth * Math.Min(scaleX, scaleY)));
-            graphics.DrawEllipse(pen, rect);
-        }
-    }
-
-    private static void DrawRenderArc(
-        Graphics graphics,
-        RectangleF target,
-        CarRadarRenderArc arc,
-        float scaleX,
-        float scaleY,
-        double alphaMultiplier)
-    {
-        using var pen = new Pen(RenderColor(arc.Stroke, alphaMultiplier), Math.Max(1f, (float)arc.StrokeWidth * Math.Min(scaleX, scaleY)))
-        {
-            StartCap = LineCap.Round,
-            EndCap = LineCap.Round
-        };
-        graphics.DrawArc(
-            pen,
-            ScaleRect(target, arc.X, arc.Y, arc.Width, arc.Height, scaleX, scaleY),
-            (float)arc.StartDegrees,
-            (float)arc.SweepDegrees);
-    }
-
-    private static void DrawRenderRectangle(
-        Graphics graphics,
-        RectangleF target,
-        CarRadarRenderRectangle rectangle,
-        float scaleX,
-        float scaleY,
-        double alphaMultiplier)
-    {
-        var rect = ScaleRect(target, rectangle.X, rectangle.Y, rectangle.Width, rectangle.Height, scaleX, scaleY);
-        using var path = RoundedPath(rect, (float)rectangle.Radius * Math.Min(scaleX, scaleY));
-        using var brush = new SolidBrush(RenderColor(rectangle.Fill, alphaMultiplier));
-        graphics.FillPath(brush, path);
-        if (rectangle.StrokeWidth > 0d)
-        {
-            using var pen = new Pen(RenderColor(rectangle.Stroke, alphaMultiplier), Math.Max(1f, (float)rectangle.StrokeWidth * Math.Min(scaleX, scaleY)));
-            graphics.DrawPath(pen, path);
-        }
-    }
-
-    private void DrawRenderText(
-        Graphics graphics,
-        RectangleF target,
-        CarRadarRenderText label,
-        float scaleX,
-        float scaleY,
-        double alphaMultiplier)
-    {
-        using var font = FontOf((float)(label.FontSize * Math.Min(scaleX, scaleY)), label.Bold ? FontStyle.Bold : FontStyle.Regular);
-        using var brush = new SolidBrush(RenderColor(label.Color, alphaMultiplier));
-        using var format = new StringFormat
-        {
-            Trimming = StringTrimming.EllipsisCharacter,
-            FormatFlags = StringFormatFlags.NoWrap,
-            Alignment = label.Alignment switch
-            {
-                "center" => StringAlignment.Center,
-                "far" => StringAlignment.Far,
-                _ => StringAlignment.Near
-            },
-            LineAlignment = StringAlignment.Center
-        };
-        graphics.DrawString(
-            label.Text,
-            font,
-            brush,
-            ScaleRect(target, label.X, label.Y, label.Width, label.Height, scaleX, scaleY),
-            format);
-    }
-
-    private static RectangleF ScaleRect(
-        RectangleF target,
-        double x,
-        double y,
-        double width,
-        double height,
-        float scaleX,
-        float scaleY)
-    {
-        return new RectangleF(
-            target.Left + (float)x * scaleX,
-            target.Top + (float)y * scaleY,
-            (float)width * scaleX,
-            (float)height * scaleY);
-    }
-
-    private static Color RenderColor(CarRadarRenderColor color, double alphaMultiplier = 1d)
-    {
-        return Color.FromArgb(
-            (int)Math.Round(Math.Clamp(color.Alpha * alphaMultiplier, 0d, 255d)),
-            Math.Clamp(color.Red, 0, 255),
-            Math.Clamp(color.Green, 0, 255),
-            Math.Clamp(color.Blue, 0, 255));
+        return InputStateNativeRenderer.BuildInputRailLayout(rect, showThrottle, showBrake, showClutch, showSteering, showGear, showSpeed);
     }
 
     private void DrawTrackMapOverlay(Graphics graphics, RectangleF rect, DesignV2TrackMapBody body)
     {
-        var model = body.RenderModel;
-        var size = Math.Max(20, Math.Min(rect.Width, rect.Height));
-        var target = new RectangleF(
-            rect.Left + (rect.Width - size) / 2f,
-            rect.Top + (rect.Height - size) / 2f,
-            size,
-            size);
-        var scaleX = target.Width / (float)Math.Max(1d, model.Width);
-        var scaleY = target.Height / (float)Math.Max(1d, model.Height);
-
-        foreach (var primitive in model.Primitives)
-        {
-            DrawTrackMapPrimitive(graphics, target, primitive, scaleX, scaleY);
-        }
-
-        foreach (var marker in model.Markers)
-        {
-            DrawTrackMapMarker(graphics, target, marker, scaleX, scaleY);
-        }
-    }
-
-    private static void DrawTrackMapPrimitive(
-        Graphics graphics,
-        RectangleF target,
-        TrackMapRenderPrimitive primitive,
-        float scaleX,
-        float scaleY)
-    {
-        switch (primitive.Kind)
-        {
-            case "ellipse":
-                DrawTrackMapEllipsePrimitive(graphics, target, primitive, scaleX, scaleY);
-                return;
-            case "arc":
-                DrawTrackMapArcPrimitive(graphics, target, primitive, scaleX, scaleY);
-                return;
-            case "line":
-                DrawTrackMapLinePrimitive(graphics, target, primitive, scaleX, scaleY);
-                return;
-            default:
-                DrawTrackMapPathPrimitive(graphics, target, primitive, scaleX, scaleY);
-                return;
-        }
-    }
-
-    private static void DrawTrackMapPathPrimitive(
-        Graphics graphics,
-        RectangleF target,
-        TrackMapRenderPrimitive primitive,
-        float scaleX,
-        float scaleY)
-    {
-        if (primitive.Points.Count < 2)
-        {
-            return;
-        }
-
-        using var path = new GraphicsPath();
-        var previous = ScalePoint(target, primitive.Points[0], scaleX, scaleY);
-        for (var index = 1; index < primitive.Points.Count; index++)
-        {
-            var current = ScalePoint(target, primitive.Points[index], scaleX, scaleY);
-            path.AddLine(previous, current);
-            previous = current;
-        }
-
-        if (primitive.Closed)
-        {
-            path.CloseFigure();
-        }
-
-        if (primitive.Fill is { } fill)
-        {
-            using var brush = new SolidBrush(RenderTrackMapColor(fill));
-            graphics.FillPath(brush, path);
-        }
-
-        if (primitive.Stroke is { } stroke && primitive.StrokeWidth > 0d)
-        {
-            using var pen = new Pen(RenderTrackMapColor(stroke), Math.Max(1f, (float)primitive.StrokeWidth * Math.Min(scaleX, scaleY)))
-            {
-                StartCap = LineCap.Round,
-                EndCap = LineCap.Round,
-                LineJoin = LineJoin.Round
-            };
-            graphics.DrawPath(pen, path);
-        }
-    }
-
-    private static void DrawTrackMapEllipsePrimitive(
-        Graphics graphics,
-        RectangleF target,
-        TrackMapRenderPrimitive primitive,
-        float scaleX,
-        float scaleY)
-    {
-        if (primitive.Rect is not { } rect)
-        {
-            return;
-        }
-
-        var scaled = ScaleRect(target, rect.X, rect.Y, rect.Width, rect.Height, scaleX, scaleY);
-        if (primitive.Fill is { } fill)
-        {
-            using var brush = new SolidBrush(RenderTrackMapColor(fill));
-            graphics.FillEllipse(brush, scaled);
-        }
-
-        if (primitive.Stroke is { } stroke && primitive.StrokeWidth > 0d)
-        {
-            using var pen = new Pen(RenderTrackMapColor(stroke), Math.Max(1f, (float)primitive.StrokeWidth * Math.Min(scaleX, scaleY)))
-            {
-                StartCap = LineCap.Round,
-                EndCap = LineCap.Round
-            };
-            graphics.DrawEllipse(pen, scaled);
-        }
-    }
-
-    private static void DrawTrackMapArcPrimitive(
-        Graphics graphics,
-        RectangleF target,
-        TrackMapRenderPrimitive primitive,
-        float scaleX,
-        float scaleY)
-    {
-        if (primitive.Rect is not { } rect || primitive.Stroke is not { } stroke)
-        {
-            return;
-        }
-
-        using var pen = new Pen(RenderTrackMapColor(stroke), Math.Max(1f, (float)primitive.StrokeWidth * Math.Min(scaleX, scaleY)))
-        {
-            StartCap = LineCap.Round,
-            EndCap = LineCap.Round
-        };
-        graphics.DrawArc(
-            pen,
-            ScaleRect(target, rect.X, rect.Y, rect.Width, rect.Height, scaleX, scaleY),
-            (float)primitive.StartDegrees,
-            (float)primitive.SweepDegrees);
-    }
-
-    private static void DrawTrackMapLinePrimitive(
-        Graphics graphics,
-        RectangleF target,
-        TrackMapRenderPrimitive primitive,
-        float scaleX,
-        float scaleY)
-    {
-        if (primitive.Points.Count < 2 || primitive.Stroke is not { } stroke)
-        {
-            return;
-        }
-
-        using var pen = new Pen(RenderTrackMapColor(stroke), Math.Max(1f, (float)primitive.StrokeWidth * Math.Min(scaleX, scaleY)))
-        {
-            StartCap = LineCap.Round,
-            EndCap = LineCap.Round
-        };
-        graphics.DrawLine(
-            pen,
-            ScalePoint(target, primitive.Points[0], scaleX, scaleY),
-            ScalePoint(target, primitive.Points[1], scaleX, scaleY));
-    }
-
-    private void DrawTrackMapMarker(
-        Graphics graphics,
-        RectangleF target,
-        TrackMapRenderMarker marker,
-        float scaleX,
-        float scaleY)
-    {
-        var center = ScalePoint(target, new TrackMapRenderPoint(marker.X, marker.Y), scaleX, scaleY);
-        var radius = (float)marker.Radius * Math.Min(scaleX, scaleY);
-        if (marker.AlertRingStroke is { } ringStroke && marker.AlertRingRadius > 0d)
-        {
-            var ringRadius = (float)marker.AlertRingRadius * Math.Min(scaleX, scaleY);
-            var ringRect = new RectangleF(center.X - ringRadius, center.Y - ringRadius, ringRadius * 2f, ringRadius * 2f);
-            using var ringPen = new Pen(
-                RenderTrackMapColor(ringStroke),
-                Math.Max(1f, (float)marker.AlertRingStrokeWidth * Math.Min(scaleX, scaleY)))
-            {
-                StartCap = LineCap.Round,
-                EndCap = LineCap.Round
-            };
-            graphics.DrawEllipse(ringPen, ringRect);
-        }
-
-        var markerRect = new RectangleF(center.X - radius, center.Y - radius, radius * 2f, radius * 2f);
-        using (var brush = new SolidBrush(RenderTrackMapColor(marker.Fill)))
-        {
-            graphics.FillEllipse(brush, markerRect);
-        }
-        using (var pen = new Pen(RenderTrackMapColor(marker.Stroke), Math.Max(1f, (float)marker.StrokeWidth * Math.Min(scaleX, scaleY))))
-        {
-            graphics.DrawEllipse(pen, markerRect);
-        }
-
-        if (marker.Label is { Length: > 0 })
-        {
-            using var markerFont = FontOf((float)marker.LabelFontSize * Math.Min(scaleX, scaleY), FontStyle.Bold);
-            DrawText(graphics, marker.Label, markerFont, RenderTrackMapColor(marker.LabelColor), markerRect, ContentAlignment.MiddleCenter);
-        }
+        TrackMapNativeRenderer.Draw(graphics, rect, body.RenderModel, FontOf);
     }
 
     private static PointF ScalePoint(
@@ -8657,15 +7849,15 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         };
     }
 
-    private void ReportOverlayError(Exception exception)
+    private void ReportOverlayError(Exception exception, string stage)
     {
         var now = DateTimeOffset.UtcNow;
-        var message = exception.Message;
+        var message = $"{stage}: {exception.Message}";
         if (!string.Equals(_lastLoggedError, message, StringComparison.Ordinal)
             || _lastLoggedErrorAtUtc is null
             || now - _lastLoggedErrorAtUtc > TimeSpan.FromSeconds(30))
         {
-            _logger.LogError(exception, "Design V2 overlay {OverlayId} failed.", _definition.Id);
+            _logger.LogError(exception, "Design V2 overlay {OverlayId} {Stage} failed.", _definition.Id, stage);
             _lastLoggedError = message;
             _lastLoggedErrorAtUtc = now;
         }
@@ -8928,21 +8120,6 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         };
     }
 
-    private static DesignV2Evidence EvidenceFor(SimpleTelemetryTone tone)
-    {
-        return tone switch
-        {
-            SimpleTelemetryTone.Success => DesignV2Evidence.Live,
-            SimpleTelemetryTone.Info => DesignV2Evidence.Measured,
-            SimpleTelemetryTone.Modeled => DesignV2Evidence.Modeled,
-            SimpleTelemetryTone.Warning => DesignV2Evidence.Partial,
-            SimpleTelemetryTone.Error => DesignV2Evidence.Error,
-            SimpleTelemetryTone.Waiting => DesignV2Evidence.Unavailable,
-            SimpleTelemetryTone.Normal => DesignV2Evidence.Neutral,
-            _ => DesignV2Evidence.Live
-        };
-    }
-
     private static Color EvidenceColor(DesignV2Evidence evidence)
     {
         return evidence switch
@@ -9021,23 +8198,6 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         return FormatGapChangeSeconds(seconds);
     }
 
-    private static double NiceCeiling(double value)
-    {
-        if (!IsFinite(value) || value <= 0d)
-        {
-            return 1d;
-        }
-
-        var exponent = Math.Floor(Math.Log10(value));
-        var baseValue = Math.Pow(10d, exponent);
-        var normalized = value / baseValue;
-        var nice = normalized <= 1d ? 1d
-            : normalized <= 2d ? 2d
-            : normalized <= 5d ? 5d
-            : 10d;
-        return nice * baseValue;
-    }
-
     private static double NiceGridStep(double value)
     {
         if (!IsFinite(value) || value <= 0.25d)
@@ -9056,13 +8216,6 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         }
 
         return 10d * magnitude;
-    }
-
-    private static string FormatPercent(double? value)
-    {
-        return value is { } number && IsFinite(number)
-            ? $"{Math.Round(Math.Clamp(number, 0d, 1d) * 100d):0}%"
-            : "--";
     }
 
     private static string FormatGear(int? gear)
@@ -9098,7 +8251,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
 
     private Font FontOf(float size, FontStyle style = FontStyle.Regular)
     {
-        return new Font(string.IsNullOrWhiteSpace(_fontFamily) ? "Segoe UI" : _fontFamily, size, style, GraphicsUnit.Point);
+        return CreateFont(_fontFamily, size, style);
     }
 
     private float OverlayHeaderHeight()
@@ -9143,109 +8296,20 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         return new RectangleF(outer.Left + 10, outer.Bottom - 24, Math.Max(1, outer.Width - 20), 14);
     }
 
-    private static RectangleF InputsContentBounds(RectangleF rect)
+    private static RectangleF TableCellTextBounds(RectangleF bounds, bool isRightmost)
     {
-        return new RectangleF(
-            rect.Left + 16,
-            rect.Top + 12,
-            Math.Max(1, rect.Width - 32),
-            Math.Max(1, rect.Height - 26));
-    }
-
-    private static float InputRailWidth(RectangleF content, bool hasGraph, bool hasRail)
-    {
-        if (!hasRail)
+        var inset = bounds.Width switch
         {
-            return 0f;
-        }
-
-        if (!hasGraph)
-        {
-            return Math.Min(240f, Math.Max(1f, content.Width));
-        }
-
-        var preferred = Math.Min(InputRailMaximumWidth, Math.Max(136f, content.Width * 0.40f));
-        var maxWidthThatFits = Math.Max(0f, content.Width - InputGraphMinimumWidth - InputGraphRailGap);
-        if (maxWidthThatFits >= InputRailMinimumWidth)
-        {
-            return Math.Min(preferred, maxWidthThatFits);
-        }
-
-        return Math.Max(1f, maxWidthThatFits);
-    }
-
-    private static RectangleF InputRailContentBounds(RectangleF rail)
-    {
-        var verticalInset = rail.Height < 150f ? 0f : 8f;
-        return new RectangleF(
-            rail.Left + 8f,
-            rail.Top + verticalInset,
-            Math.Max(1f, rail.Width - 16f),
-            Math.Max(1f, rail.Height - verticalInset * 2f));
-    }
-
-    private static float InputGraphWidth(RectangleF content, float railWidth, bool hasRail)
-    {
-        var availableWidth = content.Width - railWidth - (hasRail ? InputGraphRailGap : 0f);
-        return Math.Max(1f, availableWidth);
-    }
-
-    private static float TableCellHorizontalPadding(float width)
-    {
-        return width switch
-        {
-            <= 38f => 3f,
-            <= 80f => 5f,
-            _ => 8f
+            <= TableGeometry.CompactCellMaxWidth => TableGeometry.CompactCellInsetX,
+            <= TableGeometry.MediumCellMaxWidth => TableGeometry.MediumCellInsetX,
+            _ => TableGeometry.WideCellInsetX
         };
-    }
-
-    private static void DrawText(Graphics graphics, string text, Font font, Color color, RectangleF bounds, ContentAlignment alignment = ContentAlignment.MiddleLeft)
-    {
-        using var brush = new SolidBrush(color);
-        using var format = new StringFormat
-        {
-            Trimming = StringTrimming.EllipsisCharacter,
-            FormatFlags = StringFormatFlags.NoWrap,
-            Alignment = alignment switch
-            {
-                ContentAlignment.MiddleCenter => StringAlignment.Center,
-                ContentAlignment.MiddleRight => StringAlignment.Far,
-                _ => StringAlignment.Near
-            },
-            LineAlignment = StringAlignment.Center
-        };
-        graphics.DrawString(text, font, brush, bounds, format);
-    }
-
-    private static void FillRounded(Graphics graphics, RectangleF rect, float radius, Color fill, Color? stroke)
-    {
-        using var path = RoundedPath(rect, radius);
-        using var brush = new SolidBrush(fill);
-        graphics.FillPath(brush, path);
-        if (stroke is { } strokeColor)
-        {
-            using var pen = new Pen(strokeColor, 1f);
-            graphics.DrawPath(pen, path);
-        }
-    }
-
-    private static GraphicsPath RoundedPath(RectangleF rect, float radius)
-    {
-        var path = new GraphicsPath();
-        var diameter = Math.Max(0, radius * 2);
-        if (diameter <= 0)
-        {
-            path.AddRectangle(rect);
-            return path;
-        }
-
-        path.AddArc(rect.Left, rect.Top, diameter, diameter, 180, 90);
-        path.AddArc(rect.Right - diameter, rect.Top, diameter, diameter, 270, 90);
-        path.AddArc(rect.Right - diameter, rect.Bottom - diameter, diameter, diameter, 0, 90);
-        path.AddArc(rect.Left, rect.Bottom - diameter, diameter, diameter, 90, 90);
-        path.CloseFigure();
-        return path;
+        var rightInset = isRightmost ? Math.Max(inset, TableGeometry.RightmostCellInsetMin) : inset;
+        return new RectangleF(
+            bounds.Left + inset,
+            bounds.Top,
+            Math.Max(1f, bounds.Width - inset - rightInset),
+            bounds.Height);
     }
 
     private static Color Blend(Color panel, Color accent, int panelWeight, int accentWeight)
@@ -9338,7 +8402,15 @@ internal sealed record DesignV2OverlayModel(
     string? HeaderText = null,
     bool ShowFooter = true,
     bool ShouldRender = true,
-    bool ShowHeader = true);
+    bool ShowHeader = true,
+    FuelV2TireHistoryCellViewModel? FuelV2TireHistory = null)
+{
+    public IReadOnlyList<OverlayTimingChromeItem>? FooterItems { get; init; }
+
+    public string RenderedFooterText => FooterItems is { Count: > 0 }
+        ? OverlayTimingChrome.FooterText(FooterItems)
+        : Footer;
+}
 
 internal abstract record DesignV2Body;
 
@@ -9367,6 +8439,8 @@ internal sealed record DesignV2LayoutDiagnostics(
     public string? HeaderText { get; init; }
 
     public string? FooterText { get; init; }
+
+    public IReadOnlyList<OverlayTimingChromeItem>? FooterItems { get; init; }
 
     public DesignV2LayoutBody? BodyLayout { get; init; }
 }
@@ -9431,7 +8505,8 @@ internal sealed record DesignV2LayoutColumn(
     int ConfiguredWidth,
     float RenderedWidth,
     string Alignment,
-    DesignV2LayoutRect Bounds);
+    DesignV2LayoutRect Bounds,
+    DesignV2LayoutRect TextBounds);
 
 internal sealed record DesignV2LayoutRow(
     int Index,
@@ -9452,6 +8527,8 @@ internal sealed record DesignV2LayoutRow(
     public string? ClassColorHex { get; init; }
 
     public int? RelativeLapDelta { get; init; }
+
+    public CarRaceControlPenalty? Penalty { get; init; }
 
     public string? AuthorColorHex { get; init; }
 
@@ -9621,13 +8698,18 @@ internal sealed record DesignV2LayoutGraphSeries(
     public DesignV2LayoutPoint? LatestPoint { get; init; }
 
     public string? EndpointLabel { get; init; }
+
+    public bool EndpointVisible { get; init; }
 }
 
 internal sealed record DesignV2LayoutGraphPoint(
     double AxisSeconds,
     double GapSeconds,
     bool StartsSegment,
-    DesignV2LayoutPoint Point);
+    DesignV2LayoutPoint Point)
+{
+    public bool OutsideScale { get; init; }
+}
 
 internal sealed record DesignV2LayoutGraphBand(
     string Kind,
@@ -9698,7 +8780,7 @@ internal sealed record DesignV2LayoutInputTraceSeries(
     public IReadOnlyList<DesignV2LayoutTraceCurveSegment> Curves { get; init; } = [];
 }
 
-internal sealed record DesignV2LayoutTraceCurveSegment(
+internal readonly record struct DesignV2LayoutTraceCurveSegment(
     DesignV2LayoutPoint Start,
     DesignV2LayoutPoint Control1,
     DesignV2LayoutPoint Control2,
@@ -9714,6 +8796,8 @@ internal sealed record DesignV2LayoutVector(
     int PrimitiveCount,
     int LabelCount)
 {
+    public TrackMapPitRejoinProjection? PitRejoin { get; init; }
+
     public bool ShouldRender { get; init; }
 
     public double? SurfaceAlpha { get; init; }
@@ -9743,6 +8827,10 @@ internal sealed record DesignV2LayoutVectorItem(
     public string? LabelColor { get; init; }
 
     public string? AlertKind { get; init; }
+
+    public CarRaceControlPenalty? Penalty { get; init; }
+
+    public DesignV2LayoutRect? PenaltyBadgeBounds { get; init; }
 
     public DesignV2LayoutRect? AlertRingBounds { get; init; }
 
@@ -10045,32 +9133,6 @@ internal enum DesignV2GapWeatherCondition
     DeclaredWet
 }
 
-internal sealed record DesignV2InputsBody(
-    double? Throttle,
-    double? Brake,
-    double? Clutch,
-    double? SteeringWheelAngle,
-    double? SpeedMetersPerSecond,
-    int? Gear,
-    string SpeedText,
-    string GearText,
-    string SteeringText,
-    bool BrakeAbsActive,
-    bool ShowThrottleTrace,
-    bool ShowBrakeTrace,
-    bool ShowClutchTrace,
-    bool IsAvailable,
-    bool ShowThrottle,
-    bool ShowBrake,
-    bool ShowClutch,
-    bool ShowSteering,
-    bool ShowGear,
-    bool ShowSpeed,
-    bool HasGraph,
-    bool HasRail,
-    bool HasContent,
-    IReadOnlyList<InputStateTracePoint> Trace) : DesignV2Body;
-
 internal sealed record DesignV2RadarBody(
     bool IsAvailable,
     bool HasLeft,
@@ -10115,7 +9177,8 @@ internal sealed record DesignV2TableRow(
     bool IsPit = false,
     bool IsPendingGrid = false,
     bool IsPlaceholder = false,
-    IReadOnlyList<string?>? CellTones = null);
+    IReadOnlyList<string?>? CellTones = null,
+    CarRaceControlPenalty? Penalty = null);
 
 internal sealed record DesignV2MetricRow(
     string Label,
@@ -10165,23 +9228,6 @@ internal sealed record DesignV2ChatRow(
 internal sealed record DesignV2MeasuredChatRow(
     DesignV2ChatRow Row,
     float Height);
-
-internal sealed record DesignV2InputRailLayout(
-    IReadOnlyList<DesignV2InputRailItem> Items);
-
-internal sealed record DesignV2InputRailItem(
-    DesignV2InputRailItemKind Kind,
-    RectangleF Bounds);
-
-internal enum DesignV2InputRailItemKind
-{
-    Throttle,
-    Brake,
-    Clutch,
-    SteeringWheel,
-    Gear,
-    Speed
-}
 
 internal sealed record DesignV2TrackMapMarker(
     int CarIdx,

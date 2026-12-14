@@ -20,6 +20,9 @@ compatibly, or explicitly skip unsupported versions without destroying them:
 - `history/user/fuel-v2/cars/.../summaries/*.json`
 - `history/user/fuel-v2/cars/.../aggregate.json`
 - `track-maps/user/*.json`
+- `settings/overlay-bridge/rooms/<public-room-instance-hash>.json`
+
+The opt-in Track Map penalty badges and Standings and Relative Penalty columns use existing boolean options in `settings/settings.json`. Older settings files default these options to disabled. The telemetry collector and replay keep their established `CarIdxSessionFlags` frames and the display models expose optional penalty evidence with the SDK source and raw bits.
 
 ### Versioned Diagnostics
 
@@ -44,6 +47,8 @@ These can be ignored, overwritten, or dropped if incompatible:
 - `runtime-state.json`
 - logs, performance snapshots, diagnostics bundles, and support bundle outputs
 - temporary caches
+
+Overlay Bridge Support health is also disposable runtime state. The Windows-only Bridge identity seam may lazily create one non-exportable key in the current user's OS key store, but writes no credential file. The Bridge room-authority record is separate durable public-only state: it retains an Owner trust anchor, exact signed canonical-policy bytes/signature, active-member summaries, revocation summaries, and the current/highest policy epoch. It never stores a private key, invitation capability, TLS private material, raw telemetry, race history, or relay payload.
 
 ## v0.19.0 Baseline
 
@@ -81,6 +86,89 @@ app-style storage paths, rebuild stale derived history, read supported generated
 maps, parse diagnostic metadata, and map the release settings into browser,
 localhost, and native overlay consumers.
 
+`fixtures/data-contracts/v1.2.3/` is the released Fuel V2 format-1
+connection-history baseline. `fixtures/data-contracts/v1.3.0/` is a frozen
+format-5 classified, exact-car/exact-layout session-history contract, including
+a confirmed front-tire stationary-service counter example. The current reader loads the v1.2.3
+fixture's frozen raw sidecar and summary as `legacy-unclassified` without
+rewriting either one, then rebuilds the v1.3 aggregate separately. This makes
+the migration boundary explicit rather than pretending legacy connection
+evidence is newly classified history. Its separate `compatibility/` fixture is
+a frozen format-6 classified summary with direct pit-route evidence; it is a
+reader regression input, not a claim that the v1.3.0 release wrote format 6.
+
+## v1.3.0 Session History Recovery
+
+The v1.3.0 [history schema](../fixtures/data-contracts/v1.3.0/schemas/history.txt)
+records version-4 aggregates with applied source capture IDs. Version-3
+aggregates remain readable, including earlier baselines. When finalized
+telemetry is saved or recovered, the history writer persists the updated total
+and its capture receipt together. An aggregate carried forward from version 3
+keeps its original cutoff for entries that have no individual receipt. See
+[history data evolution](history-data-evolution.md) for startup maintenance.
+
+## v1.3.0 Overlay Bridge Authority
+
+`v1.3.0` adds the first Overlay Bridge durable contract snapshot under
+`fixtures/data-contracts/v1.3.0/`. Its narrow independent
+`OverlayBridgeRoomAuthorityState.CurrentFormatVersion = 1` describes the
+public-only room-authority document.
+
+The document is stored below `settings/overlay-bridge/rooms/` using a stable
+SHA-256 file-name hash of the public room and room-instance identifiers. The
+document body repeats those identifiers and validates them, so the hash is only
+path management and not authorization. The owner SPKI is a room-instance trust
+anchor; it lets the app prove that the local non-exportable Owner key still
+matches the original room before rehydrating its policy signer.
+
+The state stores both `currentPolicyEpoch` and `highestPolicyEpoch`. Version 1
+has one active policy, so they must be equal and strictly positive. Recovery
+rejects an active policy below the persisted floor, mismatched canonical bytes,
+bad signatures, a different Owner SPKI, or member/revocation summaries that do
+not match the signed policy. This protects against stale local policy state
+being accepted after an ordinary restart. It is not a claim that a user who can
+replace arbitrary files in their own AppData is prevented from doing so; the
+future authenticated remote control plane must enforce its own durable epoch
+and revocation authority.
+
+The AppData store serializes access per room instance across processes and rejects a
+write at an older epoch or a different signed policy at the same epoch. Owner and
+viewer admission readers reload and rehydrate this record before an exact-current
+policy decision; the viewer reader needs only the paired Owner public SPKI, never an
+Owner signer or private key. A process that sees a persistence conflict, unreadable
+record, trust-anchor change, or rollback below an already observed epoch fails closed
+rather than admitting from its cached pre-revocation policy. That makes a
+stale second application instance fail closed instead of overwriting a newly persisted
+revocation. Authority JSON is size- and collection-bounded before deserialization;
+an invalid or future-format document is never replaced automatically.
+
+Missing v1.3 authority state is the compatible pre-v1.3 case: a room has not
+yet been created, and `OpenOrCreate` may create a fresh initial Owner policy.
+Unknown future `formatVersion` documents, malformed JSON, and invalid policy
+state are fail-closed and left untouched. The app does not rewrite, migrate, or
+silently replace them with a new room because doing so could erase revocation
+evidence or downgrade a teammate's policy.
+
+Remote circuit-admission tickets are not durable user data. They are short-lived
+canonical-CBOR envelopes signed by the configured admission authority and carry
+only opaque room/session identifiers, both public device SPKIs and roles, the
+exact selected protocol/capabilities, policy hash/epoch, lease/publication
+epochs, circuit nonce/id, and expiry. Relay hosts must verify the signature and
+current owner policy before deriving a circuit binding; they retain no decoded
+facts. Ticket expiry or an authenticated superseding-policy/revocation signal
+closes the matching circuit and makes retained receiver facts unusable until a
+new admission creates a fresh ingress.
+
+The remote transport uses one dedicated authenticated outer WSS connection and
+one independently negotiated inner TLS circuit for each Publisher-to-Viewer
+pair. The active Publisher is the inner TLS server; every Viewer is a separate
+mutual-TLS client. The inner handshake requires the exact
+`tmr-overlay-bridge/1` ALPN value, validates the peer certificate against the
+durable current Owner policy and ticket-bound SPKI, then exchanges the ticket
+bound Hello before a fact frame is permitted. A fan-out never reuses one
+viewer’s protected bytes for another viewer. A TLS, ALPN, policy, Hello, or
+deadline failure aborts that dedicated outer circuit.
+
 ## Snapshot Workflow
 
 Each durable contract release should get one directory:
@@ -97,6 +185,10 @@ At minimum, include:
 - `schemas/history.txt` for the exact persisted history/analysis model shape.
 - representative persisted files for settings, compact schema-shaped history
   samples, generated track-map samples, raw-capture metadata, and runtime state.
+- when a release adds a durable Overlay Bridge room-authority format, a compact
+  public-only authority sample and exact schema snapshot. Never include a
+  private key, invite, certificate private material, raw telemetry, or relay
+  packet.
 
 Keep snapshots compact, synthetic or sanitized, and source-reviewable. Do not
 commit raw `telemetry.bin`, source `.ibt`, private driver/team identity, local
@@ -148,12 +240,96 @@ When a durable schema changes:
   strategy code consume the changed data.
 - Update schema snapshots, `docs/history-data-evolution.md`, this note, and any
   release/update docs that mention compatibility.
+- For Overlay Bridge room authority, bump only
+  `OverlayBridgeRoomAuthorityState.CurrentFormatVersion` when its persisted
+  public shape or validation semantics change. Keep format-1 readers intact or
+  explicitly fail closed without rewriting the old document; preserve the
+  monotonic epoch/revocation evidence in every migration design.
 
 Fuel V2 learned history uses its own `FuelV2HistoryDataVersions` constants and
 is stored under `history/user/fuel-v2/`. It is not read by V1 strategy while
 `FuelV2History:UseForStrategy=false`; changes to its manifest, summary,
 aggregate, or import semantics should bump the narrow Fuel V2 version constant
 instead of the V1 `HistoricalDataVersions` constants.
+
+The gated factual Fuel V2 presenter may read an exact classified normal-burn
+aggregate only to populate its explicitly labeled `History` comparison bucket.
+That display-only reader cannot select a strategy, emit fuel-to-add/pit advice,
+or alter V1. `TmrOverlay.OverlayModelReplay` may stage supplied prior sidecars
+under its explicit output directory for the same display/replay path; this is
+ephemeral replay evidence, never a write to `history/user/fuel-v2/`, and it
+rejects sidecars that finish after the earliest replayed frame.
+
+Fuel V2 format-7 capture writes independent session segments, bounded
+stationary-service observations, and direct local pit-route checkpoints. A
+route is retained only after two fresh local samples confirm each observed
+transition; complete stopped-route evidence requires pit entry, box entry, box
+exit, and pit exit with valid checkpoint fuel. A continuous entry-to-exit route
+with no observed stall is separately recognized as optional pit-lane-pass
+calibration rather than a failed stopped route. Each route preserves the
+session-declared `DriverPitTrkPct` coordinate, pit-speed limit, pit-stall count,
+and raw `DCRuleSet`. Those are per-session provenance, not history keys: the
+reader never invents a stall ordinal or uses team-wide pit state. The importer
+classifies one for learned history only when it has an injective exact-car
+identity, exact `TrackId + TrackConfigName` layout identity,
+race/practice/qualifying/test family, and verified occurrence that cross-check
+against the raw scope. Planned lap/time race length, fuel BoP/effective
+capacity, setup, weather, and special-session effects are summary context—not
+storage partitions. Format-4 observations add raw entry/exit and delta snapshots
+for total, side, axle, and exact four-corner tire counters when available, which
+lets a later Core reader distinguish requested `LF`, `Front`, `Left`, or `4 tires`
+from an executed result. It also preserves raw `WeekendInfo.DCRuleSet` in the
+session identity. Pit-window refuel detection uses the same cumulative
+entry/low-water rule as live diagnostics, so a gradual fill remains observed
+without a one-frame jump. Stationary service records whether a request change
+was a material mutation or iRacing's normal post-completion clear; only the
+former remains a learning disqualifier. Capture version is now `7`; this branch
+keeps its Fuel V2 summary/import version at `7`, manifest at `5`, and rebuilt
+fuel-burn aggregates at `3` so clean Offline Testing can be retained as its
+separate `test` family while route evidence stays raw summary-level provenance.
+`DCRuleSet` is retained as raw
+provenance only; it cannot classify sequential/parallel service execution or
+unlock service timing. Counter evidence remains source evidence only: it
+cannot infer service overlap/order or timing advice.
+
+Format-6 Fuel V2 sidecars and summaries remain compatible classified history
+with direct local pit-route evidence but no explicit request-transition
+classification; their legacy request-change state stays conservative.
+Format-5 Fuel V2 sidecars and summaries remain compatible classified history
+with stationary-service evidence but no direct pit-route checkpoints. Format-4 Fuel V2 sidecars and summaries remain compatible classified history
+with exact tire-counter snapshots but no persisted service-rule identity.
+Format-3 Fuel V2 sidecars and summaries remain compatible classified history with
+stationary-service observations but no exact tire-counter snapshots. Format-2
+sidecars and summaries remain compatible classified fuel history when their
+lineage validates, but have no stationary-service observations. Neither can
+prove an executed tire shape or produce service timing. Format-1 Fuel V2 sidecars and summaries are retained through compatible readers
+as `legacy-unclassified`; they are not inferred into Race/Practice/Qualifying
+and cannot contribute to the classified aggregate or a future strategy reader.
+They remain at their existing legacy paths so the release does not delete or
+rewrite mixed connection evidence. The manifest reports classified, legacy-v1,
+retained-but-unclassified-v2, unreadable, and misfiled summary counts. Current v7 writes use content-hash
+summary IDs, which makes duplicate import idempotent without treating readable
+source labels as unique keys.
+
+On a v1-only upgrade, Fuel V2 startup maintenance writes current-format derived
+manifest/aggregate files but leaves every v1 summary byte-for-byte intact. If a
+surviving v1 sidecar is later recovered, its existing legacy `sourceId` is
+recognized and skipped rather than creating a second v2-hash summary for the
+same evidence.
+
+If a reconnect produces multiple classified sidecars for the same verified
+occurrence, all summaries remain durable diagnostics but the rebuilt aggregate
+uses only the strongest one and reports the excluded duplicate count. This
+prevents a reconnect from double-weighting learned fuel evidence before a
+future explicit evidence-merging policy exists.
+
+Fuel V2 format-version-1 capture and summary models already contain physical
+tank capacity, driver/class fuel-cap percentages, effective session capacity,
+source, and limitation fields. Populating those existing nullable/placeholder
+fields from live session info does not change the persisted shape or reinterpret
+older values, so it does not by itself bump a Fuel V2 version. Readers must
+continue to accept older artifacts whose effective capacity is null or whose
+source records that the value was unavailable.
 
 When a setting default changes without changing the persisted setting shape, do
 not bump the settings schema by default. Prefer migrator logic that only applies

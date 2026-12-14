@@ -7,6 +7,55 @@ namespace TmrOverlay.App.Tests.Performance;
 public sealed class AppPerformanceStateTests
 {
     [Fact]
+    public void TrackedFinalizationOperationsReportOverlapsAndRecordEachCompletionOnce()
+    {
+        var state = new AppPerformanceState();
+        const string metricId = AppPerformanceMetricIds.TelemetryFinalizeCaptureSynthesis;
+        using var first = state.BeginTrackedOperation(metricId, "first-capture");
+        using var second = state.BeginTrackedOperation(metricId, "second-capture");
+
+        var active = state.Snapshot();
+        Assert.Empty(active.Metrics);
+        Assert.Equal(2, active.ActiveOperations.Count);
+        Assert.All(active.ActiveOperations, operation =>
+        {
+            Assert.Equal(metricId, operation.Id);
+            Assert.True(operation.StartedAtUtc <= active.TimestampUtc);
+        });
+
+        first.MarkSucceeded();
+        first.Dispose();
+        first.Dispose();
+        var oneCompleted = state.Snapshot();
+        Assert.Equal("second-capture", Assert.Single(oneCompleted.ActiveOperations).CaptureId);
+        Assert.Equal(1, Assert.Single(oneCompleted.Metrics).Count);
+
+        second.Dispose();
+        var bothCompleted = state.Snapshot();
+        Assert.Empty(bothCompleted.ActiveOperations);
+        var completed = Assert.Single(bothCompleted.Metrics);
+        Assert.Equal(2, completed.Count);
+        Assert.Equal(1, completed.ErrorCount);
+    }
+
+    [Fact]
+    public void Snapshot_ReportsVrWorkerCpuSeparatelyFromLanSnapshotTime()
+    {
+        var state = new AppPerformanceState();
+        var now = DateTimeOffset.UtcNow;
+        state.RecordOverlayProcessCpu("flags", "steamvr", new ProcessCpuSample(now, 2d, 125d, 15.625d));
+        state.RecordOperation(AppPerformanceMetricIds.LanTelemetrySnapshot, TimeSpan.FromMilliseconds(8));
+
+        var snapshot = state.Snapshot();
+        Assert.Contains(snapshot.OverlayUpdates, metric =>
+            metric.Id == "overlay.flags.steamvr.cpu.percent_of_one_processor" && metric.Last == 125d);
+        Assert.Contains(snapshot.OverlayUpdates, metric =>
+            metric.Id == "overlay.flags.steamvr.cpu.percent_of_available_processors" && metric.Last == 15.625d);
+        Assert.Contains(snapshot.Metrics, metric =>
+            metric.Id == AppPerformanceMetricIds.LanTelemetrySnapshot && metric.P95Milliseconds == 8d);
+    }
+
+    [Fact]
     public void Snapshot_IncludesRollingOperationStats()
     {
         var state = new AppPerformanceState();

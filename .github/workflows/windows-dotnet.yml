@@ -35,6 +35,11 @@ jobs:
       - name: Install browser test dependencies
         run: npm ci
 
+      - name: Check generated Pit Wall JavaScript
+        run: |
+          npm run build:web
+          git diff --exit-code -- src/TmrOverlay.App/Overlays/BrowserSources/Assets/scripts/pit-wall-contracts.js
+
       - name: Test browser review data contracts
         run: npm run test:browser
 
@@ -160,6 +165,14 @@ jobs:
         continue-on-error: true
         run: python3 tools/validate_overlay_screenshots.py --profile browser-review-ci --root artifacts/browser-review-screenshots
 
+      - name: Execute browser review scenario suite
+        id: execute_browser_review_scenarios
+        continue-on-error: true
+        run: python3 tools/validation/run_overlay_scenarios.py --root artifacts/browser-review-screenshots --surface browserReview --suite minimum-scale-rendered-manifests --report artifacts/browser-review-screenshots/scenario-execution.json
+
+      - name: Verify Track Map lap-group scenarios
+        run: python3 tools/validation/run_overlay_scenarios.py --root artifacts/browser-review-screenshots --surface browserReview --suite track-map-lap-group-manifests --report artifacts/browser-review-screenshots/track-map-scenario-execution.json
+
       - name: Upload browser review screenshots
         uses: actions/upload-artifact@v7
         if: always()
@@ -171,6 +184,10 @@ jobs:
 
       - name: Fail on browser review screenshot validation
         if: ${{ steps.validate_browser_review.outcome == 'failure' }}
+        run: exit 1
+
+      - name: Fail on browser review scenario execution
+        if: ${{ steps.execute_browser_review_scenarios.outcome == 'failure' }}
         run: exit 1
 
   localhost_screenshots:
@@ -200,6 +217,14 @@ jobs:
         continue-on-error: true
         run: python3 tools/validate_overlay_screenshots.py --profile localhost-ci --root artifacts/localhost-screenshots
 
+      - name: Execute localhost scenario suite
+        id: execute_localhost_scenarios
+        continue-on-error: true
+        run: python3 tools/validation/run_overlay_scenarios.py --root artifacts/localhost-screenshots --surface localhostObs --suite minimum-scale-rendered-manifests --report artifacts/localhost-screenshots/scenario-execution.json
+
+      - name: Verify Track Map lap-group scenarios
+        run: python3 tools/validation/run_overlay_scenarios.py --root artifacts/localhost-screenshots --surface localhostObs --suite track-map-lap-group-manifests --report artifacts/localhost-screenshots/track-map-scenario-execution.json
+
       - name: Upload localhost screenshots
         uses: actions/upload-artifact@v7
         if: always()
@@ -211,6 +236,10 @@ jobs:
 
       - name: Fail on localhost screenshot validation
         if: ${{ steps.validate_localhost.outcome == 'failure' }}
+        run: exit 1
+
+      - name: Fail on localhost scenario execution
+        if: ${{ steps.execute_localhost_scenarios.outcome == 'failure' }}
         run: exit 1
 
   windows_static_validation:
@@ -257,6 +286,12 @@ jobs:
       - name: Build
         run: dotnet build tmrOverlay.sln --configuration Release --no-restore
 
+      - name: Overlay Bridge developer workbench self-test
+        timeout-minutes: 5
+        run: |
+          dotnet restore tools\TmrOverlay.OverlayBridgeWorkbench\TmrOverlay.OverlayBridgeWorkbench.csproj
+          dotnet run --project tools\TmrOverlay.OverlayBridgeWorkbench\TmrOverlay.OverlayBridgeWorkbench.csproj --configuration Release --no-restore -- --self-test
+
   windows_tests:
     name: Windows tests
     runs-on: windows-latest
@@ -276,14 +311,14 @@ jobs:
       - name: Data contract snapshot tests - localhost/native
         run: dotnet test tests\TmrOverlay.App.Tests\TmrOverlay.App.Tests.csproj --configuration Release --no-restore --filter DataContracts
 
-      - name: Test native app
+      - name: Test solution
         shell: pwsh
         run: |
           $results = ".\artifacts\dotnet-test-results\native"
           dotnet test tmrOverlay.sln `
             --configuration Release `
             --no-restore `
-            --logger "trx;LogFileName=native.trx" `
+            --logger "trx" `
             --results-directory $results
           $testExitCode = $LASTEXITCODE
           if ($testExitCode -ne 0) {
@@ -322,7 +357,7 @@ jobs:
           New-Item -ItemType Directory -Force $coverageArtifacts | Out-Null
 
           $dotnetCoverage = Join-Path $env:USERPROFILE ".dotnet\tools\dotnet-coverage.exe"
-          $testCommand = 'dotnet test tests\TmrOverlay.App.Tests\TmrOverlay.App.Tests.csproj --configuration Release --no-restore --logger "trx;LogFileName=coverage.trx" --results-directory artifacts\dotnet-test-results\coverage'
+          $testCommand = 'dotnet test tmrOverlay.sln --configuration Release --no-restore --logger trx --results-directory artifacts\dotnet-test-results\coverage'
           & $dotnetCoverage collect $testCommand -f cobertura -o $rawCoverage
           $coverageExitCode = $LASTEXITCODE
           if ($coverageExitCode -ne 0) {
@@ -352,7 +387,7 @@ jobs:
             "-reports:$reportPaths" `
             "-targetdir:artifacts\coverage\dotnet" `
             "-reporttypes:Html;Cobertura;MarkdownSummaryGithub" `
-            "-assemblyfilters:+TMROverlay;+TmrOverlay.*;-TmrOverlay.App.Tests" `
+            "-assemblyfilters:+TMROverlay;+TmrOverlay.*;-TmrOverlay.*.Tests" `
             "-filefilters:-*.g.cs;-*.Designer.cs"
           if ($LASTEXITCODE -ne 0) {
               exit $LASTEXITCODE
@@ -407,6 +442,14 @@ jobs:
         continue-on-error: true
         run: python tools/validate_overlay_screenshots.py --profile windows-ci --root artifacts/windows-overlay-screenshots
 
+      - name: Execute Windows native scenario suite
+        id: execute_windows_overlay_scenarios
+        continue-on-error: true
+        run: python tools/validation/run_overlay_scenarios.py --root artifacts/windows-overlay-screenshots --surface windowsNative --suite minimum-scale-rendered-manifests --report artifacts/windows-overlay-screenshots/scenario-execution.json
+
+      - name: Verify Track Map lap-group scenarios
+        run: python tools/validation/run_overlay_scenarios.py --root artifacts/windows-overlay-screenshots --surface windowsNative --suite track-map-lap-group-manifests --report artifacts/windows-overlay-screenshots/track-map-scenario-execution.json
+
       - name: Upload Windows overlay screenshots
         uses: actions/upload-artifact@v7
         if: always()
@@ -418,6 +461,10 @@ jobs:
 
       - name: Fail on Windows overlay screenshot validation
         if: ${{ steps.validate_windows_overlay.outcome == 'failure' }}
+        run: exit 1
+
+      - name: Fail on Windows native scenario execution
+        if: ${{ steps.execute_windows_overlay_scenarios.outcome == 'failure' }}
         run: exit 1
 
   windows_installer_screenshots:
@@ -591,6 +638,23 @@ jobs:
           python3 tools/validate_overlay_screenshots.py --profile screenshot-manifest-parity --root artifacts/screenshot-manifest-parity
           validation_status=$?
 
+          python3 tools/validation/compare_overlay_scenario_execution.py \
+            --browser-root artifacts/screenshot-manifest-parity/browser-review \
+            --localhost-root artifacts/screenshot-manifest-parity/localhost \
+            --windows-root artifacts/screenshot-manifest-parity/windows \
+            --suite minimum-scale-rendered-manifests \
+            --report artifacts/screenshot-manifest-parity/scenario-execution-report.md
+          scenario_execution_status=$?
+
+          python3 tools/validation/compare_overlay_scenario_execution.py \
+            --browser-root artifacts/screenshot-manifest-parity/browser-review \
+            --localhost-root artifacts/screenshot-manifest-parity/localhost \
+            --windows-root artifacts/screenshot-manifest-parity/windows \
+            --suite track-map-lap-group-manifests \
+            --input-name track-map-scenario-execution.json \
+            --report artifacts/screenshot-manifest-parity/track-map-scenario-execution-report.md
+          track_map_scenario_status=$?
+
           python3 tools/compare_screenshot_manifests.py \
             --browser-root artifacts/screenshot-manifest-parity/browser-review \
             --localhost-root artifacts/screenshot-manifest-parity/localhost \
@@ -599,7 +663,7 @@ jobs:
             --report artifacts/screenshot-manifest-parity/report.md
           detailed_status=$?
 
-          if [ "$validation_status" -ne 0 ] || [ "$detailed_status" -ne 0 ]; then
+          if [ "$validation_status" -ne 0 ] || [ "$scenario_execution_status" -ne 0 ] || [ "$track_map_scenario_status" -ne 0 ] || [ "$detailed_status" -ne 0 ]; then
             exit 1
           fi
 
@@ -608,7 +672,10 @@ jobs:
         if: always()
         with:
           name: screenshot-manifest-parity-report
-          path: artifacts/screenshot-manifest-parity/report.md
+          path: |
+            artifacts/screenshot-manifest-parity/report.md
+            artifacts/screenshot-manifest-parity/scenario-execution-report.md
+            artifacts/screenshot-manifest-parity/track-map-scenario-execution-report.md
           if-no-files-found: ignore
           retention-days: 14
 
@@ -624,6 +691,11 @@ jobs:
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 8.0.x
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
 
       - name: Publish dry run
         id: publish_dry_run
@@ -655,6 +727,8 @@ jobs:
           "manifest_path=$manifestPath" >> $env:GITHUB_OUTPUT
           "version=$version" >> $env:GITHUB_OUTPUT
           "informational_version=$informationalVersion" >> $env:GITHUB_OUTPUT
+          $shortSha = "${{ github.sha }}".Substring(0, 7)
+          "short_sha=$shortSha" >> $env:GITHUB_OUTPUT
 
       - name: Audit dry-run publish output
         shell: pwsh
@@ -665,6 +739,10 @@ jobs:
             -PackageName "pr-publish-check" `
             -Version "${{ steps.publish_dry_run.outputs.version }}" `
             -InformationalVersion "${{ steps.publish_dry_run.outputs.informational_version }}"
+
+      - name: Smoke test the portable Windows build
+        shell: pwsh
+        run: python tools/ci/smoke_windows_package.py --publish-directory "${{ steps.publish_dry_run.outputs.publish_path }}"
 
       - name: Install Velopack CLI
         shell: pwsh
@@ -707,6 +785,38 @@ jobs:
               throw "Velopack dry run output is missing the MSI package, full package, or releases.win-x64.json."
           }
 
+      - name: Smoke test the Windows MSI upgrade from v1.2.3
+        shell: pwsh
+        run: |
+          $baseline = Join-Path $env:RUNNER_TEMP "tmroverlay-v1.2.3.msi"
+          Invoke-WebRequest -Uri "https://github.com/Boucher-David/TMROverlay/releases/download/v1.2.3/TMROverlay-v1.2.3-win-x64.msi" -OutFile $baseline
+          $expectedHash = "60abf068369b9567f918583fa141064fb486c37eca59402d61b3b7f9e84d5fdb"
+          if ((Get-FileHash -Path $baseline -Algorithm SHA256).Hash -ne $expectedHash) {
+              throw "The v1.2.3 upgrade baseline does not match the published MSI checksum."
+          }
+          $candidate = Get-ChildItem .\artifacts\pr-velopack-check -Filter "*.msi" | Select-Object -First 1
+          python tools/ci/smoke_windows_package.py --package-msi $candidate.FullName --prior-msi $baseline --expected-version "${{ steps.publish_dry_run.outputs.informational_version }}"
+
+      - name: Upload portable Windows PR test build
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: tmroverlay-pr-${{ github.event.pull_request.number }}-windows-x64
+          path: |
+            artifacts/pr-publish-check/**
+            artifacts/pr-publish-check-manifest.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Windows PR test installer
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: tmroverlay-pr-${{ github.event.pull_request.number }}-v${{ steps.publish_dry_run.outputs.version }}-r${{ github.run_number }}-a${{ github.run_attempt }}-${{ steps.publish_dry_run.outputs.short_sha }}-installer
+          path: artifacts/pr-velopack-check/*.msi
+          if-no-files-found: error
+          retention-days: 14
+
   windows_release_package:
     name: Windows release package
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
@@ -719,6 +829,13 @@ jobs:
       - windows_overlay_screenshots
       - windows_installer_screenshots
       - windows_publish_dry_run
+      - browser_review_tests
+      - localhost_tests
+      - settings_effect_tests
+      - overlay_evidence_contract_tests
+      - browser_review_screenshots
+      - localhost_screenshots
+      - screenshot_manifest_parity
     runs-on: windows-latest
     permissions:
       contents: write
@@ -733,6 +850,11 @@ jobs:
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 8.0.x
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
 
       - name: Compute release metadata
         id: release_metadata
@@ -800,6 +922,10 @@ jobs:
           $publishPath = ".\artifacts\${{ steps.release_metadata.outputs.package_name }}"
           $packagePath = ".\artifacts\${{ steps.release_metadata.outputs.package_name }}.zip"
           Compress-Archive -Path "$publishPath\*" -DestinationPath $packagePath -Force
+
+      - name: Smoke test the extracted Windows release ZIP
+        shell: pwsh
+        run: python tools/ci/smoke_windows_package.py --package-zip "artifacts/${{ steps.release_metadata.outputs.package_name }}.zip"
 
       - name: Generate checksum
         shell: pwsh

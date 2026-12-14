@@ -52,12 +52,47 @@ function trackMapSvg(renderModel) {
   const width = finiteOr(renderModel.width, 360);
   const height = finiteOr(renderModel.height, 360);
   const primitives = (renderModel.primitives || []).map(primitiveMarkup).join('');
-  const markers = (renderModel.markers || []).map(markerMarkup).join('');
+  const markerModels = renderModel.markers || [];
+  const markers = markerModels.map(markerMarkup).join('');
+  const badges = markerModels.map(marker => penaltyBadgeMarkup(marker.penaltyBadge)).join('');
+  const statuses = markerModels.filter(marker => marker.penaltyBadge?.penalty?.label)
+    .map(marker => marker.penaltyBadge.penalty.label).join(', ');
+  const rejoin = renderModel.pitRejoin;
+  const rejoinMarkup = rejoin?.primitives?.length
+    ? `<g class="track-map-pit-rejoin"><title>Estimated pit rejoin relative to current traffic</title>${rejoin.primitives.map(primitiveMarkup).join('')}</g>`
+    : '';
+  const description = [
+    'Track map',
+    statuses && `Penalties: ${statuses}`,
+    rejoinMarkup && 'Estimated pit rejoin relative to current traffic'
+  ].filter(Boolean).join('. ');
+  const labels = (renderModel.labels || []).map(labelMarkup).join('');
   return `
-    <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Track map">
+    <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(description)}">
       ${primitives}
       ${markers}
+      ${badges}
+      ${rejoinMarkup}
+      ${labels}
     </svg>`;
+}
+
+function labelMarkup(label, index) {
+  const bounds = label?.bounds;
+  const fill = colorCss(label?.color);
+  if (!bounds || !fill) return '';
+
+  const left = finiteOr(bounds.x, 0);
+  const top = finiteOr(bounds.y, 0);
+  const width = finiteOr(bounds.width, 0);
+  const height = finiteOr(bounds.height, 0);
+  const centered = label.alignment !== 'left';
+  const x = left + (centered ? width / 2 : 0);
+  const y = top + height / 2;
+  const clipId = `track-map-label-${index}`;
+  return `<clipPath id="${clipId}"><rect x="${number(left)}" y="${number(top)}" width="${number(width)}" height="${number(height)}" /></clipPath>
+    <text clip-path="url(#${clipId})" x="${number(x)}" y="${number(y)}" text-anchor="${centered ? 'middle' : 'start'}" dominant-baseline="central"
+      font-size="${number(label.fontSize)}" font-weight="${label.bold ? '700' : '400'}" fill="${fill}">${escapeHtml(label.text)}</text>`;
 }
 
 function primitiveMarkup(primitive) {
@@ -126,6 +161,22 @@ function markerMarkup(marker) {
       ${circle}
       <text x="${number(marker.x)}" y="${number(finiteOr(marker.y, 0) + finiteOr(marker.labelFontSize, 7.6) * 0.38)}" text-anchor="middle" font-size="${number(marker.labelFontSize)}" font-weight="800" fill="${colorCss(marker.labelColor) || 'rgba(5,13,17,1)'}">${escapeHtml(marker.label)}</text>
     </g>`;
+}
+
+function penaltyBadgeMarkup(badge) {
+  const fill = colorCss(badge?.fill);
+  const bounds = badge?.bounds;
+  const penalty = badge?.penalty;
+  if (!fill || !bounds || !penalty) return '';
+
+  const x = finiteOr(bounds.x, 0) + finiteOr(bounds.width, 0) / 2;
+  const y = finiteOr(bounds.y, 0) + finiteOr(bounds.height, 0) / 2;
+  const radius = Math.min(finiteOr(bounds.width, 0), finiteOr(bounds.height, 0)) / 2;
+  return `<g class="track-map-penalty-badge" data-car-idx="${number(penalty.carIdx)}" data-penalty="${escapeHtml(penalty.kind)}">
+    <title>${escapeHtml(penalty.label)}</title>
+    <circle cx="${number(x)}" cy="${number(y)}" r="${number(radius)}" fill="${fill}" stroke="white"></circle>
+    <text x="${number(x)}" y="${number(y)}" text-anchor="middle" dominant-baseline="central" font-size="${number(badge.fontSize)}" font-weight="700" fill="white">${escapeHtml(penalty.symbol)}</text>
+  </g>`;
 }
 
 function alertRingMarkup(marker) {

@@ -238,6 +238,8 @@ WINDOWS_MINIMUM_PNGS = {
     "states/settings-flags.png": SETTINGS_CAPTURE_SIZE,
     "states/settings-session-weather.png": SETTINGS_CAPTURE_SIZE,
     "states/settings-pit-service.png": SETTINGS_CAPTURE_SIZE,
+    "states/settings-overlay-bridge.png": SETTINGS_CAPTURE_SIZE,
+    "states/settings-pit-wall.png": SETTINGS_CAPTURE_SIZE,
     "states/settings-support.png": SETTINGS_CAPTURE_SIZE,
     **SETTINGS_COMPONENT_PNG_SIZES,
 }
@@ -275,22 +277,29 @@ WINDOWS_SETTING_REGION_PNGS = [
     "states/settings-general-preview-race.png",
     "states/settings-standings-content.png",
     "states/settings-standings-header.png",
+    "states/settings-standings-footer.png",
     "states/settings-relative-content.png",
     "states/settings-relative-header.png",
+    "states/settings-relative-footer.png",
     "states/settings-gap-to-leader-content.png",
     "states/settings-gap-to-leader-header.png",
+    "states/settings-gap-to-leader-footer.png",
     "states/settings-track-map-content.png",
     "states/settings-stream-chat-content.png",
     "states/settings-stream-chat-twitch.png",
     "states/settings-garage-cover-preview.png",
+    "states/settings-car-radar-preview.png",
     "states/settings-fuel-calculator-content.png",
     "states/settings-fuel-calculator-header.png",
+    "states/settings-fuel-calculator-footer.png",
     "states/settings-inputs-content.png",
     "states/settings-flags-content.png",
     "states/settings-session-weather-content.png",
     "states/settings-session-weather-header.png",
+    "states/settings-session-weather-footer.png",
     "states/settings-pit-service-content.png",
     "states/settings-pit-service-header.png",
+    "states/settings-pit-service-footer.png",
 ]
 
 WINDOWS_NATIVE_OVERLAY_SIZES = {
@@ -320,6 +329,7 @@ OVERLAY_PREVIEW_EXPECTED_SIZES = {
 
 WEB_OVERLAY_EXPECTED_SIZES = {
     **WINDOWS_NATIVE_OVERLAY_SIZES,
+    "pit-wall": (1280, 720),
 }
 
 WINDOWS_NATIVE_SPECIAL_PNGS = {
@@ -353,6 +363,7 @@ BROWSER_REVIEW_OVERLAY_IDS = [
     "gap-to-leader",
     "track-map",
     "flags",
+    "pit-wall",
     "garage-cover",
     "stream-chat",
 ]
@@ -378,6 +389,10 @@ BROWSER_ONLY_OVERLAY_IDS = {
     "garage-cover",
 }
 
+BROWSER_WORKSPACE_OVERLAY_IDS = {"pit-wall"}
+PIT_WALL_SCREENSHOT_VARIANTS = ("spectator", "delayed", "waiting", "tire-decision", "analysis-layout",
+                                "competitors", "competitors-waiting")
+
 BROWSER_FULL_CANVAS_COMPARISON_OVERLAYS: set[str] = set()
 
 MIN_SCALE_EXPECTED_SIZES = {
@@ -401,6 +416,16 @@ MIN_SCALE_EFFECTIVE_BROWSER_SOURCE_SIZES = {
 }
 
 OVERLAY_VARIANT_SPECS = (
+    ("standings", "penalties", "fixture=standings-penalties", True, None),
+    ("standings", "penalties-missing", "fixture=standings-penalties-missing", True, None),
+    ("relative", "penalties", "fixture=relative-penalties", True, None),
+    ("relative", "penalties-missing", "fixture=relative-penalties-missing", True, None),
+    ("track-map", "track-penalties", "fixture=track-map-track-penalties", True, None),
+    ("track-map", "track-pit-rejoin", "fixture=track-map-track-pit-rejoin", True, None),
+    ("track-map", "track-pit-rejoin-missing", "fixture=track-map-track-pit-rejoin-missing", True, None),
+    ("track-map", "rings-penalties", "fixture=track-map-rings-penalties", True, None),
+    ("track-map", "rows-penalties", "fixture=track-map-rows-penalties", True, None),
+    ("track-map", "track-penalties-missing", "fixture=track-map-track-penalties-missing", True, None),
     ("fuel-calculator", "waiting", "fixture=fuel-waiting", True, None),
     ("fuel-calculator", "calculating", "fixture=fuel-calculating", True, None),
     ("fuel-calculator", "plan-off", "fixture=fuel-plan-off", True, None),
@@ -420,6 +445,7 @@ OVERLAY_VARIANT_SPECS = (
     ("standings", "no-content", "fixture=standings-no-content", True, None),
     ("standings", "content-off-chrome-on", "fixture=standings-content-off-chrome-on", True, None),
     ("standings", "no-results-chrome-on", "fixture=standings-no-results-chrome-on", True, None),
+    ("standings", "header-footer-empty", "fixture=standings-header-footer-empty", True, None),
     ("standings", "zero-default-timing", "fixture=standings-zero-default-timing", False, None),
     ("standings", "min-scale", "fixture=standings-min-scale", True, None),
     ("relative", "chrome-off", "fixture=chrome-off", True, None),
@@ -472,6 +498,9 @@ OVERLAY_VARIANT_SPECS = (
     ("gap-to-leader", "graph-off", "fixture=gap-graph-off", True, None),
     ("track-map", "circle-fallback", "trackMap=fallback", True, "track-map-fallback"),
     ("track-map", "no-markers", "fixture=track-map-no-markers", True, None),
+    ("track-map", "rings", "fixture=track-map-rings", True, None),
+    ("track-map", "rows", "fixture=track-map-rows", True, None),
+    ("track-map", "rings-waiting", "fixture=track-map-rings-waiting", True, None),
     ("track-map", "focus-practice-real-data", "fixture=track-map-focus-practice-real-data", False, None),
     ("track-map", "player-focus-class-color", "fixture=track-map-player-focus-class-color", True, None),
     ("track-map", "min-scale", "fixture=track-map-min-scale", True, None),
@@ -656,9 +685,10 @@ WEB_OVERLAY_VARIANT_EXPECTED_SIZES = {
     ("standings", "focused-class-only"): (677, 240),
     ("standings", "starting-grid"): (677, 313),
     ("standings", "no-content"): (284, 28),
-    ("standings", "content-off-chrome-on"): (284, 40),
-    ("standings", "no-results-chrome-on"): (677, 40),
-    ("standings", "zero-default-timing"): (677, 40),
+    ("standings", "content-off-chrome-on"): (256, 40),
+    ("standings", "no-results-chrome-on"): (256, 40),
+    ("standings", "header-footer-empty"): (256, 68),
+    ("standings", "zero-default-timing"): (256, 40),
     ("standings", "min-scale"): (406, 188),
     ("relative", "chrome-off"): (392, 274),
     ("relative", "rightmost-evidence"): (440, 308),
@@ -686,6 +716,12 @@ WEB_OVERLAY_VARIANT_EXPECTED_SIZES = {
     ("input-state", "graph-only"): (380, 260),
     ("input-state", "rail-only"): (276, 260),
 }
+PENALTY_COLUMN_WIDTH = int(overlay_geometry_section_for_constants("tableGeometry")["penaltyStatusWidth"])
+WEB_OVERLAY_VARIANT_EXPECTED_SIZES.update({
+    (overlay_id, slug): (width + PENALTY_COLUMN_WIDTH, height)
+    for overlay_id, width, height in (("standings", 677, 313), ("relative", 392, 308))
+    for slug in ("penalties", "penalties-missing")
+})
 WEB_OVERLAY_VARIANT_EXPECTED_SIZES.update({
     key: size
     for key, size in MIN_SCALE_EXPECTED_SIZES.items()
@@ -712,8 +748,9 @@ WINDOWS_NATIVE_OVERLAY_VARIANT_EXPECTED_SIZES = {
     ("standings", "focused-class-only"): (677, 313),
     ("standings", "starting-grid"): (677, 313),
     ("standings", "no-content"): (284, 28),
-    ("standings", "content-off-chrome-on"): (284, 40),
-    ("standings", "no-results-chrome-on"): (677, 40),
+    ("standings", "content-off-chrome-on"): (256, 40),
+    ("standings", "no-results-chrome-on"): (256, 40),
+    ("standings", "header-footer-empty"): (256, 68),
     ("session-weather", "no-data"): (464, 496),
     ("relative", "chrome-off"): (392, 274),
     ("relative", "rightmost-evidence"): (440, 308),
@@ -835,6 +872,7 @@ BROWSER_REVIEW_OVERLAY_BODIES = {
     "gap-to-leader": "graph",
     "track-map": "track-map",
     "flags": "flags",
+    "pit-wall": "pit-wall",
     "garage-cover": "garage-cover",
     "stream-chat": "stream-chat",
 }
@@ -888,17 +926,19 @@ SETTINGS_UPDATE_STATUS_TEXT_BY_STATUS = {
 SETTINGS_REGIONS_BY_OVERLAY = {
     "garage-cover": ("general", "preview"),
     "stream-chat": ("general", "content", "twitch"),
-    "car-radar": ("general",),
-    "standings": ("general", "content", "header"),
-    "relative": ("general", "content", "header"),
-    "fuel-calculator": ("general", "content", "header"),
-    "gap-to-leader": ("general", "content", "header"),
-    "session-weather": ("general", "content", "header"),
-    "pit-service": ("general", "content", "header"),
+    "car-radar": ("general", "preview"),
+    "standings": ("general", "content", "header", "footer"),
+    "relative": ("general", "content", "header", "footer"),
+    "fuel-calculator": ("general", "content", "header", "footer"),
+    "gap-to-leader": ("general", "content", "header", "footer"),
+    "session-weather": ("general", "content", "header", "footer"),
+    "pit-service": ("general", "content", "header", "footer"),
 }
 
 
 def settings_regions_for_overlay(overlay_id: str) -> tuple[str, ...]:
+    if overlay_id in BROWSER_WORKSPACE_OVERLAY_IDS:
+        return ()
     return SETTINGS_REGIONS_BY_OVERLAY.get(overlay_id, ("general", "content"))
 
 
@@ -925,6 +965,8 @@ def browser_review_settings_pngs_for_overlay_ids(overlay_ids: list[str]) -> list
         *(settings_update_screenshot_path(status) for status in SETTINGS_UPDATE_STATUSES),
         settings_tab_screenshot_path("support", "diagnostics"),
         settings_tab_screenshot_path("support"),
+        settings_tab_screenshot_path("overlay-bridge"),
+        settings_tab_screenshot_path("pit-wall"),
         settings_tab_screenshot_path("input-state"),
         settings_tab_screenshot_path("input-state", "content"),
         *(settings_preview_screenshot_path(mode) for mode in PREVIEW_MODES),
@@ -944,6 +986,17 @@ BROWSER_REVIEW_UPDATE_STATUS_TEXT = {
 
 BROWSER_REVIEW_SETTINGS_COMPONENT_PNGS = SETTINGS_COMPONENT_PNG_SIZES
 BROWSER_REVIEW_FUTURE_SETTINGS_COMPONENT_PNGS = FUTURE_SETTINGS_COMPONENT_PNG_SIZES
+BROWSER_REVIEW_BRIDGE_WORKBENCH_PNGS = {
+    "bridge-workbench/current-sector.png",
+    "bridge-workbench/decoder-rejection.png",
+    "bridge-workbench/aged-receipt.png",
+}
+BROWSER_REVIEW_BRIDGE_BROWSER_SIMULATION_PNGS = {
+    "bridge-browser-simulation/current-remote.png",
+    "bridge-browser-simulation/held-remote.png",
+    "bridge-browser-simulation/terminal-tombstone.png",
+    "bridge-browser-simulation/sequence-rejection-retains-prior.png",
+}
 
 BROWSER_REVIEW_INSTALLER_PNGS = [
     "review-installer/welcome.png",
@@ -1525,6 +1578,26 @@ def validate_browser_review_ci(root: Path, min_unique_bytes: int, failures: list
             minimum_size=SETTINGS_CAPTURE_SIZE,
         )
 
+    for relative_path in BROWSER_REVIEW_BRIDGE_WORKBENCH_PNGS:
+        validate_png(
+            root=root,
+            relative_path=relative_path,
+            expected_size=None,
+            min_unique_bytes=min_unique_bytes,
+            failures=failures,
+            minimum_size=(720, 400),
+        )
+
+    for relative_path in BROWSER_REVIEW_BRIDGE_BROWSER_SIMULATION_PNGS:
+        validate_png(
+            root=root,
+            relative_path=relative_path,
+            expected_size=None,
+            min_unique_bytes=min_unique_bytes,
+            failures=failures,
+            minimum_size=(720, 400),
+        )
+
     validate_browser_review_settings_component_pngs(root, min_unique_bytes, failures)
     validate_browser_review_installer_pngs(root, min_unique_bytes, failures)
     validate_web_overlay_pngs(root, "browser-overlays", min_unique_bytes, failures)
@@ -1568,6 +1641,26 @@ def validate_browser_localhost_ci(root: Path, min_unique_bytes: int, failures: l
             min_unique_bytes=min_unique_bytes,
             failures=failures,
             minimum_size=SETTINGS_CAPTURE_SIZE,
+        )
+
+    for relative_path in BROWSER_REVIEW_BRIDGE_WORKBENCH_PNGS:
+        validate_png(
+            root=root,
+            relative_path=relative_path,
+            expected_size=None,
+            min_unique_bytes=min_unique_bytes,
+            failures=failures,
+            minimum_size=(720, 400),
+        )
+
+    for relative_path in BROWSER_REVIEW_BRIDGE_BROWSER_SIMULATION_PNGS:
+        validate_png(
+            root=root,
+            relative_path=relative_path,
+            expected_size=None,
+            min_unique_bytes=min_unique_bytes,
+            failures=failures,
+            minimum_size=(720, 400),
         )
 
     validate_browser_review_settings_component_pngs(root, min_unique_bytes, failures)
@@ -2032,6 +2125,7 @@ def allows_empty_table_evidence(path: str) -> bool:
         ("standings", "no-content"),
         ("standings", "content-off-chrome-on"),
         ("standings", "no-results-chrome-on"),
+        ("standings", "header-footer-empty"),
         ("standings", "zero-default-timing"),
     }
 
@@ -2094,6 +2188,9 @@ def browser_settings_windows_path(path: str) -> str | None:
             return f"states/settings-general-{name}.png"
         return None
 
+    if name == "overlay-bridge":
+        return "states/settings-overlay-bridge.png"
+
     if name == "support":
         return "states/settings-support.png"
 
@@ -2133,6 +2230,8 @@ def legacy_settings_screenshot_path(stem: str) -> str | None:
         return settings_tab_screenshot_path("support", "diagnostics")
     if stem == "support":
         return settings_tab_screenshot_path("support")
+    if stem == "overlay-bridge":
+        return settings_tab_screenshot_path("overlay-bridge")
     if stem.startswith("inputs"):
         suffix = stem.removeprefix("inputs")
         return settings_tab_screenshot_path("input-state", suffix.removeprefix("-") if suffix else "general")
@@ -2229,6 +2328,11 @@ def validate_web_overlay_pngs(root: Path, prefix: str, min_unique_bytes: int, fa
             min_byte_range=overlay_min_byte_range,
             minimum_size=None if expected_size is not None else (200, 120),
         )
+        if overlay_id == "pit-wall":
+            for slug in PIT_WALL_SCREENSHOT_VARIANTS:
+                validate_png(root=root, relative_path=web_overlay_screenshot_path(prefix, overlay_id, slug),
+                             expected_size=(1280, 1280) if slug == "analysis-layout" else expected_size,
+                             min_unique_bytes=min_unique_bytes, failures=failures)
         for mode in preview_modes_for_overlay(overlay_id):
             preview_path = web_overlay_screenshot_path(prefix, overlay_id, mode)
             preview_expected_size = expected_overlay_preview_size(overlay_id, mode, expected_size)
@@ -2339,6 +2443,8 @@ def browser_review_manifest_paths() -> set[str]:
         | set(BROWSER_REVIEW_SETTINGS_COMPONENT_PNGS)
         | set(BROWSER_REVIEW_FUTURE_SETTINGS_COMPONENT_PNGS)
         | set(BROWSER_REVIEW_INSTALLER_PNGS)
+        | BROWSER_REVIEW_BRIDGE_WORKBENCH_PNGS
+        | BROWSER_REVIEW_BRIDGE_BROWSER_SIMULATION_PNGS
     )
     paths.update(web_overlay_manifest_paths("browser-overlays"))
     return paths
@@ -2360,6 +2466,8 @@ def web_overlay_manifest_paths(prefix: str) -> set[str]:
             paths.add(web_overlay_screenshot_path(prefix, overlay_id, mode))
         if overlay_id == "track-map":
             paths.add(web_overlay_screenshot_path(prefix, "track-map", "fallback"))
+        if overlay_id == "pit-wall":
+            paths.update(web_overlay_screenshot_path(prefix, overlay_id, slug) for slug in PIT_WALL_SCREENSHOT_VARIANTS)
     paths.update(web_overlay_variant_manifest_path_map(prefix))
     return paths
 
@@ -2471,6 +2579,9 @@ def validate_browser_review_manifest(
             require_manifest_fields(path, screenshot, ["overlayId", "previewMode", "moduleAsset", "status", "bodyKind"], failures)
             require_runtime_asset_evidence(path, screenshot.get("runtimeAssets"), failures)
             require_explicit_fixture_variant_for_fixture_query(path, screenshot, failures)
+            if screenshot.get("overlayId") == "pit-wall":
+                validate_pit_wall_manifest(path, screenshot, failures)
+                continue
             validate_effective_settings_contract(path, screenshot, failures)
             require_model_evidence(path, screenshot.get("modelEvidence"), failures)
             validate_overlay_manifest_semantic_evidence(path, screenshot, failures)
@@ -2491,6 +2602,12 @@ def validate_browser_review_manifest(
         if path.startswith("review-installer/"):
             require_manifest_fields(path, screenshot, ["menuId", "moduleAsset", "uiEvidence"], failures)
             require_installer_ui_evidence(path, screenshot.get("uiEvidence"), failures)
+        if path.startswith("bridge-workbench/"):
+            require_manifest_fields(path, screenshot, ["fixtureVariant", "bridgeWorkbenchEvidence"], failures)
+            validate_bridge_workbench_manifest(path, screenshot, failures)
+        if path.startswith("bridge-browser-simulation/"):
+            require_manifest_fields(path, screenshot, ["fixtureVariant", "bridgeBrowserSimulationEvidence"], failures)
+            validate_bridge_browser_simulation_manifest(path, screenshot, failures)
         if path.startswith(("settings/", "components/settings/", "components/settings-future/")):
             require_manifest_fields(path, screenshot, ["tab", "region", "uiEvidence"], failures)
             require_settings_ui_evidence(path, screenshot.get("uiEvidence"), failures)
@@ -2499,6 +2616,155 @@ def validate_browser_review_manifest(
                 validate_settings_shell_transparency(root / path, path, failures)
             if path.startswith(("components/settings/", "components/settings-future/")):
                 validate_browser_settings_component_manifest(path, screenshot, failures)
+
+
+def validate_pit_wall_manifest(path: str, screenshot: dict[str, object], failures: list[str]) -> None:
+    evidence = screenshot.get("pitWallEvidence")
+    if not isinstance(evidence, dict):
+        failures.append(f"{path}: missing Pit Wall evidence")
+        return
+    passive = path.startswith("localhost-overlays/")
+    variant = screenshot.get("fixtureVariant")
+    if variant in {"competitors", "competitors-waiting"}:
+        competitor = typed_dict(evidence.get("competitor"))
+        waiting = variant == "competitors-waiting"
+        require_equal(path, "Pit Wall competitor layout", evidence.get("layout"), "competitor-strategy", failures)
+        require_equal(path, "Pit Wall competitor panel visibility", competitor.get("visible"), True, failures)
+        require_equal(path, "Pit Wall competitor field rows", competitor.get("fieldRows"), 0 if waiting else 4, failures)
+        require_equal(path, "Pit Wall competitor status", competitor.get("status"),
+                      "Waiting for competitor timing" if waiting else "3 / 4 entries reporting", failures)
+        timeline = str(competitor.get("timeline", ""))
+        if waiting and timeline:
+            failures.append(f"{path}: unavailable competitor panel exposed history")
+        if not waiting and not all(value in timeline for value in ("Lap · caution", "Pit visit", "65.0 s", "36.0 s")):
+            failures.append(f"{path}: competitor panel lacks observed lap and pit history")
+        bounds = typed_dict(competitor.get("bounds"))
+        if numeric(bounds.get("width")) <= 0 or numeric(bounds.get("height")) <= 0:
+            failures.append(f"{path}: competitor panel has empty bounds")
+        return
+    if variant == "analysis-layout":
+        require_equal(path, "Pit Wall analysis preset", evidence.get("layout"), "race-analysis", failures)
+        panels = {item.get("id"): item for item in evidence_list(evidence, "panels") if isinstance(item, dict)}
+        require_equal(path, "Pit Wall analysis panels", set(panels),
+                      {"gap-to-leader", "track-map", "session-weather", "fuel-strategy", "fuel-calculator"}, failures)
+        for key, panel in panels.items():
+            require_equal(path, f"Pit Wall panel {key} rendering", panel.get("live"), True, failures)
+            bounds = typed_dict(panel.get("bounds"))
+            if numeric(bounds.get("width")) <= 0 or numeric(bounds.get("height")) <= 0:
+                failures.append(f"{path}: Pit Wall panel {key} has empty bounds")
+        weather = panels.get("session-weather", {})
+        if (numeric(weather.get("metricSegments")) < 3
+                or numeric(weather.get("lastMetricRight")) <= 0
+                or numeric(weather.get("lastMetricRight")) > min(numeric(weather.get("frameWidth")),
+                                                                   numeric(weather.get("overlayWidth"))) + 1):
+            failures.append(f"{path}: Pit Wall weather metrics exceed their visible panel")
+        return
+    delayed = variant == "delayed"
+    waiting = variant == "waiting"
+    live = not (delayed or waiting)
+    status = "Timing delayed" if delayed else "Waiting for iRacing" if waiting else "Timing current"
+    row_count = (4 if passive else 3) if live else 0
+    for field, expected in {"status": status, "boardVisible": live, "timingRows": row_count,
+                            "pinControl": not passive}.items():
+        if evidence.get(field) != expected:
+            failures.append(f"{path}: Pit Wall {field} should equal {expected!r}, got {evidence.get(field)!r}")
+    if screenshot.get("bodyKind") != "pit-wall" or screenshot.get("status") != status or screenshot.get("shouldRender") is not True:
+        failures.append(f"{path}: incorrect Pit Wall model kind, status, or availability")
+    if variant == "tire-decision":
+        require_equal(path, "Pit Wall tire decision visibility", evidence.get("tireDecisionVisible"), True, failures)
+        require_equal(path, "Pit Wall tire stop recommendation", evidence.get("tireStopRecommended"), True, failures)
+        require_equal(path, "Pit Wall tire decision", evidence.get("tireDecision"), "Wet stop favored now", failures)
+        if "Live comparison" not in str(evidence.get("tireEvidence")):
+            failures.append(f"{path}: Pit Wall tire strategy requires visible pace provenance")
+        strategy = typed_dict(evidence.get("tireDecisionBounds"))
+        board = typed_dict(evidence.get("boardBounds"))
+        if (strategy.get("width", 0) < board.get("width", 0) - 1
+                or strategy.get("height", 0) <= 0
+                or strategy.get("y", 0) + strategy.get("height", 0) > board.get("y", 0)):
+            failures.append(f"{path}: Pit Wall tire strategy must span the board above timing")
+    elif evidence.get("tireDecisionVisible") or evidence.get("tireDecision"):
+        failures.append(f"{path}: Pit Wall unexpectedly displayed a tire decision")
+    team, pit, pinned = (str(evidence.get(key) or "") for key in ("team", "pit", "pinnedCar"))
+    if live:
+        if "#46" not in team or "#46" not in pinned:
+            failures.append(f"{path}: Pit Wall lost the team-car pin")
+        if variant == "spectator":
+            if "Local car fuel and requests unavailable" not in team or "42.0 L" in team or "25.0 L" in pit:
+                failures.append(f"{path}: Pit Wall spectator leaked local fuel or requests")
+        elif "42.0 L" not in team or "25.0 L" not in pit:
+            failures.append(f"{path}: Pit Wall lost the connected local fuel or pit request")
+        bounds = evidence.get("boardBounds")
+        if not isinstance(bounds, dict) or not all(isinstance(bounds.get(key), (int, float)) for key in ("x", "y", "width", "height")):
+            failures.append(f"{path}: missing Pit Wall board geometry")
+        elif (min(bounds["x"], bounds["y"]) < 0 or min(bounds["width"], bounds["height"]) <= 0
+              or bounds["x"] + bounds["width"] > 1280 or bounds["y"] + bounds["height"] > 720):
+            failures.append(f"{path}: Pit Wall board exceeds its source canvas")
+    elif team or pit or pinned:
+        failures.append(f"{path}: unavailable Pit Wall exposed stale timing or strategy")
+
+
+def validate_bridge_workbench_manifest(
+    path: str,
+    screenshot: dict[str, object],
+    failures: list[str],
+) -> None:
+    evidence = screenshot.get("bridgeWorkbenchEvidence")
+    if not isinstance(evidence, dict):
+        failures.append(f"{path}: missing Bridge workbench evidence")
+        return
+
+    if evidence.get("contract") != "overlay-bridge-workbench-evidence/v1":
+        failures.append(f"{path}: Bridge workbench evidence contract is unexpected")
+    if evidence.get("developerOnly") is not True:
+        failures.append(f"{path}: Bridge workbench evidence must declare developerOnly")
+    if evidence.get("fixtureTruth") != "offline-fixture-evidence":
+        failures.append(f"{path}: Bridge workbench fixture truth must remain offline-fixture-evidence")
+    if evidence.get("fixtureVariant") != screenshot.get("fixtureVariant"):
+        failures.append(f"{path}: Bridge workbench fixture variant drifted from route metadata")
+    if evidence.get("sandboxedDocumentCount") != 2:
+        failures.append(f"{path}: Bridge workbench must retain two sandboxed fixture documents")
+    if evidence.get("scriptCount") != 0:
+        failures.append(f"{path}: Bridge workbench must not ship a script runtime")
+
+    offline_banner = str(evidence.get("offlineBanner") or "")
+    required_banner = ("Offline fixture evidence.", "No connection", "Oracle not configured", "no live telemetry")
+    if not all(token in offline_banner for token in required_banner):
+        failures.append(f"{path}: Bridge workbench offline banner is incomplete")
+
+    no_live_statement = str(evidence.get("noLiveRuntimeStatement") or "")
+    required_statement = ("No live app state", "telemetry", "transport", "pairing", "Oracle service", "relay")
+    if not all(token in no_live_statement for token in required_statement):
+        failures.append(f"{path}: Bridge workbench no-live-runtime statement is incomplete")
+
+
+def validate_bridge_browser_simulation_manifest(
+    path: str,
+    screenshot: dict[str, object],
+    failures: list[str],
+) -> None:
+    evidence = screenshot.get("bridgeBrowserSimulationEvidence")
+    if not isinstance(evidence, dict):
+        failures.append(f"{path}: missing Bridge browser simulation evidence")
+        return
+
+    if evidence.get("contract") != "overlay-bridge-browser-simulation-evidence/v1":
+        failures.append(f"{path}: Bridge browser simulation evidence contract is unexpected")
+    if evidence.get("developerOnly") is not True:
+        failures.append(f"{path}: Bridge browser simulation evidence must declare developerOnly")
+    if evidence.get("fixtureTruth") != "synthetic-browser-simulation-fixture":
+        failures.append(f"{path}: Bridge browser simulation fixture truth is unexpected")
+    if evidence.get("fixtureVariant") != screenshot.get("fixtureVariant"):
+        failures.append(f"{path}: Bridge browser simulation fixture variant drifted from route metadata")
+    if evidence.get("receiverRole") != "receiver":
+        failures.append(f"{path}: Bridge browser simulation must capture the receiver after delivery")
+    if "Received one synthetic fixture event" not in str(evidence.get("receiverStatus") or ""):
+        failures.append(f"{path}: Bridge browser simulation receiver did not receive its fixture")
+    if "Expected Core priority decision" not in str(evidence.get("decisionText") or ""):
+        failures.append(f"{path}: Bridge browser simulation must label its decision as expected Core evidence")
+    if evidence.get("scriptCount") != 1:
+        failures.append(f"{path}: Bridge browser simulation must retain its one bounded local script")
+    if evidence.get("usesPersistentState") is not False:
+        failures.append(f"{path}: Bridge browser simulation must not use persistent state")
 
 
 def validate_settings_shell_transparency(path: Path, relative_path: str, failures: list[str]) -> None:
@@ -3535,6 +3801,9 @@ def validate_overlay_chrome_contract(path: str, values: dict[str, object], failu
     source = str(values.get("source") or "").strip()
     header_roles = {"header", "status", "header-items", "header-item", "time-remaining"}
     footer_roles = {"footer", "source"}
+    configured_footer = evidence_list(values, "footerItems")
+    expected_footer = " | ".join(
+        value for item in configured_footer if (value := text_value(item, "value")))
     header_text = " ".join(
         element_text(element)
         for element in elements
@@ -3551,8 +3820,11 @@ def validate_overlay_chrome_contract(path: str, values: dict[str, object], failu
         text = element_text(element)
         if role == "status" and text:
             failures.append(f"{path}: removed header status chrome rendered text {text!r}")
-        if role == "source" and text:
+        if role in footer_roles and text and not expected_footer:
             failures.append(f"{path}: removed footer source chrome rendered text {text!r}")
+
+    if expected_footer:
+        require_equal(path, "rendered footer items", " ".join(footer_text.split()), " ".join(expected_footer.split()), failures)
 
     if status and status in header_text:
         failures.append(f"{path}: semantic status {status!r} is still present in rendered header chrome")
@@ -4253,11 +4525,16 @@ def settings_geometry_required_roles(path: str, is_component_crop: bool) -> set[
             "settings-segment-choice",
             "settings-preview-summary",
         })
+    if surface_path == settings_tab_screenshot_path("pit-wall"):
+        return required_roles | {"settings-panel", "settings-field-value", "settings-button"}
+    if surface_path == settings_tab_screenshot_path("overlay-bridge"):
+        required_roles.update({"settings-panel", "settings-field-row", "settings-field-label", "settings-field-value"})
     if surface_path in {settings_tab_screenshot_path("support"), settings_tab_screenshot_path("support", "diagnostics")}:
         required_roles.update({"settings-field-row", "settings-field-label", "settings-field-value", "settings-button", "settings-toggle"})
     if surface_path == settings_tab_screenshot_path("stream-chat", "content"):
         required_roles.update({"settings-field-row", "settings-field-label", "settings-textbox", "settings-segmented", "settings-segment-choice", "settings-button"})
-    if surface_path == settings_tab_screenshot_path("garage-cover", "preview"):
+    preview_pages = {settings_tab_screenshot_path(overlay, "preview") for overlay in ("garage-cover", "car-radar")}
+    if surface_path in preview_pages:
         required_roles.update({"settings-preview-stage", "settings-preview-image"})
     if surface_path == settings_tab_screenshot_path("car-radar"):
         required_roles.update({"settings-field-row", "settings-field-label", "settings-toggle", "settings-stepper", "settings-button"})
@@ -4265,8 +4542,8 @@ def settings_geometry_required_roles(path: str, is_component_crop: bool) -> set[
     if (
         surface_path.startswith("settings/")
         and not surface_path.startswith("settings/app/")
-        and surface_path not in {settings_tab_screenshot_path("support"), settings_tab_screenshot_path("support", "diagnostics")}
-        and surface_path != settings_tab_screenshot_path("garage-cover", "preview")
+        and surface_path not in {settings_tab_screenshot_path("support"), settings_tab_screenshot_path("support", "diagnostics"), settings_tab_screenshot_path("overlay-bridge")}
+        and surface_path not in preview_pages
         and not is_region_matrix_page
     ):
         required_roles.update({"settings-field-row", "settings-field-label"})
@@ -4494,8 +4771,25 @@ def require_settings_critical_text_fields(
     required: tuple[str, ...]
     if tab == "general" and not overlay_id:
         required = ("general.updates.status.label", "general.updates.status.value")
+    elif tab == "overlay-bridge":
+        required = (
+            "support.bridge.availability.label",
+            "support.bridge.availability.value",
+            "support.bridge.enabled.label",
+            "support.bridge.enabled.value",
+            "support.bridge.pairing-transport.label",
+            "support.bridge.pairing-transport.value",
+            "support.bridge.schema.label",
+            "support.bridge.schema.value",
+            "support.bridge.paired-clients.label",
+            "support.bridge.paired-clients.value",
+            "support.bridge.latest-frame.label",
+            "support.bridge.latest-frame.value",
+            "support.bridge.last-safe-error.label",
+            "support.bridge.last-safe-error.value",
+        )
     elif tab in {"support", "error-logging"}:
-        required = ("support.bundle.latest.label", "support.bundle.latest.value")
+        required = ("support.bundle.latest.label", "support.bundle.latest.value", "support.lan.url")
     else:
         return
 
@@ -4698,7 +4992,7 @@ def require_model_evidence(path: str, value: object, failures: list[str]) -> Non
                 for index, series in enumerate(geometry.get("series") if isinstance(geometry.get("series"), list) else []):
                     if not isinstance(series, dict):
                         continue
-                    require_native_graph_series_evidence(path, series, index, failures)
+                    require_native_graph_series_evidence(path, series, index, failures, geometry.get("scale"))
                 require_list_key(path, geometry, "metricRows", failures)
     elif body_kind == "inputs":
         inputs = value.get("inputs")
@@ -4979,10 +5273,10 @@ def require_native_graph_model_evidence(path: str, graph: object, failures: list
         failures.append(f"{path}: native flattened graph-off evidence should not expose rendered series")
 
     for index, series in enumerate(geometry.get("series") if isinstance(geometry.get("series"), list) else []):
-        require_native_graph_series_evidence(path, series, index, failures)
+        require_native_graph_series_evidence(path, series, index, failures, geometry.get("scale"))
 
 
-def require_native_graph_series_evidence(path: str, series: object, index: int, failures: list[str]) -> None:
+def require_native_graph_series_evidence(path: str, series: object, index: int, failures: list[str], scale: object) -> None:
     if not isinstance(series, dict):
         failures.append(f"{path}: native graph series {index} must be an object")
         return
@@ -4998,6 +5292,11 @@ def require_native_graph_series_evidence(path: str, series: object, index: int, 
 
     points = series.get("points")
     if isinstance(points, list):
+        if "endpointVisible" in series and points and isinstance(points[-1], dict):
+            expect_visible = points[-1].get("outsideScale") is not True and not (
+                scale == "focus-relative" and series.get("isClassLeader") is True
+            )
+            require_equal(path, f"native graph series {index} endpointVisible", series["endpointVisible"], expect_visible, failures)
         for point_index, point in enumerate(points[:12]):
             require_graph_point(path, point, f"native graph series {index} point {point_index}", failures)
 
@@ -5578,10 +5877,11 @@ def expected_localhost_alias_route(path: str) -> str | None:
 
 def validate_settings_region_manifest(path: str, values: dict[str, object], failures: list[str]) -> None:
     tab = values.get("tab")
-    if tab in (None, "general", "support"):
+    if tab in (None, "general", "support", "overlay-bridge"):
         return
 
-    expected_region = normalize_manifest_region(values.get("region"))
+    # Pit Wall's general.png is a top-level workspace without region tabs.
+    expected_region = "" if tab == "pit-wall" else normalize_manifest_region(values.get("region"))
     actual_region = normalize_manifest_region(values.get("activeRegion"))
     if actual_region != expected_region:
         failures.append(
@@ -5723,6 +6023,8 @@ def validate_overlay_semantics(
 
 def validate_overlay_contract(path: str, values: dict[str, object], failures: list[str]) -> None:
     overlay_id = values.get("overlayId")
+    if overlay_id in {"standings", "relative"} and values.get("shouldRender") is not False:
+        validate_table_text_alignment(path, values, failures)
     if isinstance(values.get("fixtureVariant"), str) and values.get("fixtureVariant"):
         validate_overlay_variant_contract(path, values, failures)
         return
@@ -5753,6 +6055,88 @@ def validate_overlay_contract(path: str, values: dict[str, object], failures: li
         validate_stream_chat_contract(path, values, failures)
 
 
+def validate_table_text_alignment(path: str, values: dict[str, object], failures: list[str]) -> None:
+    model = model_evidence(values)
+    columns = evidence_list(model, "columns")
+    if not columns:
+        return
+
+    data_rows = [
+        row for row in evidence_list(model, "rows")
+        if isinstance(row, dict) and normalize_row_kind(row) != "class-header"
+    ]
+    minimum_right_inset = geometry_number(overlay_geometry_section_for_constants("tableGeometry"), "rightmostCellInsetMin", 10)
+    tolerance = 0.05
+    for index, column in enumerate(columns):
+        label = text_value(column, "label")
+        bounds = get_manifest_value(column, "bounds")
+        text_bounds = get_manifest_value(column, "textBounds")
+        require_rect_within(path, f"{label} header text bounds", text_bounds, bounds, "column bounds", failures, tolerance=tolerance)
+        text_x = rect_number(text_bounds, "x")
+        text_width = rect_number(text_bounds, "width")
+        if text_x is None or text_width is None:
+            continue
+
+        if index == len(columns) - 1:
+            column_x = rect_number(bounds, "x")
+            column_width = rect_number(bounds, "width")
+            configured_width = get_manifest_value(column, "configuredWidth")
+            if column_x is not None and column_width is not None and isinstance(configured_width, (int, float)) and configured_width > 0:
+                inset = column_x + column_width - text_x - text_width
+                expected_inset = minimum_right_inset * column_width / configured_width
+                if inset + tolerance < expected_inset:
+                    failures.append(f"{path}: {label} rightmost text inset {inset:.3f}px is below {expected_inset:.3f}px")
+
+        for row in data_rows[:8]:
+            cells = evidence_list(row, "renderedCells")
+            cell_bounds = get_manifest_value(cells[index], "textBounds") if index < len(cells) else None
+            cell_x = rect_number(cell_bounds, "x")
+            cell_width = rect_number(cell_bounds, "width")
+            if cell_x is None or cell_width is None:
+                failures.append(f"{path}: {label} body cell missing text bounds")
+            elif abs(cell_x - text_x) > tolerance or abs(cell_width - text_width) > tolerance:
+                failures.append(f"{path}: {label} header and body horizontal text bounds differ")
+
+
+def validate_track_map_pit_rejoin_variant(
+    path: str, values: dict[str, object], slug: str, failures: list[str]
+) -> None:
+    evidence = values.get("modelEvidence")
+    track_map = evidence.get("trackMap") if isinstance(evidence, dict) else None
+    if not isinstance(track_map, dict) or track_map.get("mapKind") != "circle":
+        failures.append(f"{path}: pit rejoin fixture requires a rendered circle map")
+        return
+
+    rejoin = track_map.get("pitRejoin")
+    if slug.endswith("-missing"):
+        if rejoin is not None:
+            failures.append(f"{path}: unqualified pit rejoin evidence should be absent")
+        return
+
+    if not isinstance(rejoin, dict):
+        failures.append(f"{path}: missing pit rejoin model evidence")
+        return
+
+    if (rejoin.get("source") != "synthetic pit rejoin fixture"
+            or rejoin.get("selectedFuelLiters") != 18
+            or rejoin.get("estimatedFuelAddedLiters") != 18
+            or rejoin.get("timeToExitSeconds") != 50
+            or rejoin.get("referenceLapSeconds") != 100):
+        failures.append(f"{path}: pit rejoin has the wrong timing or fuel evidence")
+
+    progress = rejoin.get("progress")
+    start = rejoin.get("rangeStartProgress")
+    end = rejoin.get("rangeEndProgress")
+    if not all(isinstance(value, (int, float)) for value in (progress, start, end)) or not start < progress < 1 < end:
+        failures.append(f"{path}: pit rejoin range must wrap across start/finish")
+
+    primitives = track_map.get("primitives")
+    if not isinstance(primitives, list) or len(primitives) < 4 or any(
+        not isinstance(item, dict) or item.get("kind") != "path" for item in primitives[-4:]
+    ):
+        failures.append(f"{path}: pit rejoin requires range and diamond vector paths")
+
+
 def validate_overlay_variant_contract(path: str, values: dict[str, object], failures: list[str]) -> None:
     overlay_id = values.get("overlayId")
     slug = values.get("fixtureVariant")
@@ -5766,6 +6150,14 @@ def validate_overlay_variant_contract(path: str, values: dict[str, object], fail
         return
 
     validate_overlay_variant_scenario(path, values, overlay_id, slug, failures)
+
+    if slug.endswith(("-penalties", "-penalties-missing")) or slug in {"penalties", "penalties-missing"}:
+        validate_penalty_variant(path, values, overlay_id, slug, failures)
+        return
+
+    if overlay_id == "track-map" and slug in {"track-pit-rejoin", "track-pit-rejoin-missing"}:
+        validate_track_map_pit_rejoin_variant(path, values, slug, failures)
+        return
 
     if slug == "min-scale":
         validate_min_scale_variant(path, values, overlay_id, failures)
@@ -5930,6 +6322,63 @@ def validate_overlay_variant_scenario(
         expected_fixture = f"browser-review/static-overlay-model/{slug}"
         if scenario.get("fixture") != expected_fixture:
             failures.append(f"{path}: expected native fixture {expected_fixture!r}, got {scenario.get('fixture')!r}")
+
+
+def validate_penalty_variant(
+    path: str,
+    values: dict[str, object],
+    overlay_id: str,
+    slug: str,
+    failures: list[str],
+) -> None:
+    model = model_evidence(values)
+    has_penalty = not slug.endswith("-missing")
+    expected = [{
+        "carIdx": 42, "kind": "repair", "label": "Meatball",
+        "symbol": "R", "sessionFlags": 0x00100000, "source": "CarIdxSessionFlags",
+    }] if has_penalty else []
+    require_equal(path, "penalty fixture shouldRender", values.get("shouldRender"), True, failures)
+    option = "track-map.penalty-badges.enabled" if overlay_id == "track-map" else f"{overlay_id}.content.{overlay_id}.penalty.enabled"
+    settings = evidence_list(typed_dict(values.get("effectiveSettings")), "settings")
+    require_effective_setting_value(path, settings, option, True, failures)
+    if overlay_id == "track-map":
+        track_map = typed_dict(model.get("trackMap"))
+        map_kind = "generated" if slug.startswith("track-") else slug.split("-")[0]
+        require_equal(path, "penalty fixture Track Map kind", track_map.get("mapKind"), map_kind, failures)
+        markers = [typed_dict(item) for item in evidence_list(track_map, "items")]
+        marked = [item for item in markers if get_manifest_value(item, "penalty") is not None]
+        sources = [get_manifest_value(item, "penalty") for item in marked]
+        require_equal(path, "map marker penalty source", sources, expected, failures)
+        for item, source in zip(marked, sources):
+            require_equal(path, "penalty badge car identity", typed_dict(source).get("carIdx"), item.get("id"), failures)
+            badge_bounds = typed_dict(item.get("penaltyBadgeBounds"))
+            require_rect(path, badge_bounds, "penalty badge bounds", failures)
+            marker_bounds = typed_dict(item.get("bounds"))
+            badge_left = badge_bounds.get("x")
+            marker_left = marker_bounds.get("x")
+            marker_width = marker_bounds.get("width")
+            if all(isinstance(value, (float, int)) for value in (badge_left, marker_left, marker_width)) and badge_left <= marker_left + marker_width:
+                failures.append(f"{path}: penalty badge must have space beside its class-colored marker")
+        return
+
+    columns = evidence_list(model, "columns")
+    column_keys = [text_value(column, "dataKey") or text_value(column, "label").strip().lower() for column in columns]
+    require_equal(path, "visible penalty column count", column_keys.count("penalty"), 1, failures)
+    if "penalty" not in column_keys:
+        return
+    index = column_keys.index("penalty")
+    rows = [typed_dict(item) for item in evidence_list(model, "rows")]
+    data_rows = [row for row in rows if get_manifest_value(row, "isClassHeader") is not True]
+    sources = [get_manifest_value(row, "penalty") for row in data_rows]
+    require_equal(path, "table row penalty source", [source for source in sources if source is not None], expected, failures)
+    for row, source in zip(data_rows, sources):
+        cells = evidence_list(row, "cells")
+        label = "Meatball" if source is not None else ""
+        actual = cells[index] if index < len(cells) else ""
+        require_equal(path, "penalty cell text", actual or "", label, failures)
+        if label:
+            rendered = evidence_list(row, "renderedCells")
+            require_equal(path, "painted penalty cell text", text_value(rendered[index], "text") if index < len(rendered) else "", label, failures)
 
 
 def validate_fuel_waiting_variant(path: str, values: dict[str, object], failures: list[str]) -> None:
@@ -6943,7 +7392,9 @@ def validate_gap_min_scale_variant(path: str, values: dict[str, object], failure
 
 def validate_track_map_variant(path: str, values: dict[str, object], slug: str, failures: list[str]) -> None:
     track_map = typed_dict(model_evidence(values).get("trackMap"))
-    if slug == "circle-fallback":
+    if slug in {"rings", "rows", "rings-waiting"}:
+        validate_track_map_lap_groups_variant(path, values, slug, track_map, failures)
+    elif slug == "circle-fallback":
         require_equal(path, "track-map circle fallback shouldRender", values.get("shouldRender"), True, failures)
         require_equal(path, "track-map circle fallback mapKind", track_map.get("mapKind"), "circle", failures)
         require_equal(path, "track-map circle fallback markerCount", track_map.get("markerCount"), 4, failures)
@@ -7016,6 +7467,29 @@ def validate_track_map_variant(path: str, values: dict[str, object], slug: str, 
     else:
         failures.append(f"{path}: unknown track-map fixture variant {slug!r}")
     require_size_fields(path, "track-map", track_map, 360, 360, failures)
+
+
+def validate_track_map_lap_groups_variant(
+    path: str, values: dict[str, object], slug: str, track_map: dict[str, object], failures: list[str]
+) -> None:
+    waiting = slug == "rings-waiting"
+    expected_mode = "rings" if waiting else slug
+    require_equal(path, "track-map lap grouping shouldRender", values.get("shouldRender"), True, failures)
+    require_equal(path, "track-map lap grouping mode", track_map.get("mapKind"), expected_mode, failures)
+    require_equal(path, "track-map lap grouping marker count", track_map.get("markerCount"), 0 if waiting else 4, failures)
+    primitive_kinds = [text_value(item, "kind") for item in evidence_list(track_map, "primitives")]
+    require_equal(path, "track-map lap grouping open arc count", primitive_kinds.count("arc"), 2 if slug == "rings" else 0, failures)
+    require_equal(path, "track-map lap grouping straight line count", primitive_kinds.count("line"), {"rings": 10, "rows": 12, "rings-waiting": 0}[slug], failures)
+    labels = [text_value(item, "text") for item in evidence_list(track_map, "labels")]
+    required = {"Pit road · 2 cars"}
+    required.update({"Waiting for lap groups"} if waiting else {"Lead lap", "1 lap down", "2+ laps down · 3 cars", "+1"})
+    if any("Class leader" in label for label in labels):
+        failures.append(f"{path}: lap grouping should omit the class-leader summary header")
+    if missing := required.difference(labels):
+        failures.append(f"{path}: track-map lap grouping missing labels {sorted(missing)!r}")
+    require_equal(path, "track-map lap grouping start/finish labels", labels.count("S/F"), 0 if waiting else 2, failures)
+    markers = {typed_dict(item).get("id"): typed_dict(item).get("label") for item in evidence_list(track_map, "items")}
+    require_equal(path, "track-map lap grouping visible car positions", markers, {} if waiting else {24: "3", 27: "1", 42: "4", 91: "7"}, failures)
 
 
 def validate_flags_all_kinds_variant(path: str, values: dict[str, object], failures: list[str]) -> None:
@@ -7242,8 +7716,15 @@ def validate_standings_contract(path: str, values: dict[str, object], failures: 
     if slug == "content-off-chrome-on":
         validate_standings_content_off_chrome_on_variant(path, values, failures)
         return
-    if slug in {"no-results-chrome-on", "zero-default-timing"}:
+    if slug in {"no-results-chrome-on", "zero-default-timing", "header-footer-empty"}:
         validate_standings_no_results_chrome_on_variant(path, values, failures)
+        if slug == "header-footer-empty":
+            role = "footer" if path.startswith("native-overlays/") else "source"
+            elements = layout_elements(values.get("layout"))
+            require_equal(path, "standings compact footer", next((element_text(e) for e in elements if element_role(e) == role), None),
+                          "Last 1:53.112", failures)
+            settings = evidence_list(typed_dict(values.get("effectiveSettings")), "settings")
+            require_effective_setting_value(path, settings, "chrome.footer.focus-lap-times.race", True, failures)
         if slug == "zero-default-timing" and "zero/default timing placeholders filtered" not in str(values.get("source") or ""):
             failures.append(f"{path}: standings zero-default-timing source did not prove placeholder filtering")
         return
@@ -7338,6 +7819,7 @@ def validate_standings_variant(path: str, values: dict[str, object], slug: str, 
         "no-content",
         "content-off-chrome-on",
         "no-results-chrome-on",
+        "header-footer-empty",
         "zero-default-timing",
         "min-scale",
     }:
@@ -7476,7 +7958,8 @@ def validate_standings_rows_for_variant(
                 failures.append(f"{path}: standings starting-grid expected one #60 pending-grid row")
         return
 
-    for token in ("LMP2", "2 CARS", "GT3", "3 CARS", "#8 Kousuke Konishi", "#000 Kauan Vigliazzi Teixeira Lemos", "#3094 Tech Mates Racing", "#60 Tommie Wittens"):
+    reference_text = "#3094 ⇄ Tech Mates Racing" if slug == "two-class" else "#3094 Tech Mates Racing"
+    for token in ("LMP2", "2 CARS", "GT3", "3 CARS", "#8 Kousuke Konishi", "#000 Kauan Vigliazzi Teixeira Lemos", reference_text, "#60 Tommie Wittens"):
         require_any_text(path, f"standings text {token!r}", row_texts, token, failures)
     if mode == "race":
         for token in ("Leader", "+3.4", "+5.5", "+8.9"):
@@ -7527,6 +8010,8 @@ def validate_standings_class_header_visible_contract(
 def expected_standings_class_header_visible_texts(mode: str, slug: str) -> list[str]:
     if slug == "class-separators-off":
         return []
+    if slug == "two-class":
+        return ["LMP2 2 CARS | SOF 2140 | 10.00 LAPS", "GT3 3 CARS | SOF 2234 | 12.40 LAPS"]
 
     classes: list[tuple[str, str, str]] = [
         ("LMP2", "2 CARS", "10.00 LAPS"),
@@ -9737,7 +10222,7 @@ def validate_screenshot_coverage_contracts(repo_root: Path, failures: list[str])
     compare_sets(
         "BROWSER_REVIEW_OVERLAY_IDS",
         set(BROWSER_REVIEW_OVERLAY_IDS),
-        set(overlay_ids),
+        set(overlay_ids) | BROWSER_WORKSPACE_OVERLAY_IDS,
         failures,
     )
 
@@ -10066,6 +10551,7 @@ def validate_overlay_geometry_generated_constants(repo_root: Path, failures: lis
         "streamChat",
         "inputState",
         "flags",
+        "pitWall",
         "canvasOverlays",
         "settingsGeometry",
         "overlaySizes",
@@ -10098,6 +10584,17 @@ def validate_overlay_geometry_generated_constants(repo_root: Path, failures: lis
             "clothWidthHeightFraction",
             "gridMaximumColumns",
         ),
+        "pitWall": (
+            "sourceWidth",
+            "sourceHeight",
+            "outerPadding",
+            "panelGap",
+            "panelPadding",
+            "panelRadius",
+            "minimumPanelWidth",
+            "timingRows",
+            "recentEvents",
+        ),
         "canvasOverlays": (
             "trackMapWidth",
             "trackMapHeight",
@@ -10117,6 +10614,12 @@ def validate_overlay_geometry_generated_constants(repo_root: Path, failures: lis
             value = section_values.get(key)
             if not isinstance(value, (int, float)) or isinstance(value, bool):
                 failures.append(f"{contract_path.relative_to(repo_root)}: {section} missing numeric {key!r}")
+
+    pit_wall_geometry = contract.get("pitWall")
+    if isinstance(pit_wall_geometry, dict):
+        canvas = (pit_wall_geometry.get("sourceWidth"), pit_wall_geometry.get("sourceHeight"))
+        if canvas != WEB_OVERLAY_EXPECTED_SIZES["pit-wall"]:
+            failures.append(f"{contract_path.relative_to(repo_root)}: Pit Wall geometry must match screenshot expectations")
 
     validate_settings_geometry_css_variables(repo_root, contract, failures)
 
@@ -10274,7 +10777,6 @@ def validate_settings_ui_source_contracts(repo_root: Path, failures: list[str]) 
     native_required_tokens = {
         "browser source copy button fits panel": 'AddActionButton(BrowserSourceCopyButtonBounds(BrowserSourcePanelBounds()),"Copy"',
         "stream chat provider width": "DesignV2SettingsLayout.InlineControlBounds(providerRow,ProviderChoiceWidth,SettingsGeometry.SegmentedHeight)",
-        "general preview choice size uses contract": "DesignV2SettingsLayout.PreviewModeControlBounds()",
         "segmented choice inset uses contract": "varsegmentInset=SettingsGeometry.SegmentedPadding;",
         "segmented choice gap uses contract": "varsegmentGap=SettingsGeometry.SegmentedChoiceGap;",
         "stream chat twitch channel width": "DesignV2SettingsLayout.InlineControlBounds(twitchRow,TwitchInputWidth,StreamlabsInputHeight)",
@@ -10287,6 +10789,11 @@ def validate_settings_ui_source_contracts(repo_root: Path, failures: list[str]) 
     for label, token in native_required_tokens.items():
         if token not in native_compact:
             failures.append(f"{native_path.relative_to(repo_root)}: missing {label} contract token")
+
+    general_path = native_path.with_name("DesignV2SettingsSurface.General.cs")
+    general_source = read_text_source(general_path, repo_root, failures)
+    if general_source is not None and "DesignV2SettingsLayout.PreviewModeControlBounds()" not in re.sub(r"\s+", "", general_source):
+        failures.append(f"{general_path.relative_to(repo_root)}: missing general preview choice size contract token")
 
 
 def extract_top_level_python_function(content: str, function_name: str) -> Optional[str]:
@@ -10344,6 +10851,19 @@ def validate_validator_mutations(failures: list[str], include_source_contracts: 
         mutate=lambda screenshot: set_nested_value(screenshot, ("modelEvidence", "trackMap", "mapKind"), "generated"),
         validate=validate_overlay_variant_contract,
         expected_tokens=("track-map circle fallback mapKind",),
+        failures=failures,
+    )
+    expect_mutation_failure(
+        name="native track-map penalty evidence uses a PascalCase car identity",
+        path="native-overlays/track-map-track-penalties.png",
+        base=mutation_track_map_penalty_screenshot(),
+        mutate=lambda screenshot: set_nested_value(
+            screenshot,
+            ("modelEvidence", "trackMap", "items", 0, "penalty"),
+            {"CarIdx": 42}),
+        validate=lambda path, screenshot, local_failures: validate_penalty_variant(
+            path, screenshot, "track-map", "track-penalties", local_failures),
+        expected_tokens=("map marker penalty source", "penalty badge car identity"),
         failures=failures,
     )
     expect_mutation_failure(
@@ -10432,6 +10952,24 @@ def validate_validator_mutations(failures: list[str], include_source_contracts: 
         mutate=lambda screenshot: set_nested_value(screenshot, ("modelEvidence", "rows", 5, "bounds", "y"), 330),
         validate=validate_standings_contract,
         expected_tokens=("standings rendered table exceeds",),
+        failures=failures,
+    )
+    expect_mutation_failure(
+        name="standings PIT heading drifts from its row at minimum scale",
+        path="browser-overlays/standings/min-scale.png",
+        base=mutation_table_text_screenshot("PIT"),
+        mutate=lambda screenshot: set_nested_value(screenshot, ("modelEvidence", "columns", 0, "textBounds", "x"), 11),
+        validate=validate_table_text_alignment,
+        expected_tokens=("PIT header and body horizontal text bounds differ",),
+        failures=failures,
+    )
+    expect_mutation_failure(
+        name="relative EST heading loses its right inset at minimum scale",
+        path="native-overlays/relative-min-scale.png",
+        base=mutation_table_text_screenshot("Est"),
+        mutate=lambda screenshot: set_nested_value(screenshot, ("modelEvidence", "columns", 0, "textBounds", "width"), 22),
+        validate=validate_table_text_alignment,
+        expected_tokens=("Est rightmost text inset",),
         failures=failures,
     )
     expect_mutation_failure(
@@ -10602,6 +11140,18 @@ def validate_validator_mutations(failures: list[str], include_source_contracts: 
         mutate=lambda screenshot: set_nested_value(screenshot, ("layout", "elements", 4, "text"), "source: model evidence"),
         validate=validate_overlay_chrome_contract,
         expected_tokens=("removed footer source chrome rendered text",),
+        failures=failures,
+    )
+    configured_footer = mutation_overlay_chrome_screenshot()
+    configured_footer["footerItems"] = [{"key": "focusLastLap", "value": "Last 1:53.112", "source": "focus-live-timing"}]
+    set_nested_value(configured_footer, ("layout", "elements", 4, "text"), "Last 1:53.112")
+    expect_mutation_failure(
+        name="a configured footer item turns into diagnostics text",
+        path="browser-overlays/fuel-calculator-race.png",
+        base=configured_footer,
+        mutate=lambda screenshot: set_nested_value(screenshot, ("layout", "elements", 4, "text"), "source: model evidence"),
+        validate=validate_overlay_chrome_contract,
+        expected_tokens=("rendered footer items", "is still present in rendered footer chrome"),
         failures=failures,
     )
     expect_mutation_failure(
@@ -11228,6 +11778,7 @@ def mutation_settings_ui_evidence(tab: str) -> dict[str, object]:
             mutation_settings_text_field("settings-field-row", "Latest bundle No bundle yet", "support.bundle.latest", 328, 326, 330, 34),
             mutation_settings_text_field("settings-field-label", "Latest bundle", "support.bundle.latest.label", 328, 326, 110, 18),
             mutation_settings_text_field("settings-field-value", "No bundle yet", "support.bundle.latest.value", 454, 325, 220, 18),
+            mutation_settings_text_field("settings-field-value", "Off · Enable on a trusted home network.", "support.lan.url", 284, 541, 639, 34),
         ]
         buttons = [
             mutation_settings_control("settings-button", "Create Bundle", "support.bundle.create", 328, 366, 132, 32),
@@ -11589,6 +12140,23 @@ def mutation_settings_matrix_element(
     }
 
 
+def mutation_table_text_screenshot(label: str) -> dict[str, object]:
+    return {
+        "modelEvidence": {
+            "columns": [{
+                "label": label,
+                "configuredWidth": 50,
+                "bounds": {"x": 7, "y": 4, "width": 30, "height": 15},
+                "textBounds": {"x": 10, "y": 4, "width": 21, "height": 15},
+            }],
+            "rows": [{
+                "kind": "row",
+                "renderedCells": [{"textBounds": {"x": 10, "y": 22, "width": 21, "height": 10}}],
+            }],
+        },
+    }
+
+
 def mutation_relative_screenshot() -> dict[str, object]:
     columns = [
         {"label": "Pos", "configuredWidth": 48, "renderedWidth": 48, "alignment": "right"},
@@ -11734,6 +12302,29 @@ def mutation_track_map_variant_screenshot() -> dict[str, object]:
                     {"kind": "ellipse", "bounds": {"x": 110, "y": 110, "width": 140, "height": 140}},
                     {"kind": "arc", "bounds": {"x": 30, "y": 30, "width": 300, "height": 300}},
                 ],
+            },
+        },
+    }
+
+
+def mutation_track_map_penalty_screenshot() -> dict[str, object]:
+    return {
+        "shouldRender": True,
+        "effectiveSettings": {
+            "settings": [{"key": "track-map.penalty-badges.enabled", "value": True, "session": "race"}],
+        },
+        "modelEvidence": {
+            "trackMap": {
+                "mapKind": "generated",
+                "items": [{
+                    "id": 42,
+                    "bounds": {"x": 30, "y": 30, "width": 8, "height": 8},
+                    "penaltyBadgeBounds": {"x": 40, "y": 30, "width": 13, "height": 13},
+                    "penalty": {
+                        "carIdx": 42, "kind": "repair", "label": "Meatball",
+                        "symbol": "R", "sessionFlags": 0x00100000, "source": "CarIdxSessionFlags",
+                    },
+                }],
             },
         },
     }
@@ -13272,6 +13863,8 @@ def compare_sets_allowing_extra(
 def expected_windows_settings_pngs(overlay_ids: list[str]) -> set[str]:
     paths = {
         "states/settings-general.png",
+        "states/settings-overlay-bridge.png",
+        "states/settings-pit-wall.png",
         "states/settings-support.png",
         "states/settings-general-update-disabled.png",
         "states/settings-general-update-not-installed.png",
@@ -13302,6 +13895,8 @@ def regions_for_overlay(overlay_id: str) -> tuple[str, ...]:
 
 
 def preview_modes_for_overlay(overlay_id: str) -> tuple[str, ...]:
+    if overlay_id in BROWSER_WORKSPACE_OVERLAY_IDS:
+        return ()
     return ("race",) if overlay_id == "gap-to-leader" else PREVIEW_MODES
 
 
@@ -13701,6 +14296,7 @@ def validate_forensics_screenshot_manifest(manifest_path: Path, min_unique_bytes
 
     if manifest.get("schemaVersion") != 1:
         failures.append(f"{label}: schemaVersion expected 1, got {manifest.get('schemaVersion')!r}")
+    validate_replay_contract_provenance(label, manifest.get("contractProvenance"), failures)
     status = str(manifest.get("status") or "")
     if status not in {"not-rendered", "skipped", "produced"}:
         failures.append(f"{label}: status expected not-rendered/skipped/produced, got {status!r}")
@@ -13745,6 +14341,56 @@ def validate_forensics_screenshot_manifest(manifest_path: Path, min_unique_bytes
             failures.append(f"{label}: produced manifest missing integer screenshotCount")
         elif screenshot_count != captured_count:
             failures.append(f"{label}: screenshotCount expected {captured_count}, got {screenshot_count}")
+
+
+def validate_replay_contract_provenance(label: str, provenance: object, failures: list[str]) -> None:
+    if not isinstance(provenance, dict):
+        failures.append(f"{label}: contractProvenance must be an object")
+        return
+    if provenance.get("schemaVersion") != 1:
+        failures.append(
+            f"{label}: contractProvenance.schemaVersion expected 1, got {provenance.get('schemaVersion')!r}")
+    shared = provenance.get("shared")
+    if not isinstance(shared, dict):
+        failures.append(f"{label}: contractProvenance.shared must be an object")
+    else:
+        if not isinstance(shared.get("loaded"), bool):
+            failures.append(f"{label}: contractProvenance.shared.loaded must be boolean")
+        if shared.get("sourceAsset") != "shared/tmr-overlay-contract.json":
+            failures.append(f"{label}: contractProvenance.shared.sourceAsset is not the stable shared-contract asset")
+        if not isinstance(shared.get("contractVersion"), int):
+            failures.append(f"{label}: contractProvenance.shared.contractVersion must be integer")
+        if not isinstance(shared.get("settingsVersion"), int):
+            failures.append(f"{label}: contractProvenance.shared.settingsVersion must be integer")
+        source_hash = shared.get("sourceJsonSha256")
+        if shared.get("loaded") is True and not is_sha256(source_hash):
+            failures.append(f"{label}: loaded shared contract requires a 64-character sourceJsonSha256")
+        if not is_sha256(shared.get("resolvedContractSha256")):
+            failures.append(f"{label}: contractProvenance.shared.resolvedContractSha256 must be a 64-character SHA-256")
+        if shared.get("loaded") is False and not isinstance(shared.get("loadError"), str):
+            failures.append(f"{label}: unloaded shared contract requires a loadError")
+
+    geometry = provenance.get("geometry")
+    if not isinstance(geometry, dict):
+        failures.append(f"{label}: contractProvenance.geometry must be an object")
+        return
+    if geometry.get("sourceAsset") != "src/TmrOverlay.App/Overlays/BrowserSources/Assets/contracts/overlay-geometry.json":
+        failures.append(f"{label}: contractProvenance.geometry.sourceAsset is not the stable geometry asset")
+    if not is_sha256(geometry.get("runtimeContractSha256")):
+        failures.append(f"{label}: contractProvenance.geometry.runtimeContractSha256 must be a 64-character SHA-256")
+    source_hash = geometry.get("sourceJsonSha256")
+    if geometry.get("sourceError") is None and not is_sha256(source_hash):
+        failures.append(f"{label}: geometry source without sourceError requires a 64-character sourceJsonSha256")
+
+    browser_model = provenance.get("browserModel")
+    if not isinstance(browser_model, dict):
+        failures.append(f"{label}: contractProvenance.browserModel must be an object")
+    elif browser_model.get("version") != "browser-overlay-display-model/v1":
+        failures.append(f"{label}: contractProvenance.browserModel.version is not the supported browser model contract")
+
+
+def is_sha256(value: object) -> bool:
+    return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
 
 
 def validate_forensics_screenshot_row(

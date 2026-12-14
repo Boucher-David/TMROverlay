@@ -2,7 +2,10 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.Text.Json.Serialization;
 using System.Windows.Forms;
+using TmrOverlay.App.Overlays.Abstractions;
 using TmrOverlay.App.Overlays.BrowserSources;
+using TmrOverlay.App.Overlays.CarRadar;
+using TmrOverlay.App.Overlays.DesignV2;
 using TmrOverlay.App.Storage;
 using TmrOverlay.Core.Overlays;
 using TmrOverlay.Core.Settings;
@@ -64,6 +67,14 @@ internal sealed class LiveOverlayWindowCaptureStore
     {
         var capturedAtUtc = DateTimeOffset.UtcNow;
         var bounds = form?.Bounds ?? new Rectangle(settings.X, settings.Y, settings.Width, settings.Height);
+        var surfaceBounds = bounds;
+        var overlay = form as DesignV2LiveOverlayForm;
+        if (overlay is not null)
+        {
+            surfaceBounds.Width = overlay.DiagnosticSurfaceWidth;
+            surfaceBounds.Height = overlay.DiagnosticSurfaceHeight;
+        }
+
         var opacity = Math.Round(form?.Opacity ?? settings.Opacity, 3);
         var effectiveSettingsOverlayActive = settingsOverlayActive && settingsWindowVisible;
         var inputInterceptRiskReasons = InputInterceptRiskReasons(
@@ -84,7 +95,7 @@ internal sealed class LiveOverlayWindowCaptureStore
         }
 
         var currentScreenshotSignature = CaptureSignature(
-            bounds,
+            surfaceBounds,
             opacity,
             effectiveSettingsOverlayActive,
             implementation,
@@ -96,7 +107,7 @@ internal sealed class LiveOverlayWindowCaptureStore
             ? TryCaptureOverlay(
                 definition.Id,
                 form,
-                bounds,
+                surfaceBounds,
                 opacity,
                 actualVisible,
                 captureAllowedByTelemetryState,
@@ -163,7 +174,21 @@ internal sealed class LiveOverlayWindowCaptureStore
                 ScreenshotAgeSeconds: null,
                 ScreenshotError: _options.CaptureScreenshots ? screenshot.Error ?? previous?.ScreenshotError : null,
                 ScreenshotRepresentsCurrentState: screenshotRepresentsCurrentState,
-                ScreenshotSignature: screenshotSignature);
+                ScreenshotSignature: screenshotSignature)
+            {
+                SurfaceWidth = surfaceBounds.Width,
+                SurfaceHeight = surfaceBounds.Height,
+                ModelShouldRender = overlay?.DiagnosticShouldRender,
+                ModelStatus = overlay?.DiagnosticStatus,
+                ModelTelemetrySequence = overlay?.DiagnosticModelTelemetrySequence,
+                ModelSourceId = overlay?.DiagnosticModelSourceId,
+                ModelBuiltAtUtc = overlay?.DiagnosticModelBuiltAtUtc,
+                AppliedRegionWidth = overlay?.DiagnosticAppliedRegionWidth,
+                AppliedRegionHeight = overlay?.DiagnosticAppliedRegionHeight,
+                StandingsHeaderOnlyHeight = overlay?.DiagnosticStandingsHeaderOnlyHeight,
+                RadarPaint = overlay?.DiagnosticRadarPaint,
+                FadeTarget = (form as PersistentOverlayForm)?.LiveTelemetryFadeTarget
+            };
         }
     }
 
@@ -296,7 +321,7 @@ internal sealed class LiveOverlayWindowCaptureStore
                     graphics.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size, CopyPixelOperation.SourceCopy);
                 }
 
-                bitmap.Save(path, ImageFormat.Png);
+                SaveCrop(bitmap, path);
                 return new LiveOverlayCaptureAttempt(fileName, "screen", capturedAtUtc, null, signature);
             }
             catch (Exception exception)
@@ -381,7 +406,7 @@ internal sealed class LiveOverlayWindowCaptureStore
             using var bitmap = new Bitmap(size.Width, size.Height);
             form.DrawToBitmap(bitmap, new Rectangle(Point.Empty, size));
             ApplyTransparencyKeyForCapture(bitmap, form.TransparencyKey);
-            bitmap.Save(path, ImageFormat.Png);
+            SaveCrop(bitmap, path);
             return new LiveOverlayCaptureAttempt(fileName, "form-render-fallback", capturedAtUtc, screenCaptureError, signature);
         }
         catch (Exception exception)
@@ -390,6 +415,20 @@ internal sealed class LiveOverlayWindowCaptureStore
                 ? exception.Message
                 : $"{screenCaptureError}; fallback: {exception.Message}";
             return new LiveOverlayCaptureAttempt(null, null, null, error, signature);
+        }
+    }
+
+    private static void SaveCrop(Bitmap bitmap, string path)
+    {
+        var temporaryPath = path + ".tmp";
+        try
+        {
+            bitmap.Save(temporaryPath, ImageFormat.Png);
+            File.Move(temporaryPath, path, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(temporaryPath);
         }
     }
 
@@ -532,6 +571,32 @@ internal sealed record LiveOverlayWindowState(
     string? ScreenshotError,
     bool ScreenshotRepresentsCurrentState,
     [property: JsonIgnore]
-    string? ScreenshotSignature);
+    string? ScreenshotSignature)
+{
+    public int? SurfaceWidth { get; init; }
+
+    public int? SurfaceHeight { get; init; }
+
+    public bool? ModelShouldRender { get; init; }
+
+    public string? ModelStatus { get; init; }
+
+    public long? ModelTelemetrySequence { get; init; }
+
+    public string? ModelSourceId { get; init; }
+
+    public DateTimeOffset? ModelBuiltAtUtc { get; init; }
+
+    public int? AppliedRegionWidth { get; init; }
+
+    public int? AppliedRegionHeight { get; init; }
+
+    public int? StandingsHeaderOnlyHeight { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CarRadarPaintEvidence? RadarPaint { get; init; }
+
+    public double? FadeTarget { get; init; }
+}
 
 internal sealed record LiveOverlayCaptureFile(string SourcePath, string EntryName);

@@ -2,6 +2,8 @@ namespace TmrOverlay.App.Localhost;
 
 internal sealed class LocalhostOverlayState
 {
+    public PitWallCapture PitWall { get; } = new();
+
     private static readonly TimeSpan RecentRequestWindow = TimeSpan.FromSeconds(10);
     private const int MaximumRecentRequestSamples = 25;
 
@@ -66,6 +68,17 @@ internal sealed class LocalhostOverlayState
     {
         _options = options;
         _status = options.Enabled ? StatusNotStarted : StatusDisabled;
+    }
+
+    public string? ListeningPrefix
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _status == StatusListening ? _options.Prefix : null;
+            }
+        }
     }
 
     public void RecordDisabled()

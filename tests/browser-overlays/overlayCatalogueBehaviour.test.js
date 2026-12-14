@@ -4,7 +4,7 @@ import {
   browserOverlayPages,
   carRadarRenderModelFromState,
   freshLiveSnapshot
-} from './browserOverlayAssets.js';
+} from '../../tools/browser-review/overlay-assets.js';
 import {
   renderBrowserOverlay
 } from './browserOverlayTestHost.js';
@@ -44,6 +44,7 @@ describe('browser overlay catalogue behaviour', () => {
       'garage-cover',
       'input-state',
       'pit-service',
+      'pit-wall',
       'relative',
       'session-weather',
       'standings',
@@ -65,6 +66,7 @@ describe('browser overlay catalogue behaviour', () => {
       'gap-to-leader',
       'car-radar',
       'track-map',
+      'pit-wall',
       'garage-cover',
       'stream-chat'
     ];

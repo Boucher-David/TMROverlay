@@ -119,7 +119,6 @@ Every second, and whenever settings change, `OverlayManager`:
 3. For each driving overlay, checks:
    - Overlay enabled.
    - Allowed for current session kind.
-   - Special radar settings preview state.
 4. Shows or hides each overlay.
 
 Unknown session kind is allowed by default.
@@ -133,20 +132,13 @@ Session classification is string based:
 
 The settings UI only shows Practice, Qualifying, and Race. Toggling Practice applies to both Practice and Test-backed settings keys so Test sessions do not need a separate visible column.
 
-## Radar Settings Preview
-
-When the user selects the radar settings tab while the Settings window is active:
-
-1. `SettingsOverlayForm` reports the selected tab id.
-2. `OverlayManager` sees that the selected overlay id is `car-radar`.
-3. If the radar overlay is enabled, the radar overlay is forced visible even if filtered out by session rules.
-4. `CarRadarForm.SetSettingsPreviewVisible(true)` forces radar alpha to full so the user can see changes.
-
-When leaving the radar tab, hiding/deactivating Settings, or alt-tabbing back to the sim so Settings is no longer active, preview mode is turned off. If the radar overlay is disabled, selecting its settings tab does not override the `Visible` checkbox.
-
 ## Settings Tab Previews
 
-The Design V2 settings surface does not show static render-preview panels for ordinary overlay tabs. Those panels are hidden until a real preview renderer exists so they do not imply live overlay rendering where none is wired. Garage Cover keeps its image preview because that tab previews the actual configured localhost cover image. Radar keeps its native settings-preview behavior through the live overlay window rather than an embedded settings-tab render.
+Car Radar has an explicit Preview tab. It draws a synthetic two-car example inside Settings with the native Radar renderer. Browser review uses the same two-car fixture from its Radar route. Selecting the Car Radar tab opens its controls, and its Preview tab has no effect on desktop overlay visibility.
+
+Garage Cover previews the configured image within Settings. Session Preview in General remains the control for previewing desktop overlays with synthetic session telemetry.
+
+Desktop overlays change their topmost state without requesting activation. Settings activation updates window-order and input protection without starting or stopping a Radar window.
 
 ## Scale And Units
 
@@ -176,6 +168,8 @@ Settings option changes are queued briefly and coalesced before save/apply. This
 
 ## Diagnostics In Settings
 
+The Support tab is an app-level control plane rather than a driving overlay. Overlay Bridge is a separate first-class application settings tab, approved as a product platform surface; neither is a driving or OBS overlay.
+
 The Support tab:
 
 - Shows visible app version/build metadata at the top of the tab, followed by teammate-oriented diagnostic capture and diagnostics bundle actions.
@@ -187,6 +181,10 @@ The Support tab:
 - Shows release update status/actions in the Support tab: installed/portable state, current/latest version, last checked time, and last error.
 - Keeps local storage shortcuts together for logs, diagnostics, captures, and history without exposing advanced collection internals as normal teammate controls.
 - Reports the latest automatic end-of-session diagnostics bundle.
+
+**LAN Telemetry Debugging** opens a session-scoped Windows link for raw iRacing frames, interpreted telemetry, overlay display models, and live diagnostics. Enable it from Support and use **Copy** to open the full access link from another device on the home network. This also arms Enhanced iRacing Telemetry Capture. The checkbox resets on app restart. [LAN setup and raw evidence routes](live-debug-link.md)
+
+The Overlay Bridge settings tab is a read-only health surface. Until a transport is deliberately implemented, its deterministic default is `Unavailable` and `Disabled`; it does not start a listener, persist an enablement choice, pair teammates, handle credentials, or export/live-preview telemetry. It reserves only safe status labels for a later read-only, explicitly allowlisted multi-client transport: availability, enabled state, pairing/transport state, schema version/hash, connected paired-client count, latest-frame age, and last safe error. Browser-review evidence covers this unavailable state; the matching WinForms code path still requires a Windows screenshot run before release. Overlay Bridge has no localhost/OBS route because it is an application settings surface, not an OBS overlay.
 
 Diagnostics bundles include performance and UI-freeze-watch metadata for settings and flags validation. The freeze-watch summary pulls settings save/apply timings, settings-driven overlay form recreation counts, UI timer lateness, flags refresh/render timings, overlay window bounds/topmost/click-through state, and possible settings-window input interception risk from the rolling performance snapshot. Bundles also include `metadata/live-telemetry-synthesis.json`, `metadata/flags.json`, `metadata/stream-chat.json`, `metadata/browser-overlays.json`, `metadata/session-preview.json`, `metadata/shared-settings-contract.json`, `metadata/overlay-geometry-contract.json`, `metadata/window-z-order.json`, the shared contract/schema files, `live-overlays/manifest.json`, and `live-overlays/previews/manifest.json`. `metadata/overlay-geometry-contract.json` records the runtime geometry contract, parsed source JSON, and hashes used to compare real Windows settings/overlay geometry with CI evidence. `metadata/window-z-order.json` records the current foreground window, a bounded foreground-change history, and a top-to-bottom snapshot of desktop top-level windows with HWND, process, class/title, bounds, extended styles, and topmost state. Rolling live-window overlay crops are opt-in through `LiveOverlayWindowDiagnostics:CaptureScreenshots=true`, so support can compare expected overlay visibility with pixels captured from the desktop or the marked form-render fallback during an explicit diagnostic run. Deterministic preview PNGs are opt-in through `LiveOverlayWindowDiagnostics:CapturePreviewScreenshots=true`; when enabled, they render the native Design V2 overlays off-screen against the same session-preview fixtures, are capped by `MaxPreviewScreenshots`, and do not toggle the user's actual Show Preview state. The live telemetry synthesis, flags metadata, stream-chat metadata, browser catalog, session-preview metadata, shared contract metadata, shared geometry metadata, window z-order snapshot, live overlay manifest, and preview manifest record current focus/session context, official-position/progress coverage, overlay context gating, actual native renderer/body metadata, the full localhost route surface, recommended OBS source sizes, resolved settings defaults, preview guardrails, foreground/topmost state, provider/connection state, Design V2 token values, and shared geometry values so diagnostics can expose native/localhost parity drift after Design V2 changes.
 

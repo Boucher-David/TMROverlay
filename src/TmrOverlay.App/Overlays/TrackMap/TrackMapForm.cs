@@ -1,3 +1,4 @@
+using TmrOverlay.App.History;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -11,6 +12,7 @@ using TmrOverlay.Core.Overlays;
 using TmrOverlay.Core.Settings;
 using TmrOverlay.Core.Telemetry.Live;
 using TmrOverlay.Core.TrackMaps;
+using static TmrOverlay.App.Overlays.DesignV2.DesignV2RenderPrimitives;
 
 namespace TmrOverlay.App.Overlays.TrackMap;
 
@@ -42,13 +44,16 @@ internal sealed class TrackMapForm : PersistentOverlayForm
 
     private readonly ILiveTelemetrySource _liveTelemetrySource;
     private readonly TrackMapStore _trackMapStore;
+    private readonly PitRejoinProjectionQueryService? _pitRejoinQuery;
     private readonly ILogger<TrackMapForm> _logger;
     private readonly AppPerformanceState _performanceState;
     private readonly OverlaySettings _settings;
+    private readonly string _fontFamily;
     private readonly Action _saveSettings;
     private readonly System.Windows.Forms.Timer _refreshTimer;
     private LiveTelemetrySnapshot _latestSnapshot = LiveTelemetrySnapshot.Empty;
     private TrackMapOverlayViewModel _viewModel = TrackMapOverlayViewModel.Empty;
+    private TrackMapRenderModel? _alternateRenderModel;
     private TrackMapDocument? _trackMap;
     private string? _trackMapIdentityKey;
     private bool? _trackMapIncludeUserMaps;
@@ -65,16 +70,18 @@ internal sealed class TrackMapForm : PersistentOverlayForm
         AppPerformanceState performanceState,
         OverlaySettings settings,
         string fontFamily,
-        Action saveSettings)
+        Action saveSettings,
+        PitRejoinProjectionQueryService? pitRejoinQuery = null)
         : base(
             settings,
             saveSettings,
             TrackMapOverlayDefinition.Definition.DefaultWidth,
             TrackMapOverlayDefinition.Definition.DefaultHeight)
     {
-        _ = fontFamily;
+        _fontFamily = fontFamily;
         _liveTelemetrySource = liveTelemetrySource;
         _trackMapStore = trackMapStore;
+        _pitRejoinQuery = pitRejoinQuery;
         _logger = logger;
         _performanceState = performanceState;
         _settings = settings;
@@ -179,8 +186,15 @@ internal sealed class TrackMapForm : PersistentOverlayForm
             }
 
             var now = DateTimeOffset.UtcNow;
-            RefreshTrackMap(_latestSnapshot, now);
-            _viewModel = TrackMapOverlayViewModel.From(_latestSnapshot, now, _settings, _trackMap);
+            if (TrackMapModes.FromSettings(_settings) == TrackMapModes.Track)
+            {
+                RefreshTrackMap(_latestSnapshot, now);
+            }
+
+            _viewModel = TrackMapOverlayViewModel.From(_latestSnapshot, now, _settings, _trackMap, _pitRejoinQuery);
+            _alternateRenderModel = _viewModel.Mode == TrackMapModes.Track
+                ? null
+                : TrackMapRenderModel.FromViewModel(_viewModel);
             Invalidate();
             succeeded = true;
         }
@@ -227,23 +241,35 @@ internal sealed class TrackMapForm : PersistentOverlayForm
 
     private void DrawMap(Graphics graphics)
     {
+        if (_alternateRenderModel is { IsAvailable: true } model)
+        {
+            TrackMapNativeRenderer.Draw(graphics, ClientRectangle, model, (size, style) => CreateFont(_fontFamily, size, style));
+            return;
+        }
+
+        if (_alternateRenderModel is not null)
+        {
+            return;
+        }
+
         var drawBounds = DrawingBounds();
         if (drawBounds.Width <= 20f || drawBounds.Height <= 20f)
         {
             return;
         }
 
-        var markers = SmoothMarkers(_viewModel.Markers.Select(ToTrackMapMarker).ToArray());
+        var markers = SmoothMarkers(_viewModel.Markers.Select(marker => ToTrackMapMarker(marker, _viewModel.Penalties)).ToArray());
         using var interiorBrush = TrackInteriorBrush();
         var sectors = _viewModel.Sectors;
         var showSectorBoundaries = _viewModel.ShowSectorBoundaries;
+        var pitRejoin = _viewModel.IsAvailable ? _viewModel.PitRejoin : null;
         if (_viewModel.TrackMap?.RacingLine.Points is { Count: >= 3 })
         {
-            DrawGeneratedMap(graphics, drawBounds, _viewModel.TrackMap, markers, sectors, interiorBrush, showSectorBoundaries);
+            DrawGeneratedMap(graphics, drawBounds, _viewModel.TrackMap, markers, sectors, interiorBrush, showSectorBoundaries, pitRejoin);
             return;
         }
 
-        DrawCircleFallback(graphics, drawBounds, markers, sectors, interiorBrush, showSectorBoundaries);
+        DrawCircleFallback(graphics, drawBounds, markers, sectors, interiorBrush, showSectorBoundaries, pitRejoin);
     }
 
     private RectangleF DrawingBounds()
@@ -265,12 +291,13 @@ internal sealed class TrackMapForm : PersistentOverlayForm
         IReadOnlyList<TrackMapMarker> markers,
         IReadOnlyList<LiveTrackSectorSegment> sectors,
         Brush interiorBrush,
-        bool showSectorBoundaries)
+        bool showSectorBoundaries,
+        TrackMapPitRejoinProjection? pitRejoin)
     {
         var transform = TrackMapTransform.From(document, drawBounds);
         if (transform is null)
         {
-            DrawCircleFallback(graphics, drawBounds, markers, sectors, interiorBrush, showSectorBoundaries);
+            DrawCircleFallback(graphics, drawBounds, markers, sectors, interiorBrush, showSectorBoundaries, pitRejoin);
             return;
         }
 
@@ -318,6 +345,8 @@ internal sealed class TrackMapForm : PersistentOverlayForm
             graphics,
             markers,
             marker => PointOnGeometry(document.RacingLine, transform, marker.LapDistPct));
+        DrawPitRejoin(graphics, pitRejoin, progress =>
+            PointOnGeometry(document.RacingLine, transform, progress) ?? PointOnEllipse(drawBounds, progress));
     }
 
     private static void DrawCircleFallback(
@@ -326,7 +355,8 @@ internal sealed class TrackMapForm : PersistentOverlayForm
         IReadOnlyList<TrackMapMarker> markers,
         IReadOnlyList<LiveTrackSectorSegment> sectors,
         Brush interiorBrush,
-        bool showSectorBoundaries)
+        bool showSectorBoundaries,
+        TrackMapPitRejoinProjection? pitRejoin)
     {
         graphics.FillEllipse(interiorBrush, drawBounds);
         using (var haloPen = new Pen(TrackHaloColor, TrackHaloWidth)
@@ -354,6 +384,18 @@ internal sealed class TrackMapForm : PersistentOverlayForm
             graphics,
             markers,
             marker => PointOnEllipse(drawBounds, marker.LapDistPct));
+        DrawPitRejoin(graphics, pitRejoin, progress => PointOnEllipse(drawBounds, progress));
+    }
+
+    private static void DrawPitRejoin(Graphics graphics, TrackMapPitRejoinProjection? projection,
+        Func<double, PointF> position)
+    {
+        var model = TrackMapPitRejoinRenderModel.From(projection, progress =>
+        {
+            var point = position(progress);
+            return new TrackMapRenderPoint(point.X, point.Y);
+        });
+        TrackMapNativeRenderer.DrawPitRejoin(graphics, RectangleF.Empty, model);
     }
 
     private static void DrawGeometry(
@@ -667,6 +709,14 @@ internal sealed class TrackMapForm : PersistentOverlayForm
             {
                 DrawFocusPositionText(graphics, positionLabel, positionFont, markerRect);
             }
+
+            if (marker.Penalty is { } penalty)
+            {
+                var badge = TrackMapPenaltyBadge.BesideMarker(penalty, point.X, point.Y, radius);
+                TrackMapNativeRenderer.DrawPenaltyBadge(
+                    graphics, RectangleF.Empty, badge, 1f, 1f,
+                    (size, style) => CreateFont(OverlayTheme.DefaultFontFamily, size, style));
+            }
         }
     }
 
@@ -800,14 +850,17 @@ internal sealed class TrackMapForm : PersistentOverlayForm
         return NormalizeProgress(current + delta * Math.Clamp(alpha, 0d, 1d));
     }
 
-    private static TrackMapMarker ToTrackMapMarker(TrackMapOverlayMarker marker)
+    private static TrackMapMarker ToTrackMapMarker(
+        TrackMapOverlayMarker marker,
+        IReadOnlyDictionary<int, CarRaceControlPenalty>? penalties)
     {
         return new TrackMapMarker(
             marker.CarIdx,
             marker.LapDistPct,
             marker.IsFocus,
             MarkerColor(marker.ClassColorHex, marker.IsFocus, marker.IsPlayerFocus),
-            FormatPositionLabel(marker.Position));
+            FormatPositionLabel(marker.Position),
+            penalties?.GetValueOrDefault(marker.CarIdx));
     }
 
     private static string? FormatPositionLabel(int? position)
@@ -864,7 +917,8 @@ internal sealed class TrackMapForm : PersistentOverlayForm
         double LapDistPct,
         bool IsFocus,
         Color Color,
-        string? PositionLabel);
+        string? PositionLabel,
+        CarRaceControlPenalty? Penalty);
 
     private readonly record struct SectorBoundaryTick(PointF Start, PointF End);
 

@@ -14,11 +14,11 @@ from tools.analysis.benchmark_fuel_v2_observers import spotter_rows
 HORIZONS = (120, 300)
 
 
-def generate(directory):
+def generate(directory, seed_offset=0):
     with (directory / "opponent-observations.jsonl").open("w") as observations, (
         directory / "opponent-truth.jsonl"
     ).open("w") as outcomes:
-        for observation, truth in spotter_rows(opponents=True):
+        for observation, truth in spotter_rows(opponents=True, seed_offset=seed_offset):
             observations.write(json.dumps(observation, allow_nan=False) + "\n")
             outcomes.write(json.dumps(truth, allow_nan=False) + "\n")
 
@@ -258,10 +258,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("generate", "blind", "score"))
     parser.add_argument("directory", type=Path)
+    parser.add_argument("--seed-offset", type=int, default=0, help="Shift simulation seeds and identifiers for a fresh race draw")
     args = parser.parse_args()
+    if args.seed_offset < 0 or (args.seed_offset and args.action != "generate"):
+        parser.error("Use a nonnegative --seed-offset with generate")
     args.directory.mkdir(parents=True, exist_ok=True)
     if args.action == "generate":
-        generate(args.directory)
+        generate(args.directory, args.seed_offset)
     elif args.action == "blind":
         blind_pack(args.directory)
     else:

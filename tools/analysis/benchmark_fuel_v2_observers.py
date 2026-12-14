@@ -35,13 +35,14 @@ def yellow_laps(rng, distance, oval):
     return yellows
 
 
-def spotter_rows(*, opponents=False):
+def spotter_rows(*, opponents=False, seed_offset=0):
+    batch = f"{seed_offset}-" if seed_offset else ""
     for index in range(1024):
-        rng = random.Random(733002 + index)
+        rng = random.Random(733002 + index + seed_offset)
         group = ("road", "oval", "endurance-short-fill", "grip-shift")[index % 4]
         distance = (48, 96, 180, 360, 540, 900)[index // 4 % 6]
         oval = group == "oval"
-        race = f"race-{index // 2:04}"
+        race = f"race-{batch}{index // 2:04}"
         entry = f"car-{index % 2}"
         capacity = rng.uniform(60, 105)
         base = rng.uniform(2.6, 3.8)
@@ -69,7 +70,7 @@ def spotter_rows(*, opponents=False):
         checkpoint = None
         local_burn = []
         timeline = []
-        clock_rng = random.Random(853499 + index)
+        clock_rng = random.Random(853499 + index + seed_offset)
         terminal_lap = distance // 2 + 1 if opponents and index % 31 == 0 else distance
         cut_lap = min(terminal_lap - 1, distance * 3 // 4) if opponents and index % 23 == 0 else None
         lap_seconds = clock_rng.uniform(37, 53) if oval else clock_rng.uniform(70, 115)
@@ -144,7 +145,7 @@ def spotter_rows(*, opponents=False):
                     continue
                 next_entry = bisect_right(entry_laps, lap)
                 following = entries[next_entry] if next_entry < len(entries) else None
-                row_id = f"{index:04}-{lap:04}-opponent"
+                row_id = f"{batch}{index:04}-{lap:04}-opponent"
                 evidence = dict(raceId=race, entryId=entry, progress=observable, effectiveCapacityLiters=capacity,
                                 continuousProgress=(lap + index) % 39 != 0, watchedFromGrid=not late_join,
                                 historyMatchesCarLayoutBuildAndRules=history_matches, history=history if history_matches else [],
@@ -161,7 +162,7 @@ def spotter_rows(*, opponents=False):
                     continue
                 if mode == "split" and index % 29 == 0 and anchor is not None:
                     anchor = anchor | {"entryId": "different-entry"}
-                row_id = f"{index:04}-{lap:04}-{mode}"
+                row_id = f"{batch}{index:04}-{lap:04}-{mode}"
                 evidence = dict(raceId=race, entryId=entry, progress=observable, effectiveCapacityLiters=capacity,
                                 continuousProgress=(lap + index) % 39 != 0, watchedFromGrid=not late_join,
                                 historyMatchesCarLayoutBuildAndRules=history_matches, history=history if history_matches else [],

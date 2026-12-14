@@ -1205,6 +1205,8 @@ internal sealed class RawCaptureTelemetrySampleBuilder
                 continue;
             }
 
+            var lastLap = reader.ReadNullableDoubleArrayElement("CarIdxLastLapTime", carIdx);
+            var bestLap = reader.ReadNullableDoubleArrayElement("CarIdxBestLapTime", carIdx);
             cars.Add(new HistoricalCarProximity(
                 CarIdx: carIdx,
                 LapCompleted: hasLapProgress ? lapCompleted!.Value : -1,
@@ -1217,7 +1219,9 @@ internal sealed class RawCaptureTelemetrySampleBuilder
                 TrackSurface: trackSurface,
                 OnPitRoad: reader.ReadBooleanArrayElement("CarIdxOnPitRoad", carIdx),
                 TireCompound: reader.ReadInt32ArrayElement("CarIdxTireCompound", carIdx),
-                SessionFlags: reader.ReadInt32ArrayElement("CarIdxSessionFlags", carIdx)));
+                SessionFlags: reader.ReadInt32ArrayElement("CarIdxSessionFlags", carIdx),
+                LastLapTimeSeconds: IsPositiveFinite(lastLap) ? lastLap : null,
+                BestLapTimeSeconds: IsPositiveFinite(bestLap) ? bestLap : null));
         }
 
         return cars;

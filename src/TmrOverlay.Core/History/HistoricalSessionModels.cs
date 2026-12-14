@@ -818,7 +818,9 @@ internal sealed record HistoricalCarProximity(
     int? TrackSurface,
     bool? OnPitRoad,
     int? TireCompound = null,
-    int? SessionFlags = null);
+    int? SessionFlags = null,
+    double? LastLapTimeSeconds = null,
+    double? BestLapTimeSeconds = null);
 
 internal sealed record HistoricalTireConditionSnapshot(
     HistoricalTireCornerCondition? LeftFront,

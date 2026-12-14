@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using TmrOverlay.App.Replay;
 using TmrOverlay.App.Telemetry;
+using TmrOverlay.Core.Telemetry.Live;
 using Xunit;
 
 namespace TmrOverlay.App.Tests.Replay;
@@ -141,6 +142,13 @@ public sealed class RawCaptureTelemetrySampleBuilderTests
         frame.WriteIntArray("CarIdxTrackSurface", expandedCarIdx, 3);
         frame.WriteIntArray("CarIdxPosition", expandedCarIdx, 1);
         frame.WriteIntArray("CarIdxClassPosition", expandedCarIdx, 1);
+        const int opponentCarIdx = expandedCarIdx - 1;
+        WriteSpatialCar(frame, opponentCarIdx, carClass: 4098, lapDistPct: 0.2d);
+        frame.WriteIntArray("CarIdxLapCompleted", opponentCarIdx, 7);
+        frame.WriteIntArray("CarIdxPosition", opponentCarIdx, 2);
+        frame.WriteIntArray("CarIdxClassPosition", opponentCarIdx, 2);
+        frame.WriteDoubleArray("CarIdxLastLapTime", opponentCarIdx, 56.6348d);
+        frame.WriteDoubleArray("CarIdxBestLapTime", opponentCarIdx, 56.337d);
 
         var sample = new RawCaptureTelemetrySampleBuilder(frame.Schema).Build(new TelemetryFrameEnvelope(
             CapturedAtUtc: DateTimeOffset.UtcNow,
@@ -153,6 +161,13 @@ public sealed class RawCaptureTelemetrySampleBuilderTests
         Assert.Equal(expandedCarIdx, sample.FocusCarIdx);
         Assert.Equal(expandedCarIdx, sample.LeaderCarIdx);
         Assert.Contains(sample.AllCars ?? [], car => car.CarIdx == expandedCarIdx);
+        var opponent = Assert.Single(sample.AllCars!, car => car.CarIdx == opponentCarIdx);
+        Assert.Equal(56.6348d, opponent.LastLapTimeSeconds);
+        Assert.Equal(56.337d, opponent.BestLapTimeSeconds);
+        var models = (LiveTelemetrySnapshot.Empty with { LatestSample = sample }).CompleteModels();
+        var opponentTiming = Assert.Single(models.Timing.OverallRows, car => car.CarIdx == opponentCarIdx);
+        Assert.Equal(56.6348d, opponentTiming.LastLapTimeSeconds);
+        Assert.Equal(56.337d, opponentTiming.BestLapTimeSeconds);
     }
 
     private static void WriteSpatialCar(RawFrame frame, int carIdx, int carClass, double lapDistPct)

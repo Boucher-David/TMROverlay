@@ -285,6 +285,12 @@ The leader baseline is a role. The old leader's car can continue as a normal tra
 
 ## Source And Status Text
 
+The **Last** signal uses the completed-lap time for the focus and comparison
+cars in the shared live timing model. Live collection and raw replay carry
+`CarIdxLastLapTime` and `CarIdxBestLapTime` for the full timing roster. A
+missing or invalid lap stays unavailable. The 5L and 10L signals need that
+many observed completed laps after joining or changing the focal car.
+
 When gap data exists:
 
 - Status shows focused-car class position and class leader gap.

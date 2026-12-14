@@ -912,14 +912,17 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
         };
     }
 
-    private static double? ReadDoubleArrayElement(IRacingSDK sdk, string variableName, int index)
+    private static double? ReadDoubleArrayElement(IRacingSDK sdk, string variableName, int index) =>
+        index < 0 ? null : ReadDoubleArrayElement(sdk.GetData(variableName), index);
+
+    private static double? ReadDoubleArrayElement(object? array, int index)
     {
         if (index < 0)
         {
             return null;
         }
 
-        return sdk.GetData(variableName) switch
+        return array switch
         {
             double[] values when index < values.Length => values[index],
             float[] values when index < values.Length => values[index],
@@ -1180,6 +1183,8 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
     private static IReadOnlyList<HistoricalCarProximity> ReadAllTimingCars(IRacingSDK sdk, int carIdxSlotCount)
     {
         var cars = new List<HistoricalCarProximity>();
+        var lastLapTimes = sdk.GetData("CarIdxLastLapTime");
+        var bestLapTimes = sdk.GetData("CarIdxBestLapTime");
         for (var carIdx = 0; carIdx < carIdxSlotCount; carIdx++)
         {
             var lapCompleted = ReadInt32ArrayElement(sdk, "CarIdxLapCompleted", carIdx);
@@ -1196,6 +1201,8 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                 continue;
             }
 
+            var lastLap = ReadDoubleArrayElement(lastLapTimes, carIdx);
+            var bestLap = ReadDoubleArrayElement(bestLapTimes, carIdx);
             cars.Add(new HistoricalCarProximity(
                 CarIdx: carIdx,
                 LapCompleted: hasLapProgress ? lapCompleted!.Value : -1,
@@ -1208,7 +1215,9 @@ internal sealed class TelemetryCaptureHostedService : IHostedService
                 TrackSurface: trackSurface,
                 OnPitRoad: ReadBooleanArrayElement(sdk, "CarIdxOnPitRoad", carIdx),
                 TireCompound: ReadInt32ArrayElement(sdk, "CarIdxTireCompound", carIdx),
-                SessionFlags: ReadInt32ArrayElement(sdk, "CarIdxSessionFlags", carIdx)));
+                SessionFlags: ReadInt32ArrayElement(sdk, "CarIdxSessionFlags", carIdx),
+                LastLapTimeSeconds: IsPositiveFinite(lastLap) ? lastLap : null,
+                BestLapTimeSeconds: IsPositiveFinite(bestLap) ? bestLap : null));
         }
 
         return cars;

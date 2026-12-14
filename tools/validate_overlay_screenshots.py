@@ -5844,7 +5844,8 @@ def validate_settings_region_manifest(path: str, values: dict[str, object], fail
     if tab in (None, "general", "support", "overlay-bridge"):
         return
 
-    expected_region = normalize_manifest_region(values.get("region"))
+    # Pit Wall's general.png is a top-level workspace without region tabs.
+    expected_region = "" if tab == "pit-wall" else normalize_manifest_region(values.get("region"))
     actual_region = normalize_manifest_region(values.get("activeRegion"))
     if actual_region != expected_region:
         failures.append(

@@ -9,19 +9,23 @@ internal sealed class LiveRaceProjectionTracker
     internal static readonly TimeSpan MaximumRollingWindow = TimeSpan.FromMinutes(20);
     private const int MaximumRollingLapCount = 8;
 
-    private readonly PaceWindow _overallLeaderPace = new("rolling overall leader pace");
+    private readonly Dictionary<int, PaceWindow> _overallPaceByCar = [];
     private readonly PaceWindow _referenceClassPace = new("rolling class leader pace");
     private readonly PaceWindow _teamPace = new("rolling team pace");
     private bool _paceTransitionActive;
     private bool _wasYellow;
+    private bool? _wetPaceContext;
+    private bool _weatherPaceReset;
 
     public void Reset()
     {
-        _overallLeaderPace.Reset();
+        _overallPaceByCar.Clear();
         _referenceClassPace.Reset();
         _teamPace.Reset();
         _paceTransitionActive = false;
         _wasYellow = false;
+        _wetPaceContext = null;
+        _weatherPaceReset = false;
     }
 
     public LiveRaceProjectionModel Update(
@@ -40,25 +44,20 @@ internal sealed class LiveRaceProjectionTracker
         var raceProgress = models.RaceProgress;
         var yellow = LiveRaceControlFlags.HasYellowFamily(sample.SessionFlags);
         var globalExclusion = sample.SessionState is { } state && state != 4 || yellow;
+        UpdateWetPaceContext(sample.TrackWetness);
         if (yellow && !_wasYellow)
         {
-            _overallLeaderPace.MarkExistingLapsExcluded();
+            foreach (var contender in _overallPaceByCar.Values)
+            {
+                contender.MarkExistingLapsExcluded();
+            }
             _referenceClassPace.MarkExistingLapsExcluded();
             _teamPace.MarkExistingLapsExcluded();
         }
 
         _wasYellow = yellow;
 
-        var acceptedLeaderLap = _overallLeaderPace.Update(
-            timestamp,
-            new PaceObservation(
-                sample.LeaderCarIdx,
-                sample.LeaderLapCompleted,
-                sample.LeaderLapDistPct,
-                sample.LeaderLastLapTimeSeconds,
-                sample.LeaderBestLapTimeSeconds,
-                OnPitRoad: false),
-            globalExclusion);
+        var (overallLeaderPace, acceptedLeaderLap) = TrackOverallPace(sample, globalExclusion);
 
         _referenceClassPace.Update(
             timestamp,
@@ -90,15 +89,19 @@ internal sealed class LiveRaceProjectionTracker
                 || (_paceTransitionActive && !acceptedLeaderLap));
         var paceTransition = _paceTransitionActive
             || (running && LiveRaceControlFlags.HasFullCoursePaceTransition(sample.SessionFlags));
-        return BuildProjection(context, models, paceTransition);
+        var provisional = overallLeaderPace.Value is not { } leaderLap
+            || overallLeaderPace.SampleCount < MinimumRollingLapCount
+            || overallLeaderPace.LastSampleUtc is not { } observed
+            || (timestamp - observed).TotalSeconds > 2.5d * leaderLap;
+        return BuildProjection(context, models, paceTransition, overallLeaderPace, sample.LeaderCarIdx, provisional);
     }
 
     private LiveRaceProjectionModel BuildProjection(
-        HistoricalSessionContext context, LiveRaceModels models, bool paceTransitionActive)
+        HistoricalSessionContext context, LiveRaceModels models, bool paceTransitionActive,
+        PaceSelection overallLeaderPace, int? overallLeaderCarIdx, bool provisional)
     {
         var session = models.Session;
         var raceProgress = models.RaceProgress;
-        var overallLeaderPace = _overallLeaderPace.Selection();
         var referenceClassPace = _referenceClassPace.Selection();
         var teamPace = _teamPace.Selection();
         var lapBudgetPace = overallLeaderPace.Value ?? (paceTransitionActive ? null : raceProgress.RacePaceSeconds);
@@ -116,7 +119,8 @@ internal sealed class LiveRaceProjectionTracker
             new LiveRaceLapBudgetOptions(PaceContaminated: paceTransitionActive,
                 CleanRacePaceSeconds: overallLeaderPace.Value,
                 StrategyPaceSeconds: teamPace.Value ?? (paceTransitionActive ? null : raceProgress.StrategyLapTimeSeconds),
-                StrategyPaceSource: teamPace.Value is not null ? teamPace.Source : raceProgress.StrategyLapTimeSource));
+                StrategyPaceSource: teamPace.Value is not null ? teamPace.Source : raceProgress.StrategyLapTimeSource,
+                LeaderPaceProvisional: provisional));
         var finishLap = EstimateFinishLap(context, session, raceProgress, lapBudgetPace, lapEstimate.LapsRemaining);
         var classProjections = BuildClassProjections(
             context,
@@ -176,8 +180,89 @@ internal sealed class LiveRaceProjectionTracker
             ClassProjections: classProjections,
             MissingSignals: missing)
         {
-            PaceTransitionActive = paceTransitionActive
+            PaceTransitionActive = paceTransitionActive,
+            OverallLeaderPaceCarIdx = overallLeaderCarIdx,
+            OverallLeaderPaceSampleCount = overallLeaderPace.SampleCount,
+            OverallLeaderPaceObservedAtUtc = overallLeaderPace.LastSampleUtc,
+            OverallLeaderPaceIsProvisional = provisional
         };
+    }
+
+    private void UpdateWetPaceContext(int wetness)
+    {
+        if (wetness is < 1 or > 7)
+        {
+            return;
+        }
+
+        var wet = wetness >= 2;
+        if (_wetPaceContext is { } previous && previous != wet)
+        {
+            foreach (var contender in _overallPaceByCar.Values)
+            {
+                contender.ClearForConditionChange();
+            }
+
+            _referenceClassPace.ClearForConditionChange();
+            _teamPace.ClearForConditionChange();
+            _weatherPaceReset = true;
+        }
+
+        _wetPaceContext = wet;
+    }
+
+    private (PaceSelection Selection, bool AcceptedLap) TrackOverallPace(
+        HistoricalTelemetrySample sample, bool globalExclusion)
+    {
+        var now = sample.CapturedAtUtc;
+        HistoricalCarProximity? activeLeader = null;
+        if (sample.AllCars is { } cars)
+        {
+            foreach (var car in cars)
+            {
+                if (car.CarIdx == sample.LeaderCarIdx)
+                {
+                    activeLeader = car;
+                }
+                else if (car.Position is > 0 and <= 4)
+                {
+                    // Warm nearby successors from observed scoring crossings.
+                    OverallPace(car.CarIdx).Update(now, new PaceObservation(car.CarIdx,
+                        car.LapCompleted, car.LapDistPct, null, null, car.OnPitRoad != false), globalExclusion);
+                }
+            }
+        }
+
+        if (sample.LeaderCarIdx is not { } leader || leader < 0)
+        {
+            return (PaceSelection.Unavailable, false);
+        }
+
+        var window = OverallPace(leader);
+        var onPitRoad = activeLeader?.OnPitRoad == true;
+        var accepted = window.Update(now, new PaceObservation(leader, sample.LeaderLapCompleted,
+            sample.LeaderLapDistPct, sample.LeaderLastLapTimeSeconds, sample.LeaderBestLapTimeSeconds,
+            onPitRoad), globalExclusion);
+        var selected = window.Selection(allowProvisional: true);
+        if (selected.Value is null && !_weatherPaceReset && !_paceTransitionActive && !globalExclusion && !onPitRoad
+            && LiveRaceProgressProjector.ValidLapTime(sample.LeaderLastLapTimeSeconds) is { } last
+            && !PaceWindow.IsObviousNonCleanLap(last, sample.LeaderBestLapTimeSeconds))
+        {
+            selected = new PaceSelection(last, "overall leader own last lap (provisional)", 0.35d);
+        }
+
+        return (selected, accepted);
+    }
+
+    private PaceWindow OverallPace(int carIdx)
+    {
+        if (!_overallPaceByCar.TryGetValue(carIdx, out var window))
+        {
+            window = new PaceWindow("rolling overall leader pace", useObservedCrossings: true);
+            _overallPaceByCar.Add(carIdx, window);
+        }
+
+        return window;
     }
 
     private IEnumerable<LiveClassRaceProjection> BuildClassProjections(
@@ -417,19 +502,28 @@ internal sealed class LiveRaceProjectionTracker
 
     private sealed class PaceWindow
     {
+        private const double MaximumCrossingGapSeconds = 2d;
         private readonly string _sourcePrefix;
+        private readonly bool _useObservedCrossings;
         private readonly Dictionary<int, PaceCarState> _states = [];
         private readonly List<PaceLapSample> _samples = [];
 
-        public PaceWindow(string sourcePrefix)
+        public PaceWindow(string sourcePrefix, bool useObservedCrossings = false)
         {
             _sourcePrefix = sourcePrefix;
+            _useObservedCrossings = useObservedCrossings;
         }
 
         public void Reset()
         {
             _states.Clear();
             _samples.Clear();
+        }
+
+        public void ClearForConditionChange()
+        {
+            _samples.Clear();
+            MarkExistingLapsExcluded();
         }
 
         public void MarkExistingLapsExcluded()
@@ -442,9 +536,10 @@ internal sealed class LiveRaceProjectionTracker
 
         public bool Update(DateTimeOffset timestampUtc, PaceObservation observation, bool globalExclusion)
         {
+            Prune(timestampUtc);
             if (observation.CarIdx is not { } carIdx
                 || observation.LapCompleted is not { } lapCompleted
-                || observation.LapDistPct is not { } lapDistPct
+                || observation.LapDistPct is not { } lapDistPct || lapDistPct is not (>= 0d and <= 1d)
                 || lapCompleted < 0)
             {
                 return false;
@@ -452,36 +547,44 @@ internal sealed class LiveRaceProjectionTracker
 
             var excludedNow = globalExclusion || observation.OnPitRoad;
             var accepted = false;
+            DateTimeOffset? crossing = null;
             if (_states.TryGetValue(carIdx, out var previous))
             {
                 var completedLaps = lapCompleted - previous.LapCompleted;
                 if (completedLaps == 1 && previous.LapDistPct >= 0.70d && lapDistPct <= 0.30d)
                 {
-                    accepted = TryAddLap(
-                        observation.LastLapTimeSeconds,
-                        observation.BestLapTimeSeconds,
-                        timestampUtc,
-                        previous.LapHadExcludedCondition || excludedNow);
-                }
-                else if (completedLaps < 0 || completedLaps > 1)
-                {
-                    _states[carIdx] = new PaceCarState(lapCompleted, lapDistPct, excludedNow);
-                    Prune(timestampUtc);
-                    return false;
-                }
+                    var tickSeconds = (timestampUtc - previous.CapturedAtUtc).TotalSeconds;
+                    if (_useObservedCrossings && tickSeconds is > 0d and <= MaximumCrossingGapSeconds)
+                    {
+                        var fractionToLine = (1d - previous.LapDistPct) / (1d - previous.LapDistPct + lapDistPct);
+                        if (double.IsFinite(fractionToLine))
+                        {
+                            crossing = previous.CapturedAtUtc.AddSeconds(tickSeconds * fractionToLine);
+                        }
+                    }
 
-                excludedNow = excludedNow
-                    || (completedLaps == 0 && previous.LapHadExcludedCondition);
+                    var measured = crossing is { } current && previous.CrossingAtUtc is { } last
+                        ? (current - last).TotalSeconds : (double?)null;
+                    accepted = TryAddLap(observation.LastLapTimeSeconds ?? measured,
+                        observation.BestLapTimeSeconds, timestampUtc, previous.LapHadExcludedCondition || excludedNow);
+                }
+                else if (completedLaps == 0)
+                {
+                    crossing = previous.CrossingAtUtc;
+                    var gap = (timestampUtc - previous.CapturedAtUtc).TotalSeconds;
+                    excludedNow |= previous.LapHadExcludedCondition
+                        || (_useObservedCrossings && observation.LastLapTimeSeconds is null
+                            && (gap > MaximumCrossingGapSeconds || gap < 0d));
+                }
             }
 
-            _states[carIdx] = new PaceCarState(lapCompleted, lapDistPct, excludedNow);
-            Prune(timestampUtc);
+            _states[carIdx] = new PaceCarState(lapCompleted, lapDistPct, excludedNow, timestampUtc, crossing);
             return accepted;
         }
 
-        public PaceSelection Selection()
+        public PaceSelection Selection(bool allowProvisional = false)
         {
-            if (_samples.Count < MinimumRollingLapCount)
+            if (_samples.Count == 0 || (!allowProvisional && _samples.Count < MinimumRollingLapCount))
             {
                 return PaceSelection.Unavailable;
             }
@@ -497,7 +600,7 @@ internal sealed class LiveRaceProjectionTracker
             return new PaceSelection(
                 pace,
                 $"{_sourcePrefix} ({_samples.Count} clean laps)",
-                confidence);
+                confidence, _samples.Count, _samples[^1].TimestampUtc);
         }
 
         private bool TryAddLap(double? seconds, double? bestLapSeconds, DateTimeOffset timestampUtc, bool excluded)
@@ -518,10 +621,15 @@ internal sealed class LiveRaceProjectionTracker
             }
 
             _samples.Add(new PaceLapSample(lapSeconds, timestampUtc));
+            if (_samples.Count > MaximumRollingLapCount)
+            {
+                _samples.RemoveAt(0);
+            }
+
             return true;
         }
 
-        private static bool IsObviousNonCleanLap(double seconds, double? bestLapSeconds)
+        public static bool IsObviousNonCleanLap(double seconds, double? bestLapSeconds)
         {
             return LiveRaceProgressProjector.ValidLapTime(bestLapSeconds) is { } best
                 && (seconds > best * 1.20d || seconds < best * 0.82d);
@@ -544,10 +652,6 @@ internal sealed class LiveRaceProjectionTracker
         private void Prune(DateTimeOffset timestampUtc)
         {
             _samples.RemoveAll(sample => timestampUtc - sample.TimestampUtc > MaximumRollingWindow);
-            while (_samples.Count > MaximumRollingLapCount)
-            {
-                _samples.RemoveAt(0);
-            }
         }
     }
 
@@ -562,7 +666,9 @@ internal sealed class LiveRaceProjectionTracker
     private readonly record struct PaceCarState(
         int LapCompleted,
         double LapDistPct,
-        bool LapHadExcludedCondition);
+        bool LapHadExcludedCondition,
+        DateTimeOffset CapturedAtUtc,
+        DateTimeOffset? CrossingAtUtc);
 
     private readonly record struct PaceLapSample(
         double Seconds,
@@ -571,7 +677,9 @@ internal sealed class LiveRaceProjectionTracker
     private readonly record struct PaceSelection(
         double? Value,
         string Source,
-        double Confidence)
+        double Confidence,
+        int SampleCount = 0,
+        DateTimeOffset? LastSampleUtc = null)
     {
         public static PaceSelection Unavailable { get; } = new(null, "unavailable", 0d);
     }

@@ -178,6 +178,8 @@ const nonHappyPathOverlayVariants = [
   { overlayId: 'gap-to-leader', slug: 'trend-off', query: 'fixture=gap-trend-off' },
   { overlayId: 'gap-to-leader', slug: 'graph-off', query: 'fixture=gap-graph-off' },
   { overlayId: 'track-map', slug: 'track-penalties', query: 'fixture=track-map-track-penalties' },
+  { overlayId: 'track-map', slug: 'track-pit-rejoin', query: 'fixture=track-map-track-pit-rejoin' },
+  { overlayId: 'track-map', slug: 'track-pit-rejoin-missing', query: 'fixture=track-map-track-pit-rejoin-missing' },
   { overlayId: 'track-map', slug: 'rings-penalties', query: 'fixture=track-map-rings-penalties' },
   { overlayId: 'track-map', slug: 'rows-penalties', query: 'fixture=track-map-rows-penalties' },
   { overlayId: 'track-map', slug: 'track-penalties-missing', query: 'fixture=track-map-track-penalties-missing' },
@@ -320,6 +322,7 @@ function screenshotRoutes(surface) {
       settingsRoute(settingsAppScreenshotPath('update-failed'), '/review/app?update=failed', { tab: 'general', region: 'general', updateStatus: 'failed' }),
       settingsRoute(settingsTabScreenshotPath('support', 'diagnostics'), '/review/app?tab=support', { tab: 'support', region: 'general' }),
       settingsRoute(settingsTabScreenshotPath('support'), '/review/app?tab=support', { tab: 'support', region: 'general', pathAlias: 'windows-settings-support' }),
+      settingsRoute(settingsTabScreenshotPath('pit-wall'), '/review/app?tab=pit-wall', { tab: 'pit-wall', region: 'general' }),
       settingsRoute(settingsTabScreenshotPath('overlay-bridge'), '/review/app?tab=overlay-bridge', { tab: 'overlay-bridge', region: 'general', comparisonMode: 'browser-review-settings-vs-native-code-path', comparisonLimit: 'Windows-native screenshot requires a Windows run' }),
       settingsRoute(settingsTabScreenshotPath('input-state'), '/review/app?tab=input-state', { tab: 'input-state', overlayId: 'input-state', region: 'general', pathAlias: 'windows-settings-inputs' }),
       settingsRoute(settingsTabScreenshotPath('input-state', 'content'), '/review/app?tab=input-state&region=content', { tab: 'input-state', overlayId: 'input-state', region: 'content', pathAlias: 'windows-settings-inputs-content' }),
@@ -2788,7 +2791,7 @@ function trackMapVectorEvidence(renderModel, layout) {
     || findElementBounds(layout, 'content');
   const scale = vectorScale(target, sourceWidth, sourceHeight);
   const strokeScale = vectorStrokeScale(scale);
-  const primitives = (Array.isArray(renderModel.primitives) ? renderModel.primitives : [])
+  const primitives = [...(renderModel.primitives || []), ...(renderModel.pitRejoin?.primitives || [])]
     .map((primitive, index) => vectorPrimitiveEvidence(primitive, index, scale));
   const items = (Array.isArray(renderModel.markers) ? renderModel.markers : [])
     .map((marker, index) => trackMapMarkerEvidence(marker, index, scale));
@@ -2812,6 +2815,7 @@ function trackMapVectorEvidence(renderModel, layout) {
     width: numberOrNull(renderModel.width),
     height: numberOrNull(renderModel.height),
     mapKind: stringOrNull(renderModel.mapKind),
+    pitRejoin: renderModel.pitRejoin?.evidence || null,
     isAvailable: booleanOrNull(renderModel.isAvailable),
     targetBounds: target || null,
     scaleX: scale?.scaleX || null,

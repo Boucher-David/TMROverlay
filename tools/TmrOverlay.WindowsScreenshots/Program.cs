@@ -24,6 +24,7 @@ using TmrOverlay.App.Overlays.GarageCover;
 using TmrOverlay.App.Overlays.GapToLeader;
 using TmrOverlay.App.Overlays.InputState;
 using TmrOverlay.App.Overlays.PitService;
+using TmrOverlay.App.Overlays.PitWall;
 using TmrOverlay.App.Overlays.Relative;
 using TmrOverlay.App.Overlays.SessionWeather;
 using TmrOverlay.App.Overlays.SettingsPanel;
@@ -530,6 +531,12 @@ internal static class Program
                 "Settings - General - Update Failed",
                 () => CreateSettingsForm("General", releaseUpdateSnapshot: ReviewReleaseUpdateSnapshot(ReleaseUpdateStatus.Failed)),
                 metadata: SettingsMetadata(null, "general", null) with { Status = "failed" }),
+            RenderForm(
+                outputRoot,
+                "settings-pit-wall",
+                "Settings - Pit Wall",
+                () => CreateSettingsForm("Pit Wall"),
+                metadata: SettingsMetadata(null, "general", null, "pit-wall")),
             RenderForm(
                 outputRoot,
                 "settings-overlay-bridge",
@@ -1174,6 +1181,8 @@ internal static class Program
             new NativeOverlayVariantSpec(GapToLeaderOverlayDefinition.Definition.Id, "trend-off", "Trend Off"),
             new NativeOverlayVariantSpec(GapToLeaderOverlayDefinition.Definition.Id, "graph-off", "Graph Off"),
             new NativeOverlayVariantSpec(TrackMapOverlayDefinition.Definition.Id, "track-penalties", "Track Penalties"),
+            new NativeOverlayVariantSpec(TrackMapOverlayDefinition.Definition.Id, "track-pit-rejoin", "Track Pit Rejoin"),
+            new NativeOverlayVariantSpec(TrackMapOverlayDefinition.Definition.Id, "track-pit-rejoin-missing", "Track Pit Rejoin Without Evidence"),
             new NativeOverlayVariantSpec(TrackMapOverlayDefinition.Definition.Id, "rings-penalties", "Rings Penalties"),
             new NativeOverlayVariantSpec(TrackMapOverlayDefinition.Definition.Id, "rows-penalties", "Rows Penalties"),
             new NativeOverlayVariantSpec(TrackMapOverlayDefinition.Definition.Id, "track-penalties-missing", "Track Penalties Missing"),
@@ -1577,6 +1586,8 @@ internal static class Program
             return slug switch
             {
                 "track-penalties" => ReviewTrackMapModel(includePenalty: true),
+                "track-pit-rejoin" => ReviewTrackMapModel(includeGeneratedMap: false, pitRejoin: ReviewPitRejoin()),
+                "track-pit-rejoin-missing" => ReviewTrackMapModel(includeGeneratedMap: false),
                 "track-penalties-missing" => ReviewTrackMapModel(),
                 "rings-penalties" => ReviewTrackMapLapGroupsModel(TrackMapModes.Rings, "populated", includePenalty: true),
                 "rows-penalties" => ReviewTrackMapLapGroupsModel(TrackMapModes.Rows, "populated", includePenalty: true),
@@ -2259,7 +2270,17 @@ internal static class Program
             ShowFooter: false);
     }
 
-    private static DesignV2OverlayModel ReviewTrackMapModel(bool includeMarkers = true, bool includeGeneratedMap = true, bool includePenalty = false)
+    private static TrackMapPitRejoinProjection ReviewPitRejoin()
+    {
+        var path = Path.Combine(FindRepositoryRoot(), "fixtures", "screenshot-scenarios", "track-map-pit-rejoin.json");
+        using var fixture = JsonDocument.Parse(File.ReadAllText(path));
+        return fixture.RootElement.GetProperty("evidence")
+            .Deserialize<TrackMapPitRejoinProjection>(new JsonSerializerOptions(JsonSerializerDefaults.Web))
+            ?? throw new InvalidDataException("Missing pit rejoin evidence from the track map fixture.");
+    }
+
+    private static DesignV2OverlayModel ReviewTrackMapModel(bool includeMarkers = true, bool includeGeneratedMap = true,
+        bool includePenalty = false, TrackMapPitRejoinProjection? pitRejoin = null)
     {
         TrackMapDocument? document = includeGeneratedMap ? ReviewTrackMapDocument() : null;
         var status = includeGeneratedMap ? "live" : "track map | circle fallback";
@@ -2295,7 +2316,8 @@ internal static class Program
             InternalOpacity: TrackMapBrowserSettings.Default.InternalOpacity,
             IncludeUserMaps: true,
             TrackMap: document,
-            Penalties: includePenalty ? ReviewMapPenalties() : null);
+            Penalties: includePenalty ? ReviewMapPenalties() : null,
+            PitRejoin: pitRejoin);
         var renderModel = TrackMapRenderModel.FromViewModel(viewModel);
         return new DesignV2OverlayModel(
             "Track Map",
@@ -4101,6 +4123,7 @@ internal static class Program
             "flags" => "flags",
             "session / weather" => "session-weather",
             "pit service" => "pit-service",
+            "pit wall" => "pit-wall",
             "overlay bridge" => "overlay-bridge",
             "support" => "error-logging",
             _ => selectedTabText
@@ -5738,6 +5761,16 @@ internal static class Program
         Point offset)
     {
         var index = 0;
+        if (string.Equals(metadata.Tab, "pit-wall", StringComparison.OrdinalIgnoreCase))
+        {
+            var panel = DesignV2SettingsLayout.PitWallSourcePanelBounds();
+            var url = PitWallBrowserSource.WorkspaceUrl(new LocalhostOverlayOptions().Prefix);
+            AddSettingsDrawnTextElement(elements, ref index, "settings-field-value", url,
+                DesignV2SettingsLayout.BrowserSourceUrlBounds(panel), capture, offset, OverlayTheme.DesignV2.Cyan,
+                12f, FontStyle.Regular, "pit-wall.browser-source.url", "value", monospaced: true);
+            return;
+        }
+
         if (string.Equals(metadata.Tab, "general", StringComparison.OrdinalIgnoreCase))
         {
             var unitsPanel = DesignV2SettingsLayout.UnitsPanelBounds();
@@ -7342,6 +7375,7 @@ internal static class Program
             }
         }
 
+        tabs.Add(("pit-wall", "Pit Wall"));
         tabs.Add(("overlay-bridge", "Overlay Bridge"));
         tabs.Add(("error-logging", "Support"));
         return tabs;
@@ -7415,6 +7449,11 @@ internal static class Program
             return "Diagnostics Advanced capture and support bundle tools.";
         }
 
+        if (string.Equals(metadata.Tab, "pit-wall", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Pit Wall Live race timing and pit information for a second screen.";
+        }
+
         if (string.Equals(metadata.Tab, "overlay-bridge", StringComparison.OrdinalIgnoreCase))
         {
             return "Overlay Bridge Read-only bridge health; no transport is active.";
@@ -7468,6 +7507,11 @@ internal static class Program
                 ("Data Analysis Opt-out", DesignV2SettingsLayout.SupportAnalysisPanelBounds()),
                 ("LAN Telemetry Debugging", DesignV2SettingsLayout.SupportLanPanelBounds())
             ];
+        }
+
+        if (string.Equals(metadata.Tab, "pit-wall", StringComparison.OrdinalIgnoreCase))
+        {
+            return [("Browser Source", DesignV2SettingsLayout.PitWallSourcePanelBounds())];
         }
 
         if (string.Equals(metadata.Tab, "overlay-bridge", StringComparison.OrdinalIgnoreCase))
@@ -9787,6 +9831,7 @@ internal static class Program
             markerCount = items.Count,
             primitiveCount = primitives.Count,
             mapKind = vector.MapKind,
+            pitRejoin = vector.ShouldRender ? vector.PitRejoin : null,
             isAvailable = vector.ShouldRender,
             width = vector.SourceWidth,
             height = vector.SourceHeight,

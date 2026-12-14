@@ -8,6 +8,9 @@ export const browserAssetRoot = resolve(repoRoot, 'src/TmrOverlay.App/Overlays/B
 const trackMapLapGroupFixture = JSON.parse(readFileSync(
   resolve(repoRoot, 'fixtures/screenshot-scenarios/track-map-lap-groups.json'), 'utf8'));
 
+export const trackMapPitRejoinFixture = JSON.parse(readFileSync(
+  resolve(repoRoot, 'fixtures/screenshot-scenarios/track-map-pit-rejoin.json'), 'utf8'));
+
 export const carRaceControlPenaltyFixture = JSON.parse(readFileSync(
   resolve(repoRoot, 'fixtures/screenshot-scenarios/car-race-control-penalty.json'), 'utf8'));
 
@@ -619,6 +622,7 @@ function settingsAppConfig({ previewMode = 'off', selectedTab = 'general', selec
       bridge: reviewState?.support?.bridge ?? unavailableOverlayBridgeReviewState()
     },
     sessionLabels: ['Practice', 'Qualifying', 'Race'],
+    pitWallRoute: browserOverlayPage('pit-wall').route,
     overlays: settingsAppOverlays(reviewState, normalizedPreviewMode)
   };
 }
@@ -2961,6 +2965,9 @@ function trackMapDisplayModel(page, live, settings) {
   const renderModel = trackMapPenaltyFixture(trackMapRenderModel(live, settings), settings);
   const markers = trackMapMarkers(live);
   const telemetryAvailable = telemetryIsAvailable(live);
+  if (telemetryAvailable && settings?.trackMapSettings?.showFixturePitRejoin) {
+    renderModel.pitRejoin = trackMapPitRejoinFixture;
+  }
   const hasMarkers = renderModel.markers.length > 0;
   const shouldRender = telemetryAvailable && renderModel.primitives.length > 0;
   return {

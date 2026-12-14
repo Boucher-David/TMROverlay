@@ -239,6 +239,7 @@ WINDOWS_MINIMUM_PNGS = {
     "states/settings-session-weather.png": SETTINGS_CAPTURE_SIZE,
     "states/settings-pit-service.png": SETTINGS_CAPTURE_SIZE,
     "states/settings-overlay-bridge.png": SETTINGS_CAPTURE_SIZE,
+    "states/settings-pit-wall.png": SETTINGS_CAPTURE_SIZE,
     "states/settings-support.png": SETTINGS_CAPTURE_SIZE,
     **SETTINGS_COMPONENT_PNG_SIZES,
 }
@@ -419,6 +420,8 @@ OVERLAY_VARIANT_SPECS = (
     ("relative", "penalties", "fixture=relative-penalties", True, None),
     ("relative", "penalties-missing", "fixture=relative-penalties-missing", True, None),
     ("track-map", "track-penalties", "fixture=track-map-track-penalties", True, None),
+    ("track-map", "track-pit-rejoin", "fixture=track-map-track-pit-rejoin", True, None),
+    ("track-map", "track-pit-rejoin-missing", "fixture=track-map-track-pit-rejoin-missing", True, None),
     ("track-map", "rings-penalties", "fixture=track-map-rings-penalties", True, None),
     ("track-map", "rows-penalties", "fixture=track-map-rows-penalties", True, None),
     ("track-map", "track-penalties-missing", "fixture=track-map-track-penalties-missing", True, None),
@@ -962,6 +965,7 @@ def browser_review_settings_pngs_for_overlay_ids(overlay_ids: list[str]) -> list
         settings_tab_screenshot_path("support", "diagnostics"),
         settings_tab_screenshot_path("support"),
         settings_tab_screenshot_path("overlay-bridge"),
+        settings_tab_screenshot_path("pit-wall"),
         settings_tab_screenshot_path("input-state"),
         settings_tab_screenshot_path("input-state", "content"),
         *(settings_preview_screenshot_path(mode) for mode in PREVIEW_MODES),
@@ -4485,6 +4489,8 @@ def settings_geometry_required_roles(path: str, is_component_crop: bool) -> set[
             "settings-segment-choice",
             "settings-preview-summary",
         })
+    if surface_path == settings_tab_screenshot_path("pit-wall"):
+        return required_roles | {"settings-panel", "settings-field-value", "settings-button"}
     if surface_path == settings_tab_screenshot_path("overlay-bridge"):
         required_roles.update({"settings-panel", "settings-field-row", "settings-field-label", "settings-field-value"})
     if surface_path in {settings_tab_screenshot_path("support"), settings_tab_screenshot_path("support", "diagnostics")}:
@@ -6055,6 +6061,45 @@ def validate_table_text_alignment(path: str, values: dict[str, object], failures
                 failures.append(f"{path}: {label} header and body horizontal text bounds differ")
 
 
+def validate_track_map_pit_rejoin_variant(
+    path: str, values: dict[str, object], slug: str, failures: list[str]
+) -> None:
+    evidence = values.get("modelEvidence")
+    track_map = evidence.get("trackMap") if isinstance(evidence, dict) else None
+    if not isinstance(track_map, dict) or track_map.get("mapKind") != "circle":
+        failures.append(f"{path}: pit rejoin fixture requires a rendered circle map")
+        return
+
+    rejoin = track_map.get("pitRejoin")
+    if slug.endswith("-missing"):
+        if rejoin is not None:
+            failures.append(f"{path}: unqualified pit rejoin evidence should be absent")
+        return
+
+    if not isinstance(rejoin, dict):
+        failures.append(f"{path}: missing pit rejoin model evidence")
+        return
+
+    if (rejoin.get("source") != "synthetic pit rejoin fixture"
+            or rejoin.get("selectedFuelLiters") != 18
+            or rejoin.get("estimatedFuelAddedLiters") != 18
+            or rejoin.get("timeToExitSeconds") != 50
+            or rejoin.get("referenceLapSeconds") != 100):
+        failures.append(f"{path}: pit rejoin has the wrong timing or fuel evidence")
+
+    progress = rejoin.get("progress")
+    start = rejoin.get("rangeStartProgress")
+    end = rejoin.get("rangeEndProgress")
+    if not all(isinstance(value, (int, float)) for value in (progress, start, end)) or not start < progress < 1 < end:
+        failures.append(f"{path}: pit rejoin range must wrap across start/finish")
+
+    primitives = track_map.get("primitives")
+    if not isinstance(primitives, list) or len(primitives) < 4 or any(
+        not isinstance(item, dict) or item.get("kind") != "path" for item in primitives[-4:]
+    ):
+        failures.append(f"{path}: pit rejoin requires range and diamond vector paths")
+
+
 def validate_overlay_variant_contract(path: str, values: dict[str, object], failures: list[str]) -> None:
     overlay_id = values.get("overlayId")
     slug = values.get("fixtureVariant")
@@ -6071,6 +6116,10 @@ def validate_overlay_variant_contract(path: str, values: dict[str, object], fail
 
     if slug.endswith(("-penalties", "-penalties-missing")) or slug in {"penalties", "penalties-missing"}:
         validate_penalty_variant(path, values, overlay_id, slug, failures)
+        return
+
+    if overlay_id == "track-map" and slug in {"track-pit-rejoin", "track-pit-rejoin-missing"}:
+        validate_track_map_pit_rejoin_variant(path, values, slug, failures)
         return
 
     if slug == "min-scale":
@@ -13776,6 +13825,7 @@ def expected_windows_settings_pngs(overlay_ids: list[str]) -> set[str]:
     paths = {
         "states/settings-general.png",
         "states/settings-overlay-bridge.png",
+        "states/settings-pit-wall.png",
         "states/settings-support.png",
         "states/settings-general-update-disabled.png",
         "states/settings-general-update-not-installed.png",

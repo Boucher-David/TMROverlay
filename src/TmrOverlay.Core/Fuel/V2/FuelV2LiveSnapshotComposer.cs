@@ -33,10 +33,10 @@ internal static class FuelV2LiveSnapshotComposer
         var checkpoints = FuelV2FuelCheckpointCalculator.From(
             capacity,
             new FuelV2FuelCheckpointInputs(CurrentFuelLiters: fuel.FuelLevelLiters));
+        var cleanBurn = snapshot.FuelPerLapWindow.CleanSamples
+            .Select(sample => sample.FuelPerLapLiters).ToArray();
         var windows = FuelV2FuelPerLapCalculator.FromAcceptedLaps(
-            snapshot.FuelPerLapWindow.CleanSamples
-                .Select(sample => sample.FuelPerLapLiters)
-                .ToArray(),
+            cleanBurn,
             new FuelV2FuelPerLapWindowOptions(
                 AllowPartialWindows: safeOptions.AllowPartialFuelWindows,
                 PartialFiveLapMinimumSampleCount: safeOptions.PartialFiveLapMinimumSampleCount,
@@ -50,17 +50,25 @@ internal static class FuelV2LiveSnapshotComposer
         var raceProgress = models.RaceProgress;
         lapOptions = lapOptions with
         {
-            StrategyPaceSeconds = lapOptions.StrategyPaceSeconds ?? raceProgress.StrategyLapTimeSeconds,
-            StrategyPaceSource = lapOptions.StrategyPaceSource ?? raceProgress.StrategyLapTimeSource
+            StrategyPaceSeconds = lapOptions.StrategyPaceSeconds ?? projection.TeamPaceSeconds ?? raceProgress.StrategyLapTimeSeconds,
+            StrategyPaceSource = lapOptions.StrategyPaceSource ?? (projection.TeamPaceSeconds is not null
+                ? projection.TeamPaceSource : raceProgress.StrategyLapTimeSource),
+            LeaderPaceProvisional = lapOptions.LeaderPaceProvisional || projection.OverallLeaderPaceIsProvisional
         };
-        var racePace = raceProgress.RacePaceSeconds;
-        var racePaceSource = raceProgress.RacePaceSource;
+        var racePace = projection.OverallLeaderPaceSeconds
+            ?? (projection.OverallLeaderPaceCarIdx is null ? raceProgress.RacePaceSeconds : null);
+        var racePaceSource = projection.OverallLeaderPaceSeconds is not null
+            ? projection.OverallLeaderPaceSource : raceProgress.RacePaceSource;
         if (projection.PaceTransitionActive || LiveRaceControlFlags.HasFullCoursePaceTransition(models.Session.SessionFlags))
         {
             // The latest SDK lap can be a pacing lap, including after green
             // returns. Keep already-qualified rolling pace or wait for clean evidence.
-            racePace = projection.OverallLeaderPaceSeconds ?? lapOptions.CleanRacePaceSeconds;
-            racePaceSource = projection.OverallLeaderPaceSeconds is not null
+            // A measured lap from the same leader can provide provisional
+            // caution context. The SDK last-lap fallback cannot qualify it.
+            double? cleanLeaderPace = projection.OverallLeaderPaceSampleCount > 0 || !projection.OverallLeaderPaceIsProvisional
+                ? projection.OverallLeaderPaceSeconds : null;
+            racePace = cleanLeaderPace ?? lapOptions.CleanRacePaceSeconds;
+            racePaceSource = cleanLeaderPace is not null
                 ? projection.OverallLeaderPaceSource
                 : lapOptions.CleanRacePaceSource ?? "waiting for clean pace";
             lapOptions = lapOptions with
@@ -101,7 +109,33 @@ internal static class FuelV2LiveSnapshotComposer
                 FuelBudgetCheckpointKind: FuelV2FuelCheckpointKind.Current,
                 ReferenceBurnBucketId: null,
                 TargetLaps: []),
-            Plan: null));
+            Plan: null)) with
+        {
+            FinishFuel = FuelV2FinishStrategyCalculator.EstimateFuel(lapBudget, cleanBurn),
+            FinishStrategy = ComposeFinishStrategy(lapBudget, checkpoints, cleanBurn, safeOptions.FinishStrategyEvidence)
+        };
+    }
+
+    private static FuelV2FinishStrategyComparison? ComposeFinishStrategy(FuelV2LapBudgetProjection lapBudget,
+        FuelV2FuelCheckpointSnapshot checkpoints, IReadOnlyList<double> cleanBurn, FuelV2LiveFinishStrategyEvidence? evidence)
+    {
+        if (evidence is null || lapBudget.ScoringDistance is not { } distance
+            || checkpoints.Current?.Liters is not { } fuel || checkpoints.Capacity.EffectiveCapacityLiters is not { } capacity)
+        {
+            return null;
+        }
+
+        var upperDistance = lapBudget.ConservativeScoringDistance;
+        return FuelV2FinishStrategyCalculator.Compare(new FuelV2FinishStrategyInputs(
+            distance, Math.Max(0d, distance - 1d), upperDistance ?? distance, evidence.PitDistance,
+            fuel, capacity, evidence.ReserveLiters,
+            lapBudget.CanDriveFuelAdvice && checkpoints.Capacity.CanDriveFuelAdvice && upperDistance.HasValue,
+            cleanBurn, evidence.SavingBurnSamples, evidence.PairedPaceLossSeconds, evidence.Service)
+        {
+            ConditionBurn = evidence.ConditionBurn,
+            MatchedPaceLaps = evidence.MatchedPaceLaps,
+            TimedFinish = evidence.TimedFinish
+        });
     }
 
     private static FuelV2ComposedSnapshot UnavailableComposition()
@@ -148,7 +182,19 @@ internal sealed record FuelV2LiveSnapshotOptions(
     FuelV2Scalar? MinSeed = null,
     FuelV2Scalar? QualifyingSeed = null,
     FuelV2Scalar? HistoricalNormalSeed = null,
-    LiveRaceLapBudgetOptions? LapBudgetOptions = null)
+    LiveRaceLapBudgetOptions? LapBudgetOptions = null,
+    FuelV2LiveFinishStrategyEvidence? FinishStrategyEvidence = null)
 {
     public static FuelV2LiveSnapshotOptions Default { get; } = new();
+}
+
+// Caller-supplied, matched evidence. Raw rules and ordinary clean laps alone
+// cannot identify an achieved saving pace or calibrate pit-service timing.
+internal sealed record FuelV2LiveFinishStrategyEvidence(
+    double? PitDistance, double ReserveLiters, IReadOnlyList<double> SavingBurnSamples,
+    IReadOnlyList<double> PairedPaceLossSeconds, FuelV2FinishPitTiming Service)
+{
+    public FuelV2FinishConditionEvidence? ConditionBurn { get; init; }
+    public IReadOnlyList<FuelV2MatchedPaceLap> MatchedPaceLaps { get; init; } = [];
+    public FuelV2TimedFinishEvidence? TimedFinish { get; init; }
 }

@@ -3,7 +3,7 @@ using TmrOverlay.Core.History;
 
 namespace TmrOverlay.Core.Telemetry.Live;
 
-internal static class LiveRaceLapBudgetEstimator
+internal static partial class LiveRaceLapBudgetEstimator
 {
     private const int UnlimitedLapsSentinel = 32000;
     private const int MaxPlausibleLiveLapCount = 1000;
@@ -27,9 +27,10 @@ internal static class LiveRaceLapBudgetEstimator
             return Budget(null, null, null, LiveRaceLapBudgetSource.Unavailable, LiveRaceLapBudgetConfidence.Blocked, flags, false);
         }
 
-        var timedRace = IsTimedRace(context, session);
+        var fixedTotal = options.ProjectLocalFinish ? ScheduledFixedLapTotal(context, session) : null;
+        var timedRace = fixedTotal is null && IsTimedRace(context, session);
         if (session.SessionState is >= 6
-            || (!timedRace && session.SessionState is >= 5)
+            || (!options.ProjectLocalFinish && !timedRace && session.SessionState is >= 5)
             || session.TimedFinish is LiveTimedRaceFinish.LocalCrossingObserved or LiveTimedRaceFinish.LocalCheckeredFlag)
         {
             flags.Add(LiveRaceLapBudgetStateFlag.SessionFinished);
@@ -51,7 +52,20 @@ internal static class LiveRaceLapBudgetEstimator
                 racePaceSeconds, options, session.TimedFinish, flags);
         }
 
-        if (ValidLapCount(session.SessionLapsRemain) is { } liveLapsRemaining)
+        if (options.ProjectLocalFinish && !timedRace
+            && (session.SessionState is >= 5 || session.TimedFinish == LiveTimedRaceFinish.LeaderCrossingObserved))
+        {
+            return FixedCheckeredPending(strategyCarProgressLaps, session.TimedFinish, flags);
+        }
+
+        if (fixedTotal is { } scheduledLaps && session.SessionState is null or 4)
+        {
+            return EstimateFixedLocalFinish(scheduledLaps, racePaceSeconds, racePaceSource,
+                strategyCarProgressLaps, overallLeaderProgressLaps, options, flags);
+        }
+
+        if (ValidLapCount(session.SessionLapsRemain) is { } liveLapsRemaining
+            && (!options.ProjectLocalFinish || !timedRace))
         {
             var estimatedFinishLap = ValidLapCount(session.SessionLapsTotal) is { } publishedLapTotal
                 ? publishedLapTotal
@@ -61,9 +75,9 @@ internal static class LiveRaceLapBudgetEstimator
                 liveLapsRemaining,
                 estimatedFinishLap,
                 LiveRaceLapBudgetSource.PublishedLapsRemaining,
-                LiveRaceLapBudgetConfidence.Authoritative,
+                options.ProjectLocalFinish ? LiveRaceLapBudgetConfidence.Low : LiveRaceLapBudgetConfidence.Authoritative,
                 flags,
-                true);
+                !options.ProjectLocalFinish);
         }
 
         var timedOrUnlimited = IsTimedOrUnlimitedSession(context, session);
@@ -74,9 +88,9 @@ internal static class LiveRaceLapBudgetEstimator
                 Remaining(liveLapTotal, strategyCarProgressLaps),
                 liveLapTotal,
                 LiveRaceLapBudgetSource.FixedLapTotal,
-                LiveRaceLapBudgetConfidence.Authoritative,
+                options.ProjectLocalFinish ? LiveRaceLapBudgetConfidence.Low : LiveRaceLapBudgetConfidence.Authoritative,
                 flags,
-                true);
+                !options.ProjectLocalFinish);
         }
 
         if (!IsRacePreGreen(context, session)
@@ -199,8 +213,10 @@ internal static class LiveRaceLapBudgetEstimator
 
         var confidence = TimedConfidence(racePaceSource, flags);
         var phase = LapPhase(progress);
-        var secondsToLeaderFinish = Math.Max(timeRemaining, (conservativeFinishLap - leaderProgress.Value) * racePace);
-        var crossings = ScoringCrossings(phase, secondsToLeaderFinish, strategyPace ?? racePace);
+        var secondsToFlag = options.ProjectLocalFinish && strategyPace is { } localPace && overallProgress is not null
+            ? TimedFlagSeconds(timeRemaining, leaderProgress.Value, racePace, progress, localPace)
+            : Math.Max(timeRemaining, (conservativeFinishLap - leaderProgress.Value) * racePace);
+        var crossings = ScoringCrossings(phase, secondsToFlag, strategyPace ?? racePace);
         if (usedProtectiveFinishLap)
         {
             var cleanPace = LiveRaceProgressProjector.ValidLapTime(options.CleanRacePaceSeconds) ?? racePace;
@@ -220,7 +236,15 @@ internal static class LiveRaceLapBudgetEstimator
             strategyCarProgressLaps is not null
                 && confidence is LiveRaceLapBudgetConfidence.Authoritative or LiveRaceLapBudgetConfidence.High,
             projectionSource: LiveRaceLapBudgetSource.TimedLiveClock,
-            scoringLapsRemaining: Math.Max(0d, crossings - phase));
+            scoringLapsRemaining: Math.Max(0d, crossings - phase)) with
+        {
+            EstimatedLocalFinishLap = strategyCarProgressLaps is not null ? Math.Floor(progress) + crossings : null,
+            ConservativeScoringLapsRemaining = options.ProjectLocalFinish && strategyPace is { } horizonPace && overallProgress is not null
+                ? Math.Max(crossings, ScoringCrossings(phase, LatestTimedFlagSeconds(timeRemaining,
+                    leaderProgress.Value, racePace, progress, horizonPace),
+                    horizonPace * (1d - PaceUncertainty))) - phase
+                : null
+        };
     }
 
     private static LiveRaceLapBudget EstimatePendingTimedFinish(
@@ -279,6 +303,11 @@ internal static class LiveRaceLapBudgetEstimator
             flags.Add(LiveRaceLapBudgetStateFlag.PaceContaminated);
         }
 
+        if (options.LeaderPaceProvisional)
+        {
+            flags.Add(LiveRaceLapBudgetStateFlag.LeaderPaceProvisional);
+        }
+
         if (options.FrontPackPaceDisagreement)
         {
             flags.Add(LiveRaceLapBudgetStateFlag.FrontPackPaceDisagreement);
@@ -320,7 +349,8 @@ internal static class LiveRaceLapBudgetEstimator
 
         if (flags.Contains(LiveRaceLapBudgetStateFlag.PaceContaminated)
             || flags.Contains(LiveRaceLapBudgetStateFlag.FrontPackPaceDisagreement)
-            || flags.Contains(LiveRaceLapBudgetStateFlag.BoundaryRisk))
+            || flags.Contains(LiveRaceLapBudgetStateFlag.BoundaryRisk)
+            || flags.Contains(LiveRaceLapBudgetStateFlag.LeaderPaceProvisional))
         {
             return LiveRaceLapBudgetConfidence.Medium;
         }
@@ -431,7 +461,7 @@ internal static class LiveRaceLapBudgetEstimator
             && IsRaceSession(context, session);
     }
 
-    private static bool IsRaceSession(HistoricalSessionContext context, LiveSessionModel session)
+    internal static bool IsRaceSession(HistoricalSessionContext context, LiveSessionModel session)
     {
         return ContainsRace(context.Session.SessionType)
             || ContainsRace(context.Session.SessionName)
@@ -486,6 +516,8 @@ internal sealed record LiveRaceLapBudget(
     bool CanDriveFuelAdvice)
 {
     public double? ScoringLapsRemaining { get; init; }
+    public double? EstimatedLocalFinishLap { get; init; }
+    public double? ConservativeScoringLapsRemaining { get; init; }
 }
 
 internal sealed record LiveRaceLapBudgetOptions(
@@ -495,7 +527,9 @@ internal sealed record LiveRaceLapBudgetOptions(
     string? CleanRacePaceSource = null,
     double? PreviousCleanEstimatedFinishLap = null,
     double? StrategyPaceSeconds = null,
-    string? StrategyPaceSource = null)
+    string? StrategyPaceSource = null,
+    bool ProjectLocalFinish = false,
+    bool LeaderPaceProvisional = false)
 {
     public static LiveRaceLapBudgetOptions None { get; } = new();
 }
@@ -510,7 +544,9 @@ internal enum LiveRaceLapBudgetSource
     TimedExpiredFinalLap,
     MissingActiveClock,
     Unavailable,
-    TimedWaitingForCleanPace
+    TimedWaitingForCleanPace,
+    FixedLocalFinishProjection,
+    FixedCheckeredPending
 }
 
 internal enum LiveRaceLapBudgetConfidence
@@ -538,5 +574,6 @@ internal enum LiveRaceLapBudgetStateFlag
     ClockExpired,
     ClockMissing,
     StrategyPaceFallback,
-    CleanPaceUnavailable
+    CleanPaceUnavailable,
+    LeaderPaceProvisional
 }

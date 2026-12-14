@@ -1,5 +1,7 @@
 # Fuel Calculator Logic
 
+Start with the [Fuel V2 code map](fuel-v2-code-map.md) when changing a model or tracing a displayed value.
+
 This file explains how the fuel calculator derives strategy numbers and display rows.
 Fuel Calculator V2 planning lives in `docs/fuel-calculator-v2.md`; keep this
 file focused on current production behavior unless the production logic changes.
@@ -73,6 +75,13 @@ and it rejects stale, garage, invalid-camera, conflicting identity, or
 spectator data. The persisted Fuel Calculator **Visible** setting remains the
 outermost gate: the developer V2 flag and factual fallback can never render an
 overlay the user disabled.
+
+In V2's Race Information section, **Remain** counts local scoring crossings
+and **Finish** shows the projected local lap when pace and progress support
+one. Pending or degraded inputs keep the status at **Learning**. An overall
+leader change can move the local finish in either direction in a timed race.
+The forecast follows timing identity, including when a prototype class gains
+or loses the overall lead as grip changes.
 
 ## Active local pit service
 

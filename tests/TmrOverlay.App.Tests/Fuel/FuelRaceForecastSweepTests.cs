@@ -159,7 +159,9 @@ public sealed partial class FuelRaceForecastSweepTests(ITestOutputHelper output)
             if (scenario.PublishedRemainingLaps is { } published)
             {
                 Assert.Equal(published, withoutHistory.V2LapBudget.PrimaryLapsRemaining);
-                Assert.Equal(LiveRaceLapBudgetSource.PublishedLapsRemaining, withoutHistory.V2LapBudget.ActionableSource);
+                Assert.Equal(scenario.PaceContaminated
+                    ? LiveRaceLapBudgetSource.FixedLapTotal : LiveRaceLapBudgetSource.FixedLocalFinishProjection,
+                    withoutHistory.V2LapBudget.ActionableSource);
             }
 
             if (scenario.PaceContaminated && scenario.DurationSeconds != 0)
@@ -434,7 +436,8 @@ public sealed partial class FuelRaceForecastSweepTests(ITestOutputHelper output)
         }
     }
 
-    private static Forecast Predict(Scenario scenario, bool includeExactHistory, ForecastPaceEvidence? pace = null)
+    private static Forecast Predict(
+        Scenario scenario, bool includeExactHistory, ForecastPaceEvidence? pace = null, string? dcRuleSet = null)
     {
         var hasPublishedRaceLaps = scenario.PublishedRemainingLaps is not null;
         var snapshot = LiveTelemetrySnapshot.Empty;
@@ -450,7 +453,8 @@ public sealed partial class FuelRaceForecastSweepTests(ITestOutputHelper output)
             {
                 SessionType = "Race",
                 SessionLaps = scenario.FixedTotal?.ToString(CultureInfo.InvariantCulture) ?? "unlimited",
-                SessionTime = scenario.DurationSeconds == 0 ? null : $"{scenario.DurationSeconds} sec"
+                SessionTime = scenario.DurationSeconds == 0 ? null : $"{scenario.DurationSeconds} sec",
+                DCRuleSet = dcRuleSet
             },
             Conditions = snapshot.Context.Conditions
         };
@@ -513,7 +517,7 @@ public sealed partial class FuelRaceForecastSweepTests(ITestOutputHelper output)
                 CleanRacePaceSeconds: pace is null ? scenario.ObservedLeaderPace : pace.CleanSeconds,
                 StrategyPaceSeconds: scenario.PaceContaminated ? null : scenario.LocalPace,
                 StrategyPaceSource: "rolling team pace"));
-        var historySeed = includeExactHistory
+        FuelV2Scalar? historySeed = includeExactHistory
             ? FuelV2Scalar.From(scenario.HistoryBurnLiters, "synthetic exact history", FuelV2Confidence.Seeded,
                 displayEligible: true, cleanBaselineEligible: false, burnBucketId: FuelV2BurnBucketId.HistoricalNormal,
                 burnSource: FuelV2BurnSource.HistoricalNormal, sampleCount: 12, strategyEligible: true)
@@ -525,15 +529,7 @@ public sealed partial class FuelRaceForecastSweepTests(ITestOutputHelper output)
             scenario.Profile.PhysicalCapacityLiters, scenario.DriverCapacityFraction, null, scenario.TankFuelLiters);
         var checkpoints = FuelV2FuelCheckpointCalculator.From(capacity,
             new FuelV2FuelCheckpointInputs(CurrentFuelLiters: scenario.TankFuelLiters));
-        var feasibility = FuelV2BoundaryFeasibilityCalculator.FromLegacyCurrentFuelRequest(
-            checkpoints, windows, budget.PrimaryLapsRemaining!.Value, scenario.ReserveLiters);
-        double? v2Burn = null;
-        if (selection.BurnBucketId is { } bucket)
-        {
-            var target = feasibility.Bucket(bucket).DesiredFuelLiters?.Value;
-            AssertNear(budget.PrimaryLapsRemaining!.Value * selection.Burn!.Value!.Value + scenario.ReserveLiters, target, scenario);
-            v2Burn = target - scenario.ReserveLiters;
-        }
+        var v2Burn = budget.ScoringDistance * selection.Burn?.Value;
 
         return new Forecast(v1.RaceLapsRemaining, v1.FuelToFinishLiters,
             FuelStrategyCalculator.HasMeasuredRaceFuelNeed(v1),

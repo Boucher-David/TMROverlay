@@ -23,7 +23,7 @@ internal static class FuelV2LapBudgetStaging
             classLeaderProgressLaps,
             racePaceSeconds,
             racePaceSource,
-            options ?? LiveRaceLapBudgetOptions.None);
+            (options ?? LiveRaceLapBudgetOptions.None) with { ProjectLocalFinish = true });
 
         return FromBudget(budget);
     }
@@ -38,7 +38,10 @@ internal static class FuelV2LapBudgetStaging
             ActionableSource: budget.Source,
             Confidence: budget.Confidence,
             CanDriveFuelAdvice: budget.CanDriveFuelAdvice,
-            StateFlags: budget.StateFlags);
+            StateFlags: budget.StateFlags,
+            ScoringDistance: budget.ScoringLapsRemaining,
+            EstimatedLocalFinishLap: budget.EstimatedLocalFinishLap,
+            ConservativeScoringDistance: budget.ConservativeScoringLapsRemaining);
     }
 }
 
@@ -50,4 +53,7 @@ internal sealed record FuelV2LapBudgetProjection(
     LiveRaceLapBudgetSource ActionableSource,
     LiveRaceLapBudgetConfidence Confidence,
     bool CanDriveFuelAdvice,
-    IReadOnlyList<LiveRaceLapBudgetStateFlag> StateFlags);
+    IReadOnlyList<LiveRaceLapBudgetStateFlag> StateFlags,
+    double? ScoringDistance = null,
+    double? EstimatedLocalFinishLap = null,
+    double? ConservativeScoringDistance = null);

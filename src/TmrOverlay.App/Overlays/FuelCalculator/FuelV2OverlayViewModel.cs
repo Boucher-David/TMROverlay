@@ -78,7 +78,7 @@ internal sealed record FuelV2OverlayViewModel(
                     Segments =
                     [
                         Segment("Remain", FormatWholeLaps(composed.LapBudget.PrimaryLapsRemaining), LapTone(composed.LapBudget)),
-                        Segment("Finish", FormatDecimalLaps(composed.LapBudget.EstimatedFinishLap), LapTone(composed.LapBudget)),
+                        Segment("Finish", FormatDecimalLaps(composed.LapBudget.EstimatedLocalFinishLap), LapTone(composed.LapBudget)),
                         Segment("State", LapState(composed.LapBudget), LapTone(composed.LapBudget))
                     ]
                 }]));

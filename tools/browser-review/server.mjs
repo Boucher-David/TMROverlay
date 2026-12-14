@@ -1534,13 +1534,15 @@ function reviewSettings(overlayId, previewMode = 'off', searchParams = new URLSe
   if (overlayId === 'track-map') {
     const fallbackMap = String(searchParams.get('trackMap') || '').toLowerCase() === 'fallback';
     const trackMapFixture = fixtureVariant(searchParams);
+    const pitRejoinFixture = trackMapFixture.startsWith('track-map-track-pit-rejoin');
     const mode = trackMapFixture.startsWith('track-map-rings') ? 'Rings'
       : trackMapFixture.startsWith('track-map-rows') ? 'Rows'
         : (fallbackMap || trackMapFixture.startsWith('track-map-track-')) ? 'Track' : overlayState.trackMapMode || 'Track';
     return {
-      trackMap: fallbackMap ? null : reviewTrackMap(),
+      trackMap: fallbackMap || pitRejoinFixture ? null : reviewTrackMap(),
       trackMapSettings: {
         mode,
+        showFixturePitRejoin: trackMapFixture === 'track-map-track-pit-rejoin',
         lapGroupsFixture: trackMapFixture.endsWith('-waiting') ? 'waiting' : 'populated',
         internalOpacity: Math.max(0, Math.min(1, Number(overlayState.opacityPercent ?? 0) / 100)),
         showSectorBoundaries: contentEnabled(overlayState, 'Sector boundaries', true, [], session),

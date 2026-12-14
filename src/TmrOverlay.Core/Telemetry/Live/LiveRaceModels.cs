@@ -605,6 +605,10 @@ internal sealed record LiveRaceProjectionModel(
     IReadOnlyList<string> MissingSignals)
 {
     public bool PaceTransitionActive { get; init; }
+    public int? OverallLeaderPaceCarIdx { get; init; }
+    public int OverallLeaderPaceSampleCount { get; init; }
+    public DateTimeOffset? OverallLeaderPaceObservedAtUtc { get; init; }
+    public bool OverallLeaderPaceIsProvisional { get; init; }
 
     public static LiveRaceProjectionModel Empty { get; } = new(
         HasData: false,

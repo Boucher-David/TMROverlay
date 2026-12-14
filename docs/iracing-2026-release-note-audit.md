@@ -90,3 +90,25 @@ iRacing added Meatball to the stock Track Map status icons. The release notes de
 
 
 The 2027 Season 1 notes also describe an estimated-laps improvement in iRacing’s own Fuel Calculator. The local pit visibility fix uses the established `IsOnTrackCar`, `OnPitRoad`, `PlayerCarInPitStall`, `PitstopActive`, `PlayerCarIdx`, and `FuelLevel` fields. Live capture and replay now carry the existing `IsOnTrackCar` boolean into the normalized sample. The raw recording format and schema remain compatible. [2027 Season 1 release notes](https://support.iracing.com/support/solutions/articles/31000180089-2027-season-1-initial-release-notes-2026-12-08-01-)
+
+
+## 2027 Season 1 Fuel V2 validation
+
+The [initial release](https://support.iracing.com/support/solutions/articles/31000180089-2027-season-1-initial-release-notes-2026-12-08-01-) expands supported car rules to more sessions and includes car-specific fuel changes. The local finish and pace-identity changes consume existing progress, scoring, clock, and wetness fields. They do not add to the raw schema or infer service execution from DCRuleSet. The December 13 local schema scan surfaced PaceFormUp, PaceMaintainSpeed, PaceSpeedSlowDown, and PaceStartZoneEnabled as fields outside the tracked corpus. These fields do not feed the forecasts in this change. The service benchmark still uses modeled, qualified evidence and keeps a live non-Default capture as the validation target.
+
+
+The Track Map pit-rejoin estimate uses the already tracked selected-fuel
+request, pit flags and open state, local pace, and measured route/service
+observations. The release's wider ruleset selection and car-specific refuel
+changes make build and raw rules matching necessary. The feature needs no new
+SDK or persisted capture field. Recent December capture sidecars do not yet
+contain a qualifying fuel-only stopped route and measured service pair.
+
+
+The staged Fuel V2 spotter replay uses the existing per-car lap progress and
+pit-road membership, the documented session spectator identity, and weather
+and race-control context. Its local checkpoint represents a verified
+same-entry driver reading. The SDK corpus and captured spotter rows support
+the public progress and pit-road inputs. The upgrade adds no SDK request or
+raw-capture field. The local schema scan surfaced the unrelated
+`dcPowerSteering` control field, which the fuel paths do not consume.

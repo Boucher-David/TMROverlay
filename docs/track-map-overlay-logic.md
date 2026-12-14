@@ -48,6 +48,33 @@ Enable **Penalty badges** in Track Map → Content for Track, Rings, or Rows. Th
 
 Badges use the same current per-car flag projection as the Standings and Relative penalty columns. The web model carries the car index, source, selected flag, raw bit field, and badge bounds for diagnostics. [Per-car race control](overlay-logic.md#per-car-race-control)
 
+## Estimated pit rejoin
+
+In Track mode, a blue outlined diamond shows where a fuel-only stop would put
+the local car relative to the traffic currently drawn on the map. A blue
+strip shows the spread when several comparable measured stops produce a
+range. Both the generated track and the circle fallback use the same
+normalized progress. At the scoring line, the strip wraps with the track.
+
+The forecast uses the distance to the next measured pit entry, observed travel
+to and from the stall, observed refuel timing, the fuel requested in iRacing,
+and the tank room expected at the stall. It uses recent measured local pace
+as a reference for traffic movement. Cars at different speeds can land
+differently around the marker, especially across classes. The map model
+includes the selected and estimated delivered liters, time to the exit, pace,
+source, and optional spread. LAN Telemetry Debugging carries those values
+with the Track Map model.
+
+The marker requires fresh local driving, pits confirmed open, an active
+fuel-only request, compatible tank evidence, and a qualified stopped route
+paired with measured fuel service. The route must match the car, layout,
+build, raw rules value, stall and pit-speed context. Completed matching
+current-session stops and imported history both qualify. Matching imported
+history loads in the background so a cold lookup keeps refresh responsive.
+The marker is withheld when those facts are missing or conditions include yellow/restart,
+active service, selected tires or repair work. The simulation's raw rule
+label supplies provenance. Measured stop timing supplies the forecast.
+
 ## Generation
 
 After a successful IBT analysis, `TelemetryCaptureHostedService` can ask `IbtTrackMapBuilder` to derive a map from the selected `.ibt` file. User IBT generation is enabled by default through the `track-map.build-from-telemetry` setting, which is surfaced in Support/Diagnostics with other automatic capture behaviors. Fresh installs use bundled app map JSON when available and otherwise keep the circle fallback until local generation produces a map. Locally generated user maps are read by the native overlay and localhost route only while that setting remains enabled. The settings UI explains that derived map geometry is generated locally from the user's telemetry-generated IBT files and stored on the user's machine. Source `.ibt` files are not copied into TMR storage by default.

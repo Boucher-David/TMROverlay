@@ -82,6 +82,7 @@
 
       function knownTab(tabId) {
         return tabId === 'general'
+          || tabId === 'pit-wall'
           || tabId === 'overlay-bridge'
           || tabId === 'support'
           || config.overlays.some((overlay) => overlay.id === tabId);
@@ -183,6 +184,7 @@
         const tabs = [
           { id: 'general', label: 'General' },
           ...config.overlays.map((overlay) => ({ id: overlay.id, label: overlay.title })),
+          { id: 'pit-wall', label: 'Pit Wall' },
           { id: 'overlay-bridge', label: 'Overlay Bridge' },
           { id: 'support', label: 'Support' }
         ];
@@ -216,6 +218,9 @@
         }
         if (state.selectedTab === 'support') {
           return renderContentShell('Diagnostics', 'Advanced capture and support bundle tools.', null, renderSupportPage());
+        }
+        if (state.selectedTab === 'pit-wall') {
+          return renderContentShell('Pit Wall', 'Live race timing and pit information for a second screen.', null, [renderPitWallPage()]);
         }
         if (state.selectedTab === 'overlay-bridge') {
           return renderContentShell('Overlay Bridge', 'Read-only bridge health; no transport is active.', null, renderOverlayBridgePage());
@@ -845,6 +850,19 @@
                 persistSettings({ kind: 'content', overlayId: overlay?.id, key: item.key, label: item.label, enabled: isOn });
                 render();
               }, matrixAttrs(matrixKind, rowIndex, 1, contentKey(item), 'visible'))])
+        ]);
+      }
+
+      function renderPitWallPage() {
+        const url = new URL(config.pitWallRoute, window.location.origin).href;
+        const pitWall = geometry.pitWall;
+        return panel('Browser Source', 'browser-source-panel', [
+          node('code', 'browser-url', { 'data-evidence-key': 'pit-wall.browser-source.url' }, [url]),
+          node('div', 'browser-details', {}, [`OBS size ${pitWall.sourceWidth} x ${pitWall.sourceHeight}`]),
+          node('div', 'button-row small', {}, [
+            button('Open', () => window.open(url, '_blank', 'noopener'), { 'data-evidence-key': 'pit-wall.browser-source.open' }),
+            button('Copy URL', event => copyBrowserSourceUrl(url, event.currentTarget), { 'data-evidence-key': 'pit-wall.browser-source.copy' })
+          ])
         ]);
       }
 

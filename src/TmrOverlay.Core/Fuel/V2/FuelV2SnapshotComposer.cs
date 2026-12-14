@@ -210,6 +210,7 @@ internal static class FuelV2SnapshotComposer
                 : null,
             FuelV2LapBudgetValueKind.PossibleLapsRemaining => lapBudget.PossibleLapsRemaining,
             FuelV2LapBudgetValueKind.EstimatedFinishLap => lapBudget.EstimatedFinishLap,
+            FuelV2LapBudgetValueKind.ScoringDistance => lapBudget.ScoringDistance,
             _ => null
         };
         return value is { } scalar && scalar >= 0d && !double.IsNaN(scalar) && !double.IsInfinity(scalar)
@@ -262,7 +263,8 @@ internal enum FuelV2LapBudgetValueKind
 {
     PrimaryLapsRemaining,
     PossibleLapsRemaining,
-    EstimatedFinishLap
+    EstimatedFinishLap,
+    ScoringDistance
 }
 
 internal enum FuelV2PlanCompositionMode
@@ -297,4 +299,8 @@ internal sealed record FuelV2ComposedSnapshot(
     FuelV2PitRequestSnapshot? PitRequest,
     FuelV2PlanSnapshot? Plan,
     FuelV2PlanComposition? PlanComposition,
-    FuelV2PlanDependencies? PlanDependencies);
+    FuelV2PlanDependencies? PlanDependencies)
+{
+    public FuelV2FinishFuelEstimate? FinishFuel { get; init; }
+    public FuelV2FinishStrategyComparison? FinishStrategy { get; init; }
+}

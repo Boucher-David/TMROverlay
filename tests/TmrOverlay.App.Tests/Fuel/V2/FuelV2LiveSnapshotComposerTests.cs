@@ -1,5 +1,6 @@
 using TmrOverlay.Core.Fuel.V2;
 using TmrOverlay.Core.History;
+using TmrOverlay.Core.PitService;
 using TmrOverlay.Core.Telemetry.Live;
 using Xunit;
 
@@ -68,6 +69,63 @@ public sealed class FuelV2LiveSnapshotComposerTests
         Assert.Null(composed.PitRequest);
         Assert.Null(composed.Plan);
         Assert.Empty(composed.TargetUsage.Targets);
+    }
+
+    [Fact]
+    public void Composer_UsesFractionalLocalDistanceAndRequiresMatchedEvidenceForComparison()
+    {
+        var snapshot = LiveTelemetrySnapshot.Empty with
+        {
+            Context = new HistoricalSessionContext
+            {
+                Car = new HistoricalCarIdentity { DriverCarFuelMaxLiters = 80d },
+                Track = new HistoricalTrackIdentity(),
+                Session = new HistoricalSessionIdentity { SessionType = "Race", SessionLaps = "40" },
+                Conditions = new HistoricalSessionInfoConditions(),
+                FuelCapacityRules = new HistoricalFuelCapacityRules
+                {
+                    DriverCarMaxFuelPercent = 1d, CarClassMaxFuelPercent = 1d
+                }
+            },
+            Fuel = LiveFuelSnapshot.Unavailable with { HasValidFuel = true, FuelLevelLiters = 52d },
+            HasFrameForCurrentContext = true,
+            HasSessionInfoForCurrentCollection = true,
+            Models = LiveRaceModels.Empty with
+            {
+                Session = LiveSessionModel.Empty with { HasData = true, SessionType = "Race", SessionState = 4, SessionLapsTotal = 40 },
+                RaceProgress = LiveRaceProgressModel.Empty with
+                {
+                    HasData = true, OverallLeaderProgressLaps = 22.5d, StrategyCarProgressLaps = 20.5d
+                },
+                RaceProjection = LiveRaceProjectionModel.Empty with
+                {
+                    HasData = true, OverallLeaderPaceSeconds = 100d, TeamPaceSeconds = 108d,
+                    OverallLeaderPaceSource = "rolling overall leader pace", TeamPaceSource = "rolling strategy pace"
+                }
+            },
+            FuelPerLapWindow = new LiveFuelPerLapWindow(
+                Last: null, FiveLapAverage: null, TenLapAverage: null, Max: null,
+                AcceptedSampleCount: 3,
+                CleanSamples: Enumerable.Range(0, 3)
+                    .Select(lap => new LiveFuelPerLapAcceptedSample(3d, 1d, 3d, 108d, lap * 108d, (lap + 1) * 108d))
+                    .ToArray(),
+                FormationFuelUsedLiters: null, PitOrEdgeFuelUsedLiters: null)
+        };
+
+        var factual = FuelV2LiveSnapshotComposer.From(snapshot);
+        Assert.Equal(37d, factual.LapBudget.EstimatedLocalFinishLap);
+        Assert.Equal(16.5d, factual.LapBudget.ScoringDistance);
+        Assert.Equal(49.5d, factual.FinishFuel?.ExpectedLiters);
+        Assert.True(factual.FinishFuel?.ConservativeLiters > factual.FinishFuel?.ExpectedLiters);
+        Assert.Null(factual.FinishStrategy);
+
+        var matched = new FuelV2LiveFinishStrategyEvidence(10d, 2d, [2.7d, 2.7d, 2.7d],
+            [0.3d, 0.3d, 0.3d], new FuelV2FinishPitTiming(PitServiceExecutionMode.Sequential, true, false,
+                [1d, 1d, 1d], [], [25d, 25d, 25d]));
+        var withEvidence = FuelV2LiveSnapshotComposer.From(snapshot,
+            new FuelV2LiveSnapshotOptions(FinishStrategyEvidence: matched));
+        Assert.NotNull(withEvidence.FinishStrategy);
+        Assert.Null(withEvidence.PitRequest);
     }
 
     [Fact]

@@ -32,12 +32,38 @@ source/missing-signal counts, and source confidence/rejection labels. These
 records are training and calibration evidence only until a later promotion
 decision explicitly allows Fuel V2 strategy to consume them.
 
+## Current local finish and strategy validation
+
+The V2 race budget predicts the overall checkered crossing and then the local
+car's scoring line. Scheduled race laps, the modeled local finish lap, and
+fractional distance to burn fuel are separate. A published remaining-laps
+value provides schedule context when there is too little evidence to project
+the local finish. Fixed and timed forecasts wait for local crossing evidence
+after the checkered. A fixed-lap race can finish locally with fewer crossings
+than the leader, and a timed race can finish after the clock reaches zero.
+
+The pace window follows the active overall car's scoring identity. It warms
+the front four cars from continuous, clean crossings, tracks each car
+separately, and marks unconfirmed or aging pace as provisional. It clears
+samples on a measured wet/dry change. Car class does not rank contenders or
+seed a presumed leader. A new leader can use its own current-condition
+samples immediately when the window is qualified.
+
+The finish calculator records expected fuel distance and an upper planning
+distance. The staged save-versus-stop comparison requires an achievable
+saving burn and matched pace cost, a verified capacity, fuel and reserve
+through pit entry, a reachable exit fuel target, and a time advantage that
+persists across the evidence bounds. It evaluates sequential and overlapping
+service when both remain plausible. The factual presenter has no matched live
+saving or verified service-timing source to activate this comparison. Its
+customer-facing rows continue to show observed and modeled lap/fuel context.
+
 ## Race Lap Budget Quality Gate
 
 Goal: classify the race lap budget before Fuel V2 promotes strategy advice.
-Lap-count races can usually use iRacing's published lap fields directly. Timed
-races need stricter source and confidence handling because the app must infer
-the finish lap from the session clock, leader progress, and pace.
+Published iRacing lap fields establish the scheduled lap limit. Both race
+formats use overall leader progress and pace to project where the local car
+will take the checkered.
 
 ### Product Decision
 
@@ -70,7 +96,8 @@ Conservative bias:
 Observed SDK/session sources relevant to race lap budget:
 
 - `SessionLapsRemainEx`: iRacing's published remaining-laps value. Treat finite
-  positive values below the unlimited sentinel as authoritative.
+  positive values below the unlimited sentinel as schedule context. Raw local
+  versus overall scope remains a replay question.
 - `SessionLaps`: session YAML scheduled laps. Use as fixed-lap fallback when it
   is a real lap count, not `unlimited`.
 - `SessionLapsTotal`: live total laps when finite and plausible.
@@ -5776,3 +5803,45 @@ Initial product posture: fuel-sector Track Map is an exploratory visualization
 and engineering aid. It should not become proof that a driver can delete a stop
 until sector estimates agree with completed-lap fuel deltas and race-lap-budget
 confidence is high enough.
+
+
+### Condition changes, timed finish, and spotting benchmarks
+
+The staged finish comparison accepts explicit condition, matched pace, and
+measured service evidence. A new burn regime can raise the safety bound from
+a given point in the remaining distance. When that regime has too few
+qualified laps, the result holds. Match normal and saving trials by fuel load,
+grip, and traffic before marking them comparable. The decision keeps each
+pair's burn and pace together. Fuel feasibility still uses an upper bound.
+
+The pit comparison keeps travel, fuel flow, tires, measured service overlap,
+other stationary work, and fuel delivery distinct. The fill target first
+covers the longest supported next leg and reserve. Any measured allowance for
+under-delivery must also fit within the physical tank room. Grid fuel and
+stops use the same quantity rule. An unavailable horizon or impossible
+quantity leaves the target unavailable. The timed finish comparison computes
+each plan's scoring crossing through a plausible flag window. It compares
+completed crossings before elapsed time. If the verdict changes across the
+evidence bounds, the result holds.
+
+The spotter model estimates the next routine fuel window from an exact
+car/layout/build/rules history sample, progress by race condition, and
+observed pit-road visits. Repeated comparable visits can refine cadence. Pit
+duration leaves both partial or no fuel and a full fill possible, so the
+forecast interval is wider after an unverified stop. A verified same-entry,
+same-race fuel checkpoint supersedes older visits when a driver hands off to
+spot. Live burn measured before the handoff decays in weight over the next
+laps. A newer ambiguous visit takes over as the likely origin. A switched
+entry, lost progress continuity, or mismatched history cannot establish a
+spotter fuel anchor. The result describes a modeled routine stop, with a
+strict next-two-lap gate and a provisional interval.
+
+These are staged Core calculations exercised by the managed replays. Live
+advice depends on wiring and validating qualified matched pace, service, and
+spotter history providers in the app. Run the [observer generator](../tools/analysis/benchmark_fuel_v2_observers.py)
+with `generate <output-directory>`. Set `TMR_FUEL_OBSERVER_BENCHMARK_DIRECTORY`
+to that path and run `FuelV2ObserverReplayTests` and `FuelV2FillRaceSweepTests`.
+Run the generator with `score <output-directory>` to compare the forecasts
+against the independent point formulas and the outcomes. The observations and
+scoring outcomes are written separately. The full-race fill sweep carries
+each policy's resulting fuel state into its next decision.

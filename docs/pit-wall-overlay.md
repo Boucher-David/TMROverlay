@@ -1,6 +1,6 @@
 # Pit Wall overlay
 
-Open **Pit Wall** from the Windows tray menu or visit `http://localhost:8765/overlays/pit-wall` on the Windows computer. Use the localhost port shown by your app if it differs from the default. Move the browser window to your second screen. The page reads the same normalized race state as the other browser overlays.
+Open **Pit Wall** from its tab in Settings or from the Windows tray menu. The Settings tab also copies the workspace URL. You can also visit `http://localhost:8765/overlays/pit-wall` on the Windows computer. Use the localhost port shown by your app if it differs from the default. Move the browser window to your second screen. The page reads the same normalized race state as the other browser overlays.
 
 - **Watched car** defaults to the team or player car when that identity is available. Use **Pin car** to follow a different entry. The pin stays separate from the simulator camera and resets with the session. **Pinned class**, **Overall**, and **Nearby in order** filter the timing table. Nearby uses positions in the race order as its reference.
 - **Pit service** shows current local observed pit state, requested service, and available repair timers. Fuel and pit requests require a fresh local driver or pit context for the pinned car. A spectator or an unrelated pin still receives the timing rows their client sees.

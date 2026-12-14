@@ -152,6 +152,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
     private readonly ILiveTelemetrySource _liveTelemetrySource;
     private readonly IOverlayBridgeFuelInputSource _overlayBridgeFuelInputSource;
     private readonly TrackMapStore _trackMapStore;
+    private readonly PitRejoinProjectionQueryService? _pitRejoinQuery;
     private readonly SessionHistoryQueryService _historyQueryService;
     private readonly FuelV2OverlayOptions _fuelV2OverlayOptions;
     private readonly FuelV2PitServiceTireHistoryQueryService? _fuelV2TireHistoryQueryService;
@@ -227,7 +228,8 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         FuelV2PitServiceTireHistoryQueryService? fuelV2TireHistoryQueryService = null,
         FuelV2HistoryNormalBurnQueryService? fuelV2NormalHistoryQueryService = null,
         FuelV2ModelReadinessQueryService? fuelV2ModelReadinessQueryService = null,
-        IOverlayBridgeFuelInputSource? overlayBridgeFuelInputSource = null)
+        IOverlayBridgeFuelInputSource? overlayBridgeFuelInputSource = null,
+        PitRejoinProjectionQueryService? pitRejoinQuery = null)
         : base(settings, saveSettings, definition.DefaultWidth, definition.DefaultHeight)
     {
         _kind = kind;
@@ -235,6 +237,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
         _liveTelemetrySource = liveTelemetrySource;
         _overlayBridgeFuelInputSource = overlayBridgeFuelInputSource ?? OverlayBridgeUnavailableFuelInputSource.Instance;
         _trackMapStore = trackMapStore;
+        _pitRejoinQuery = pitRejoinQuery;
         _historyQueryService = historyQueryService;
         _fuelV2OverlayOptions = fuelV2OverlayOptions ?? FuelV2OverlayOptions.Disabled;
         _fuelV2TireHistoryQueryService = fuelV2TireHistoryQueryService;
@@ -3024,7 +3027,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
             RefreshTrackMap(snapshot, now);
         }
 
-        var viewModel = TrackMapOverlayViewModel.From(snapshot, now, _settings, _trackMap);
+        var viewModel = TrackMapOverlayViewModel.From(snapshot, now, _settings, _trackMap, _pitRejoinQuery);
         var renderModel = _trackMapRenderBuilder.Build(viewModel, now);
         return new DesignV2OverlayModel(
             viewModel.Title,
@@ -4771,6 +4774,7 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
                 label.Alignment,
                 ColorHex(RenderTrackMapColor(label.Color)))))
             .ToArray();
+        var primitives = model.Primitives.Concat(model.PitRejoin?.Primitives ?? []).ToArray();
         return new DesignV2LayoutBody("track-map", LayoutRect(rect))
         {
             Vector = new DesignV2LayoutVector(
@@ -4780,11 +4784,12 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
                 scaleX,
                 scaleY,
                 model.Markers.Count,
-                model.Primitives.Count,
+                primitives.Length,
                 labels.Length)
             {
                 Items = model.Markers.Select(marker => TrackMapMarkerItem(target, marker, scaleX, scaleY)).ToArray(),
-                Primitives = model.Primitives.Select(primitive => TrackMapPrimitiveLayout(target, primitive, scaleX, scaleY)).ToArray(),
+                Primitives = primitives.Select(primitive => TrackMapPrimitiveLayout(target, primitive, scaleX, scaleY)).ToArray(),
+                PitRejoin = model.PitRejoin?.Evidence,
                 Labels = labels,
                 MapKind = model.MapKind,
                 ShouldRender = model.IsAvailable && model.HasContent
@@ -8780,6 +8785,8 @@ internal sealed record DesignV2LayoutVector(
     int PrimitiveCount,
     int LabelCount)
 {
+    public TrackMapPitRejoinProjection? PitRejoin { get; init; }
+
     public bool ShouldRender { get; init; }
 
     public double? SurfaceAlpha { get; init; }

@@ -1,3 +1,4 @@
+using TmrOverlay.App.History;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -43,6 +44,7 @@ internal sealed class TrackMapForm : PersistentOverlayForm
 
     private readonly ILiveTelemetrySource _liveTelemetrySource;
     private readonly TrackMapStore _trackMapStore;
+    private readonly PitRejoinProjectionQueryService? _pitRejoinQuery;
     private readonly ILogger<TrackMapForm> _logger;
     private readonly AppPerformanceState _performanceState;
     private readonly OverlaySettings _settings;
@@ -68,7 +70,8 @@ internal sealed class TrackMapForm : PersistentOverlayForm
         AppPerformanceState performanceState,
         OverlaySettings settings,
         string fontFamily,
-        Action saveSettings)
+        Action saveSettings,
+        PitRejoinProjectionQueryService? pitRejoinQuery = null)
         : base(
             settings,
             saveSettings,
@@ -78,6 +81,7 @@ internal sealed class TrackMapForm : PersistentOverlayForm
         _fontFamily = fontFamily;
         _liveTelemetrySource = liveTelemetrySource;
         _trackMapStore = trackMapStore;
+        _pitRejoinQuery = pitRejoinQuery;
         _logger = logger;
         _performanceState = performanceState;
         _settings = settings;
@@ -187,7 +191,7 @@ internal sealed class TrackMapForm : PersistentOverlayForm
                 RefreshTrackMap(_latestSnapshot, now);
             }
 
-            _viewModel = TrackMapOverlayViewModel.From(_latestSnapshot, now, _settings, _trackMap);
+            _viewModel = TrackMapOverlayViewModel.From(_latestSnapshot, now, _settings, _trackMap, _pitRejoinQuery);
             _alternateRenderModel = _viewModel.Mode == TrackMapModes.Track
                 ? null
                 : TrackMapRenderModel.FromViewModel(_viewModel);
@@ -258,13 +262,14 @@ internal sealed class TrackMapForm : PersistentOverlayForm
         using var interiorBrush = TrackInteriorBrush();
         var sectors = _viewModel.Sectors;
         var showSectorBoundaries = _viewModel.ShowSectorBoundaries;
+        var pitRejoin = _viewModel.IsAvailable ? _viewModel.PitRejoin : null;
         if (_viewModel.TrackMap?.RacingLine.Points is { Count: >= 3 })
         {
-            DrawGeneratedMap(graphics, drawBounds, _viewModel.TrackMap, markers, sectors, interiorBrush, showSectorBoundaries);
+            DrawGeneratedMap(graphics, drawBounds, _viewModel.TrackMap, markers, sectors, interiorBrush, showSectorBoundaries, pitRejoin);
             return;
         }
 
-        DrawCircleFallback(graphics, drawBounds, markers, sectors, interiorBrush, showSectorBoundaries);
+        DrawCircleFallback(graphics, drawBounds, markers, sectors, interiorBrush, showSectorBoundaries, pitRejoin);
     }
 
     private RectangleF DrawingBounds()
@@ -286,12 +291,13 @@ internal sealed class TrackMapForm : PersistentOverlayForm
         IReadOnlyList<TrackMapMarker> markers,
         IReadOnlyList<LiveTrackSectorSegment> sectors,
         Brush interiorBrush,
-        bool showSectorBoundaries)
+        bool showSectorBoundaries,
+        TrackMapPitRejoinProjection? pitRejoin)
     {
         var transform = TrackMapTransform.From(document, drawBounds);
         if (transform is null)
         {
-            DrawCircleFallback(graphics, drawBounds, markers, sectors, interiorBrush, showSectorBoundaries);
+            DrawCircleFallback(graphics, drawBounds, markers, sectors, interiorBrush, showSectorBoundaries, pitRejoin);
             return;
         }
 
@@ -339,6 +345,8 @@ internal sealed class TrackMapForm : PersistentOverlayForm
             graphics,
             markers,
             marker => PointOnGeometry(document.RacingLine, transform, marker.LapDistPct));
+        DrawPitRejoin(graphics, pitRejoin, progress =>
+            PointOnGeometry(document.RacingLine, transform, progress) ?? PointOnEllipse(drawBounds, progress));
     }
 
     private static void DrawCircleFallback(
@@ -347,7 +355,8 @@ internal sealed class TrackMapForm : PersistentOverlayForm
         IReadOnlyList<TrackMapMarker> markers,
         IReadOnlyList<LiveTrackSectorSegment> sectors,
         Brush interiorBrush,
-        bool showSectorBoundaries)
+        bool showSectorBoundaries,
+        TrackMapPitRejoinProjection? pitRejoin)
     {
         graphics.FillEllipse(interiorBrush, drawBounds);
         using (var haloPen = new Pen(TrackHaloColor, TrackHaloWidth)
@@ -375,6 +384,18 @@ internal sealed class TrackMapForm : PersistentOverlayForm
             graphics,
             markers,
             marker => PointOnEllipse(drawBounds, marker.LapDistPct));
+        DrawPitRejoin(graphics, pitRejoin, progress => PointOnEllipse(drawBounds, progress));
+    }
+
+    private static void DrawPitRejoin(Graphics graphics, TrackMapPitRejoinProjection? projection,
+        Func<double, PointF> position)
+    {
+        var model = TrackMapPitRejoinRenderModel.From(projection, progress =>
+        {
+            var point = position(progress);
+            return new TrackMapRenderPoint(point.X, point.Y);
+        });
+        TrackMapNativeRenderer.DrawPitRejoin(graphics, RectangleF.Empty, model);
     }
 
     private static void DrawGeometry(

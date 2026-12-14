@@ -172,6 +172,9 @@ internal sealed record TrackMapRenderModel(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<TrackMapRenderLabel>? Labels { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TrackMapPitRejoinRenderModel? PitRejoin { get; init; }
+
     [JsonIgnore]
     public bool HasContent => Primitives.Count > 0 || Labels?.Count > 0;
 
@@ -254,7 +257,17 @@ internal sealed record TrackMapRenderModel(
             viewModel.IsAvailable,
             hasGeneratedMap ? "generated" : "circle",
             primitives,
-            AddPenaltyBadges(renderMarkers, viewModel.Penalties));
+            AddPenaltyBadges(renderMarkers, viewModel.Penalties))
+        {
+            PitRejoin = viewModel.IsAvailable
+                ? TrackMapPitRejoinRenderModel.From(viewModel.PitRejoin, MapPoint)
+                : null
+        };
+
+        TrackMapRenderPoint MapPoint(double progress) =>
+            viewModel.TrackMap is { } track && transform is not null
+                ? PointOnGeometry(track.RacingLine, transform, progress) ?? PointOnEllipse(progress)
+                : PointOnEllipse(progress);
     }
 
     private static IReadOnlyList<TrackMapRenderMarker> AddPenaltyBadges(

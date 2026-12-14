@@ -57,13 +57,22 @@ function trackMapSvg(renderModel) {
   const badges = markerModels.map(marker => penaltyBadgeMarkup(marker.penaltyBadge)).join('');
   const statuses = markerModels.filter(marker => marker.penaltyBadge?.penalty?.label)
     .map(marker => marker.penaltyBadge.penalty.label).join(', ');
-  const description = statuses ? `Track map. Penalties: ${statuses}` : 'Track map';
+  const rejoin = renderModel.pitRejoin;
+  const rejoinMarkup = rejoin?.primitives?.length
+    ? `<g class="track-map-pit-rejoin"><title>Estimated pit rejoin relative to current traffic</title>${rejoin.primitives.map(primitiveMarkup).join('')}</g>`
+    : '';
+  const description = [
+    'Track map',
+    statuses && `Penalties: ${statuses}`,
+    rejoinMarkup && 'Estimated pit rejoin relative to current traffic'
+  ].filter(Boolean).join('. ');
   const labels = (renderModel.labels || []).map(labelMarkup).join('');
   return `
     <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(description)}">
       ${primitives}
       ${markers}
       ${badges}
+      ${rejoinMarkup}
       ${labels}
     </svg>`;
 }

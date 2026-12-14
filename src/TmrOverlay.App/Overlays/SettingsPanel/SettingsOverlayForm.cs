@@ -11,6 +11,7 @@ using TmrOverlay.App.Overlays.Content;
 using TmrOverlay.App.Overlays.DesignV2;
 using TmrOverlay.App.Overlays.Flags;
 using TmrOverlay.App.Overlays.GarageCover;
+using TmrOverlay.App.Overlays.PitWall;
 using TmrOverlay.App.Overlays.GapToLeader;
 using TmrOverlay.App.Overlays.Standings;
 using TmrOverlay.App.Overlays.StreamChat;
@@ -324,6 +325,7 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
                 DownloadAndPrepareUpdateAsync = DownloadAndPrepareUpdateFromSettingsAsync,
                 RestartToApplyUpdate = RestartToApplyUpdateFromSettings,
                 CopyTextToClipboard = CopyTextToClipboard,
+                OpenBrowser = OpenPitWallWorkspace,
                 SetSessionPreview = SetSessionPreview,
                 SessionPreviewSnapshot = _sessionPreviewState.Snapshot,
                 ImportGarageCoverImage = ImportGarageCoverImage,
@@ -623,6 +625,7 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
                 _tabs.TabPages.Add(CreateOverlayTab(overlay));
             }
 
+            _tabs.TabPages.Add(CreatePitWallTab());
             _tabs.TabPages.Add(CreateSupportTab());
             _tabs.SelectedIndex = 0;
         });
@@ -1130,6 +1133,39 @@ internal sealed class SettingsOverlayForm : PersistentOverlayForm
         page.Controls.Add(_releaseUpdateStatusLabel);
         page.Controls.Add(checkButton);
         page.Controls.Add(_releaseUpdatePrimaryButton);
+    }
+
+    private TabPage CreatePitWallTab()
+    {
+        var page = CreateTabPage(PitWallBrowserSource.Page.Title);
+        page.Tag = PitWallBrowserSource.Id;
+        var url = PitWallBrowserSource.WorkspaceUrl(_localhostOverlayOptions.Prefix);
+        page.Controls.Add(CreateSectionLabel(PitWallBrowserSource.Page.Title, 18, 18, 500));
+        page.Controls.Add(CreateLabel("Live race timing and pit information for a second screen.", 22, 59, 520));
+        page.Controls.Add(new TextBox
+        {
+            Text = url, ReadOnly = true, AccessibleName = "Pit Wall URL",
+            Location = new Point(22, 96), Size = new Size(420, 26)
+        });
+        var open = new Button { Text = "Open", Location = new Point(22, 134), AutoSize = true };
+        open.Click += (_, _) => OpenPitWallWorkspace(url);
+        page.Controls.Add(open);
+        var copy = new Button { Text = "Copy URL", Location = new Point(113, 134), AutoSize = true };
+        copy.Click += (_, _) => CopyTextToClipboard(url);
+        page.Controls.Add(copy);
+        return page;
+    }
+
+    private void OpenPitWallWorkspace(string url)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
+        }
+        catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            SetSupportStatus($"Could not open Pit Wall: {exception.Message}", isError: true);
+        }
     }
 
     private TabPage CreateSupportTab()

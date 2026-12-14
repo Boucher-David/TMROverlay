@@ -110,7 +110,7 @@ public sealed partial class FuelRaceForecastSweepTests
                 var exactHistory = Predict(checkpoint, includeExactHistory: true, pace: pace);
                 Assert.Equal(withoutHistory.V2LapBudget.PrimaryLapsRemaining, exactHistory.V2LapBudget.PrimaryLapsRemaining);
                 AssertNear(checkpoint.EffectiveCapacityLiters, exactHistory.EffectiveCapacityLiters, checkpoint);
-                groups[horizon].Add(new EnduranceOutcome(checkpoint, truth, withoutHistory, exactHistory));
+                groups[horizon].Add(new EnduranceOutcome(checkpoint, truth, withoutHistory, exactHistory, pace));
             }
         }
 
@@ -128,6 +128,7 @@ public sealed partial class FuelRaceForecastSweepTests
             var rows = groups[horizon];
             Assert.Equal(EnduranceRacesPerDuration, rows.Count);
             ReportEnduranceHorizon(horizon, rows);
+            ExportEnduranceBlindCases(hours, horizon, rows);
         }
     }
 
@@ -409,5 +410,5 @@ public sealed partial class FuelRaceForecastSweepTests
     private sealed record EnduranceConditions(bool ChangesPace, double SlowStartSeconds, double SlowEndSeconds, double Drift, double DriverHours);
     private readonly record struct EnduranceLap(FinishLineCrossing Crossing, bool ReducedPace);
     private readonly record struct EndurancePosition(int CompletedLaps, double ProgressLaps, double CumulativeBurnLiters);
-    private sealed record EnduranceOutcome(Scenario Frame, Observation Truth, Forecast NoHistory, Forecast ExactHistory);
+    private sealed record EnduranceOutcome(Scenario Frame, Observation Truth, Forecast NoHistory, Forecast ExactHistory, ForecastPaceEvidence Pace);
 }

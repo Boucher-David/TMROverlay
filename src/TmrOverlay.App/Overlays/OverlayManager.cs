@@ -57,6 +57,7 @@ internal sealed class OverlayManager : IDisposable
     private readonly LocalhostOverlayState _localhostOverlayState;
     private readonly LanTelemetryShare _lanTelemetryShare;
     private readonly TrackMapStore _trackMapStore;
+    private readonly PitRejoinProjectionQueryService? _pitRejoinQuery;
     private readonly StreamChatOverlaySource _streamChatSource;
     private readonly ILiveTelemetrySource _liveTelemetrySource;
     private readonly IOverlayBridgeFuelInputSource _overlayBridgeFuelInputSource;
@@ -124,7 +125,8 @@ internal sealed class OverlayManager : IDisposable
         FuelV2OverlayOptions? fuelV2OverlayOptions = null,
         FuelV2PitServiceTireHistoryQueryService? fuelV2TireHistoryQueryService = null,
         FuelV2HistoryNormalBurnQueryService? fuelV2NormalHistoryQueryService = null,
-        FuelV2ModelReadinessQueryService? fuelV2ModelReadinessQueryService = null)
+        FuelV2ModelReadinessQueryService? fuelV2ModelReadinessQueryService = null,
+        PitRejoinProjectionQueryService? pitRejoinQuery = null)
     {
         _settingsStore = settingsStore;
         _storageOptions = storageOptions;
@@ -143,6 +145,7 @@ internal sealed class OverlayManager : IDisposable
         _localhostOverlayState = localhostOverlayState;
         _lanTelemetryShare = lanTelemetryShare;
         _trackMapStore = trackMapStore;
+        _pitRejoinQuery = pitRejoinQuery;
         _streamChatSource = streamChatSource;
         _liveTelemetrySource = liveTelemetrySource;
         _overlayBridgeFuelInputSource = overlayBridgeFuelInputSource;
@@ -412,7 +415,8 @@ internal sealed class OverlayManager : IDisposable
                     _performanceState,
                     settings,
                     SelectedFontFamily,
-                    SaveSettings)),
+                    SaveSettings,
+                    _pitRejoinQuery)),
             650,
             400),
         new OverlayRegistration(
@@ -582,7 +586,8 @@ internal sealed class OverlayManager : IDisposable
             _fuelV2TireHistoryQueryService,
             _fuelV2NormalHistoryQueryService,
             _fuelV2ModelReadinessQueryService,
-            _overlayBridgeFuelInputSource);
+            _overlayBridgeFuelInputSource,
+            _pitRejoinQuery);
     }
 
     private static bool UseDesignV2LiveOverlays

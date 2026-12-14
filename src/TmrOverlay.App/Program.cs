@@ -179,6 +179,7 @@ internal static class Program
                 services.AddSingleton<FuelV2HistoryImporter>();
                 services.AddSingleton<FuelV2HistoryNormalBurnQueryService>();
                 services.AddSingleton<FuelV2PitServiceTireHistoryQueryService>();
+                services.AddSingleton<PitRejoinProjectionQueryService>();
                 services.AddSingleton<FuelV2ModelReadinessQueryService>();
                 services.AddSingleton<CurrentSessionCarRadarCalibrationStore>();
                 services.AddSingleton<SessionHistoryQueryService>();

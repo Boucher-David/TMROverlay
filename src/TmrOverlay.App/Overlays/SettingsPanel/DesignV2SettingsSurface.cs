@@ -12,6 +12,7 @@ using TmrOverlay.App.Overlays.Content;
 using TmrOverlay.App.Overlays.Flags;
 using TmrOverlay.App.Overlays.GarageCover;
 using TmrOverlay.App.Overlays.GapToLeader;
+using TmrOverlay.App.Overlays.PitWall;
 using TmrOverlay.App.Overlays.Standings;
 using TmrOverlay.App.Overlays.StreamChat;
 using TmrOverlay.App.Overlays.Styling;
@@ -53,6 +54,8 @@ internal sealed class DesignV2SettingsCallbacks
     public required Action RestartToApplyUpdate { get; init; }
 
     public required Action<string> CopyTextToClipboard { get; init; }
+
+    public Action<string>? OpenBrowser { get; init; }
 
     public required Action<OverlaySessionKind?> SetSessionPreview { get; init; }
 
@@ -372,6 +375,13 @@ internal sealed partial class DesignV2SettingsSurface : Control
             return;
         }
 
+        if (_selectedTabId == PitWallBrowserSource.Id)
+        {
+            DrawContentHeader(graphics, "Pit Wall", "Live race timing and pit information for a second screen.");
+            DrawPitWallPage(graphics);
+            return;
+        }
+
         if (!_overlayById.TryGetValue(_selectedTabId, out var definition))
         {
             DrawContentHeader(graphics, "Settings", "Overlay settings and browser-source controls.");
@@ -496,6 +506,12 @@ internal sealed partial class DesignV2SettingsSurface : Control
 
         if (string.Equals(_selectedTabId, OverlayBridgeTabId, StringComparison.OrdinalIgnoreCase))
         {
+            return;
+        }
+
+        if (_selectedTabId == PitWallBrowserSource.Id)
+        {
+            BuildPitWallControls();
             return;
         }
 
@@ -1887,12 +1903,17 @@ internal sealed partial class DesignV2SettingsSurface : Control
 
     private void DrawLocalhostBox(Graphics graphics, OverlayDefinition definition, Rectangle bounds)
     {
-        FillRounded(graphics, bounds, 8, Rgb(4, 9, 20));
-        StrokeRounded(graphics, bounds, 8, BorderDim, 1f);
-        var text = BrowserOverlayCatalog.TryGetRouteForOverlayId(definition.Id, out var route)
+        var url = BrowserOverlayCatalog.TryGetRouteForOverlayId(definition.Id, out var route)
             ? $"{_localhostOverlayOptions.Prefix.TrimEnd('/')}{route}"
             : "No localhost route";
-        DrawText(graphics, text, new Rectangle(bounds.Left + 16, bounds.Top + 8, bounds.Width - 40, 18), 12f, FontStyle.Regular, Rgb(159, 220, 255), monospaced: true);
+        DrawLocalhostBox(graphics, url, bounds);
+    }
+
+    private void DrawLocalhostBox(Graphics graphics, string url, Rectangle bounds)
+    {
+        FillRounded(graphics, bounds, 8, Rgb(4, 9, 20));
+        StrokeRounded(graphics, bounds, 8, BorderDim, 1f);
+        DrawText(graphics, url, new Rectangle(bounds.Left + 16, bounds.Top + 8, bounds.Width - 40, 18), 12f, FontStyle.Regular, Rgb(159, 220, 255), monospaced: true);
     }
 
     private void DrawPanel(Graphics graphics, Rectangle rect, string title)
@@ -2234,6 +2255,7 @@ internal sealed partial class DesignV2SettingsSurface : Control
     {
         return string.Equals(tabId, GeneralTabId, StringComparison.OrdinalIgnoreCase)
             || string.Equals(tabId, OverlayBridgeTabId, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(tabId, PitWallBrowserSource.Id, StringComparison.OrdinalIgnoreCase)
             || string.Equals(tabId, SupportTabId, StringComparison.OrdinalIgnoreCase)
             || _overlayById.ContainsKey(tabId);
     }
@@ -2261,6 +2283,7 @@ internal sealed partial class DesignV2SettingsSurface : Control
             }
         }
 
+        tabs.Add(new SidebarTab(PitWallBrowserSource.Id, PitWallBrowserSource.Page.Title));
         tabs.Add(new SidebarTab(OverlayBridgeTabId, "Overlay Bridge"));
         tabs.Add(new SidebarTab(SupportTabId, "Support"));
         return tabs;

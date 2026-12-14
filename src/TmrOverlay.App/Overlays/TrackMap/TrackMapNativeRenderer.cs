@@ -35,6 +35,8 @@ internal static class TrackMapNativeRenderer
             }
         }
 
+        DrawPitRejoin(graphics, target, model.PitRejoin, scaleX, scaleY);
+
         foreach (var label in model.Labels ?? [])
         {
             var bounds = label.Bounds;
@@ -42,6 +44,20 @@ internal static class TrackMapNativeRenderer
             DrawText(graphics, label.Text, font, RenderTrackMapColor(label.Color),
                 ScaleRect(target, bounds.X, bounds.Y, bounds.Width, bounds.Height, scaleX, scaleY),
                 label.Alignment == "left" ? ContentAlignment.MiddleLeft : ContentAlignment.MiddleCenter);
+        }
+    }
+
+    internal static void DrawPitRejoin(Graphics graphics, RectangleF target,
+        TrackMapPitRejoinRenderModel? rejoin, float scaleX = 1f, float scaleY = 1f)
+    {
+        if (rejoin is null)
+        {
+            return;
+        }
+
+        foreach (var primitive in rejoin.Primitives)
+        {
+            DrawTrackMapPrimitive(graphics, target, primitive, scaleX, scaleY);
         }
     }
 

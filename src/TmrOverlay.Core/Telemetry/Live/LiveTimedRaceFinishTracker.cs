@@ -29,7 +29,9 @@ internal sealed class LiveTimedRaceFinishTracker
     public LiveTimedRaceFinish Update(
         HistoricalSessionContext context, LiveSessionModel session, HistoricalTelemetrySample sample)
     {
-        if (!LiveRaceLapBudgetEstimator.IsTimedRace(context, session))
+        var fixedTotal = LiveRaceLapBudgetEstimator.IsRaceSession(context, session)
+            ? LiveRaceLapBudgetEstimator.ScheduledFixedLapTotal(context, session) : null;
+        if (fixedTotal is null && !LiveRaceLapBudgetEstimator.IsTimedRace(context, session))
         {
             Reset();
             return _finish;
@@ -48,12 +50,16 @@ internal sealed class LiveTimedRaceFinishTracker
             }
         }
 
-        if (session.SessionState is < 5 && session.SessionTimeRemainSeconds is > 0d)
+        var fixedFlag = fixedTotal is { } laps && (session.SessionState is >= 5
+            || leader is { } current && current.CompletedLaps >= laps
+            || (session.SessionFlags.GetValueOrDefault() & CheckeredBit) != 0);
+        if (!fixedFlag && session.SessionState is < 5 && session.SessionTimeRemainSeconds is > 0d)
         {
             // Explicitly reopening a running clock can precede a later finish.
             _finish = LiveTimedRaceFinish.Unobserved;
         }
-        else if (session.SessionState is >= 5 || (session.SessionState is null or 4 && session.SessionTimeRemainSeconds == 0d))
+        else if (fixedFlag || session.SessionState is >= 5
+            || (fixedTotal is null && session.SessionState is null or 4 && session.SessionTimeRemainSeconds == 0d))
         {
             var leaderCrossed = CrossedLine(_lastLeader, leader);
             var localCrossed = CrossedLine(_lastLocal, local);
@@ -69,7 +75,8 @@ internal sealed class LiveTimedRaceFinishTracker
                 {
                     _finish = LiveTimedRaceFinish.LocalCrossingObserved;
                 }
-                else if (leaderCrossed || (session.SessionFlags.GetValueOrDefault() & CheckeredBit) != 0)
+                else if (leaderCrossed || (fixedFlag && leader is { } finisher && finisher.CompletedLaps >= fixedTotal)
+                    || (session.SessionFlags.GetValueOrDefault() & CheckeredBit) != 0)
                 {
                     // A global flag can qualify later local crossings. If both
                     // cars cross in the same packet without a known order, wait

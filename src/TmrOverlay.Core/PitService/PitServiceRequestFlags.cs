@@ -13,6 +13,8 @@ internal static class PitServiceRequestFlags
     private const int TearoffService = 0x20;
     private const int FastRepairService = 0x40;
 
+    public static bool IsFuelOnly(int? flags) => flags == FuelService;
+
     public static PitServiceRequestFlagSelection Decode(int? flags)
     {
         var value = flags.GetValueOrDefault();

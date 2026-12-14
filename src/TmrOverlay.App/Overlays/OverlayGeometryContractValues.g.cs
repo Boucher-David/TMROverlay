@@ -247,6 +247,9 @@ internal static class OverlayGeometryContractValues
             TrackMapPenaltyBadgeDiameter: CanvasOverlays.TrackMapPenaltyBadgeDiameter,
             TrackMapPenaltyBadgeGap: CanvasOverlays.TrackMapPenaltyBadgeGap,
             TrackMapPenaltyBadgeFontSize: CanvasOverlays.TrackMapPenaltyBadgeFontSize,
+            TrackMapPitRejoinDiameter: CanvasOverlays.TrackMapPitRejoinDiameter,
+            TrackMapPitRejoinOutlineWidth: CanvasOverlays.TrackMapPitRejoinOutlineWidth,
+            TrackMapPitRejoinRangeWidth: CanvasOverlays.TrackMapPitRejoinRangeWidth,
             CarRadarWidth: CanvasOverlays.CarRadarWidth,
             CarRadarHeight: CanvasOverlays.CarRadarHeight,
             GarageCoverWidth: CanvasOverlays.GarageCoverWidth,
@@ -864,6 +867,9 @@ internal static class OverlayGeometryContractValues
         internal const int TrackMapPenaltyBadgeDiameter = 13;
         internal const int TrackMapPenaltyBadgeGap = 2;
         internal const int TrackMapPenaltyBadgeFontSize = 9;
+        internal const int TrackMapPitRejoinDiameter = 13;
+        internal const int TrackMapPitRejoinOutlineWidth = 2;
+        internal const int TrackMapPitRejoinRangeWidth = 3;
         internal const int CarRadarWidth = 300;
         internal const int CarRadarHeight = 300;
         internal const int GarageCoverWidth = 1280;
@@ -1000,8 +1006,8 @@ internal static class OverlayGeometryContractValues
         internal const int SidebarTabX = 34;
         internal const int SidebarTabY = 100;
         internal const int SidebarTabWidth = 164;
-        internal const int SidebarTabHeight = 27;
-        internal const int SidebarTabStride = 32;
+        internal const int SidebarTabHeight = 26;
+        internal const int SidebarTabStride = 30;
         internal const int CloseButtonX = 1090;
         internal const int CloseButtonY = 18;
         internal const int FieldRowDefaultWidth = 346;

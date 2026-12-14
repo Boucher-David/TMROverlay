@@ -1,3 +1,4 @@
+using TmrOverlay.App.History;
 using TmrOverlay.Core.Overlays;
 using TmrOverlay.Core.Settings;
 using TmrOverlay.Core.Telemetry.Live;
@@ -19,7 +20,8 @@ internal sealed record TrackMapOverlayViewModel(
     TrackMapDocument? TrackMap,
     string Mode = TrackMapModes.Track,
     LiveTrackMapLapGroups? LapGroups = null,
-    IReadOnlyDictionary<int, CarRaceControlPenalty>? Penalties = null)
+    IReadOnlyDictionary<int, CarRaceControlPenalty>? Penalties = null,
+    TrackMapPitRejoinProjection? PitRejoin = null)
 {
     public static TrackMapOverlayViewModel Empty { get; } = new(
         Title: "Track Map",
@@ -37,7 +39,8 @@ internal sealed record TrackMapOverlayViewModel(
         LiveTelemetrySnapshot snapshot,
         DateTimeOffset now,
         OverlaySettings settings,
-        TrackMapDocument? trackMap)
+        TrackMapDocument? trackMap,
+        PitRejoinProjectionQueryService? pitRejoinQuery = null)
     {
         var availability = OverlayAvailabilityEvaluator.FromSnapshot(snapshot, now);
         var sessionKind = OverlayAvailabilityEvaluator.CurrentSessionKind(snapshot);
@@ -96,7 +99,8 @@ internal sealed record TrackMapOverlayViewModel(
                 defaultEnabled: true,
                 sessionKind),
             TrackMap: trackMap,
-            Penalties: penalties);
+            Penalties: penalties,
+            PitRejoin: availability.IsAvailable ? pitRejoinQuery?.Lookup(snapshot, now) : null);
     }
 
     private static string TrackMapStatus(

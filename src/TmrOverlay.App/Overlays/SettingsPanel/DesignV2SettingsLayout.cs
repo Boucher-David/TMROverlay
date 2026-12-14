@@ -235,6 +235,15 @@ internal static class DesignV2SettingsLayout
             SettingsGeometry.BrowserSourcePanelHeight);
     }
 
+    public static Rectangle PitWallSourcePanelBounds() =>
+        new(PanelX, PanelWithRegionsY, SettingsGeometry.BrowserSourcePanelWidth, SettingsGeometry.BrowserSourcePanelHeight);
+
+    public static Rectangle PitWallOpenButtonBounds(Rectangle panelBounds)
+    {
+        var copy = BrowserSourceCopyButtonBounds(panelBounds);
+        return new Rectangle(copy.Left - copy.Width - SettingsGeometry.RegionSegmentGap, copy.Top, copy.Width, copy.Height);
+    }
+
     public static Rectangle StreamChatContentPanelBounds()
     {
         return new Rectangle(PanelX, PanelWithRegionsY, SettingsGeometry.ChatInputsWidth, SettingsGeometry.ChatInputsHeight);

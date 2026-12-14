@@ -73,6 +73,7 @@ internal sealed class BrowserOverlayModelFactory
     private readonly ILogger<BrowserOverlayModelFactory>? _logger;
     private readonly AppPerformanceState? _performance;
     private readonly TrackMapStore? _trackMapStore;
+    private readonly PitRejoinProjectionQueryService? _pitRejoinQuery;
     private readonly StreamChatOverlaySource? _streamChatSource;
     private readonly SessionWeatherOverlayViewModel.StatefulBuilder _sessionWeatherBuilder;
     private readonly PitServiceOverlayViewModel.StatefulBuilder _pitServiceBuilder;
@@ -116,10 +117,12 @@ internal sealed class BrowserOverlayModelFactory
         FuelV2ModelReadinessQueryService? fuelV2ModelReadinessQueryService = null,
         IOverlayBridgeFuelInputSource? overlayBridgeFuelInputSource = null,
         ILogger<BrowserOverlayModelFactory>? logger = null,
-        AppPerformanceState? performance = null)
+        AppPerformanceState? performance = null,
+        PitRejoinProjectionQueryService? pitRejoinQuery = null)
     {
         _historyQueryService = historyQueryService;
         _trackMapStore = trackMapStore;
+        _pitRejoinQuery = pitRejoinQuery;
         _streamChatSource = streamChatSource;
         _fuelV2OverlayOptions = fuelV2OverlayOptions ?? FuelV2OverlayOptions.Disabled;
         _fuelV2TireHistoryQueryService = fuelV2TireHistoryQueryService;
@@ -888,7 +891,7 @@ internal sealed class BrowserOverlayModelFactory
         var trackMap = TrackMapModes.FromSettings(overlay) == TrackMapModes.Track
             ? ReadTrackMap(snapshot.Context.Track, includeUserMaps, now)
             : null;
-        var viewModel = TrackMapOverlayViewModel.From(snapshot, now, overlay, trackMap);
+        var viewModel = TrackMapOverlayViewModel.From(snapshot, now, overlay, trackMap, _pitRejoinQuery);
         var renderModel = _trackMapRenderBuilder.Build(viewModel, now);
         var status = viewModel.Status;
         var headerItems = HeaderItems(overlay, snapshot, status, viewModel.IsAvailable ? "info" : "waiting");

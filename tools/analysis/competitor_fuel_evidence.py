@@ -12,6 +12,32 @@ class FuelHypotheses:
     after_service: bool
 
 
+@dataclass(frozen=True)
+class FuelBounds:
+    lower: float
+    upper: float
+
+    def after_burn(self, burn):
+        if burn.lower > self.upper:
+            return None
+        return FuelBounds(max(0.0, self.lower - burn.upper), self.upper - burn.lower)
+
+    def after_service(self, maximum_added, capacity):
+        return FuelBounds(self.lower, min(capacity, self.upper + maximum_added))
+
+
+def burn_bounds(start, end, history):
+    lower, upper = 0.0, 0.0
+    for progress, burn in (("greenLaps", "greenBurnLitersPerLap"), ("cautionLaps", "cautionBurnLitersPerLap")):
+        distance = end[progress] - start[progress]
+        if distance < 0:
+            return None
+        samples = [sample[burn] for sample in history]
+        lower += distance * min(samples) * .90
+        upper += distance * max(samples) * 1.15
+    return FuelBounds(lower, upper)
+
+
 def service_hypotheses(arrival, capacity, history, stall_seconds):
     """A stationary car can take no fuel, a splash, or a routine fill."""
     if stall_seconds <= 0:

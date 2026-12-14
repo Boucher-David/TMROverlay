@@ -9,6 +9,7 @@ from pathlib import Path
 from statistics import mean
 
 from tools.analysis.benchmark_fuel_v2_observers import spotter_rows
+from tools.analysis.competitor_fuel_evidence import FuelBounds, burn_bounds
 
 
 HORIZONS = (120, 300)
@@ -130,17 +131,9 @@ def conditional_fuel_range(observed):
         initial_low, initial_high = 0, capacity
         source = "ambiguous-pit-service"
 
-    minimum_used, maximum_used = 0, 0
-    for lap_kind, burn_key in (("greenLaps", "greenBurnLitersPerLap"), ("cautionLaps", "cautionBurnLitersPerLap")):
-        laps = evidence["progress"][lap_kind] - origin[lap_kind]
-        if laps < 0:
-            return None
-        burn = [row[burn_key] for row in history]
-        minimum_used += laps * min(burn) * .90
-        maximum_used += laps * max(burn) * 1.15
-    if initial_high < minimum_used:
-        return None
-    return {"lowerLiters": max(0, initial_low - maximum_used), "upperLiters": initial_high - minimum_used, "source": source}
+    burn = burn_bounds(origin, evidence["progress"], history)
+    remaining = FuelBounds(initial_low, initial_high).after_burn(burn) if burn else None
+    return {"lowerLiters": remaining.lower, "upperLiters": remaining.upper, "source": source} if remaining else None
 
 
 def cohort_keys(observed):

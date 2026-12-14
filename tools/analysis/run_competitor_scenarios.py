@@ -11,13 +11,13 @@ from tools.analysis.compare_competitor_forecasts import compare, load_prediction
 from tools.analysis.competitor_scenario_observations import scenario_rows
 
 
-def generate(directory, seeds):
+def generate(directory, seeds, seed_offset=0, service_evidence=False):
     blind = directory / "blind"
     blind.mkdir(parents=True, exist_ok=True)
     with (directory / "opponent-observations.jsonl").open("w", encoding="utf-8") as public, (
         directory / "opponent-truth.jsonl").open("w", encoding="utf-8") as private, (
         gzip.open(blind / "holdout.jsonl.gz", "wt", encoding="utf-8")) as holdout:
-        for observed, truth in scenario_rows(seeds):
+        for observed, truth in scenario_rows(seeds, seed_offset, service_evidence):
             for record, stream in ((observed, public), (truth, private), (blind_observation(observed), holdout)):
                 print(json.dumps(record, allow_nan=False), file=stream)
 
@@ -65,12 +65,16 @@ def main():
     parser.add_argument("directory", type=Path)
     parser.add_argument("predictions", nargs="*", type=Path)
     parser.add_argument("--seeds", type=int, default=128, help="Counterfactual groups per scenario")
+    parser.add_argument("--seed-offset", type=int, default=0, help="Starting seed for a disjoint draw")
+    parser.add_argument("--service-evidence", action="store_true", help="Expose verified synthetic limits at completed visits")
     parser.add_argument("--training-directory", type=Path)
     args = parser.parse_args()
     if args.action == "generate":
         if args.seeds < 1:
             parser.error("--seeds must be positive")
-        generate(args.directory, args.seeds)
+        if args.seed_offset < 0:
+            parser.error("--seed-offset cannot be negative")
+        generate(args.directory, args.seeds, args.seed_offset, args.service_evidence)
     elif args.action == "baseline":
         if not args.training_directory:
             parser.error("baseline requires a previously generated --training-directory")

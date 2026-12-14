@@ -15,21 +15,24 @@ def history_rows(capacity, oval, rng):
                  serviceSeconds=rng.uniform(20, 28)) for _ in range(8)]
 
 
-def observed_visit(trace, visit, clock, race):
-    return dict(raceId=race, entryId="focus", exitSeconds=clock + visit.exit,
-                progressAtExit=trace.at(visit.exit).progress(), pitRoadSeconds=visit.exit - visit.entry,
-                stallSeconds=visit.stall)
+def observed_visit(trace, visit, clock, race, service_evidence):
+    result = dict(raceId=race, entryId="focus", exitSeconds=clock + visit.exit,
+                  progressAtExit=trace.at(visit.exit).progress(), pitRoadSeconds=visit.exit - visit.entry,
+                  stallSeconds=visit.stall)
+    if service_evidence and visit.observed_transfer_limit is not None:
+        result["fuelTransferLimitLiters"] = visit.observed_transfer_limit
+    return result
 
 
 def started_gap(world, seconds):
     return world.gap if world.gap and world.gap.start < seconds else None
 
 
-def public_checkpoint(world, seconds, race, clock, history):
+def public_checkpoint(world, seconds, race, clock, history, service_evidence=False):
     trace = world.trace
     gap = started_gap(world, seconds)
     as_of = gap.start if gap and seconds <= gap.end else seconds
-    visits = [observed_visit(trace, visit, clock, race) for visit in trace.visits if visit.exit <= as_of
+    visits = [observed_visit(trace, visit, clock, race, service_evidence) for visit in trace.visits if visit.exit <= as_of
               and (not gap or not gap.start < visit.entry < gap.end)]
     origin = dict(raceId=race, entryId="focus", exitSeconds=clock + trace.anchor,
                   progressAtExit=trace.at(trace.anchor).progress(), pitRoadSeconds=47, stallSeconds=24)
@@ -56,9 +59,9 @@ def visible_context(world, seconds):
     return context
 
 
-def scenario_rows(seeds):
+def scenario_rows(seeds, seed_offset=0, service_evidence=False):
     for scenario, factory in SCENARIOS.items():
-        for seed in range(seeds):
+        for seed in range(seed_offset, seed_offset + seeds):
             rng = random.Random(f"competitor-stress-v1/{scenario}/{seed}")
             race = f"stress-{scenario}-{seed}"
             clock = rng.uniform(3500, 4300)
@@ -75,7 +78,7 @@ def scenario_rows(seeds):
                         continue
                     state = world.trace.at(seconds)
                     next_pit = next((visit for visit in world.trace.visits if seconds < visit.entry <= end), None)
-                    observation = public_checkpoint(world, seconds, race, clock, histories[oval])
+                    observation = public_checkpoint(world, seconds, race, clock, histories[oval], service_evidence)
                     row_id = f"{race}/{world.name}/{seconds}"
                     truth = dict(id=row_id, raceId=race, scenario=scenario, variant=world.name, fuelLiters=state.fuel,
                                  terminalSeconds=clock + end, terminal=terminal_kind, lapsUntilRoutineStop=None,

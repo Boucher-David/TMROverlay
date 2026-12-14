@@ -108,3 +108,18 @@ python3 -m tools.analysis.run_competitor_scenarios score "$out" "$out/fuel-v2-re
 ```
 
 To include the frozen blind models, give each model the earlier `training.jsonl.gz` and the new `holdout.jsonl.gz` from `$out/blind`. Keep the private truth file outside the blind inputs and pass the locked prediction files to the final scoring command.
+
+### Guarding a range after ambiguous service
+
+The calibrated range estimates fuel under the service patterns in its training races. The equal-stall trial showed how that range can exclude a viable tire-only, repair, or small-fill outcome. The guard carries forward a conservative fuel balance from completed visits and subtracts qualified green and caution burn. It restores a separate low-fuel explanation when the calibrated range excludes that explanation entirely. Subsequent laps can rule out a low-fill outcome when their minimum burn exceeds what the car could have had after that service.
+
+A published fuel-transfer limit applies to the completed visit that supplied it. A zero limit preserves pre-stop depletion, and a known splash cap limits the upper end. A drive-through leaves the previous service anchor in place. Missing progress or a fuel balance inconsistent with the observations yields an unavailable range. The guarded result carries the original `calibratedFuel` interval, the guarded `conditionalFuel` interval, and the reason for selecting it. This lets an analyst see when the range widened because the amount transferred was uncertain. The limit field is simulated evidence. Live SDK availability is still to be verified.
+
+After exporting the calibrated forecasts for a draw, apply the two guard policies to its blind observations and score them against the same outcomes.
+
+```bash
+python3 -m tools.analysis.competitor_fuel_guard "$out/blind/holdout.jsonl.gz" "$out/fuel-v2-revised.jsonl.gz" "$out/fuel-v2-disjoint.jsonl.gz"
+python3 -m tools.analysis.competitor_fuel_guard "$out/blind/holdout.jsonl.gz" "$out/fuel-v2-revised.jsonl.gz" "$out/fuel-v2-guarded.jsonl.gz" --cover-all-low-fill
+```
+
+For the paired transfer-limit evaluation, generate a controlled draw twice with the same `--seed-offset`. Add `--service-evidence` to one copy to publish the synthetic limits only after the applicable stop completes. Both copies use the same actual race outcomes and calibrated forecasts. Evaluate the effect of revealing service limits separately from the effect of widening an uncertain interval. Keep the revised pit-entry probabilities as a separate forecast throughout this pass.

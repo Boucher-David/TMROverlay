@@ -30,8 +30,8 @@ class World:
     context_updates: tuple[ContextUpdate, ...] = ()
 
 
-def pit(at, added=24, stall=22, kind="routine", queue=0):
-    return PitVisit(at, 11 + queue, stall, 12, added, kind)
+def pit(at, added=24, stall=22, kind="routine", queue=0, *, transfer_limit=None):
+    return PitVisit(at, 11 + queue, stall, 12, added, kind, transfer_limit)
 
 
 def caution_access(track, rng):
@@ -81,14 +81,14 @@ def equal_service(track, rng):
     entry = -dwell - 38
     track = replace(track, start_fuel=22)
     service = (
-        ("tires-only", 0, "tires", {"fuelAllowed": False}),
-        ("repair", 0, "repair", {"fuelAllowed": True}),
-        ("short-fill", rng.uniform(6, 11), "splash", {"fuelAllowed": True, "transferLimitLiters": 12}),
-        ("routine-fill", rng.uniform(37, 50), "routine", {"fuelAllowed": True}),
+        ("tires-only", 0, "tires", 0, {"fuelAllowed": False}),
+        ("repair", 0, "repair", None, {"fuelAllowed": True}),
+        ("short-fill", rng.uniform(6, 11), "splash", 12, {"fuelAllowed": True, "transferLimitLiters": 12}),
+        ("routine-fill", rng.uniform(37, 50), "routine", None, {"fuelAllowed": True}),
     )
     result = []
-    for name, amount, kind, context in service:
-        stops = (pit(entry, amount, dwell, kind),)
+    for name, amount, kind, limit, context in service:
+        stops = (pit(entry, amount, dwell, kind, transfer_limit=limit),)
         if amount < 2:
             stops += (pit(rng.uniform(122, 160)),)
         result.append(World(name, replace(track, visits=stops), context, (0, 80)))

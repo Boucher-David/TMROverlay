@@ -27,6 +27,7 @@ class PitVisit:
     outbound: float
     fuel_added: float
     kind: str
+    observed_transfer_limit: float | None = None
 
     @property
     def stall_start(self):

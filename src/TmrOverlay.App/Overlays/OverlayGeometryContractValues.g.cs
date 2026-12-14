@@ -264,7 +264,6 @@ internal static class OverlayGeometryContractValues
             RowRight: TrackMapLapGroups.RowRight,
             LeadRowY: TrackMapLapGroups.LeadRowY,
             LappedRowY: TrackMapLapGroups.LappedRowY,
-            RowReferenceY: TrackMapLapGroups.RowReferenceY,
             RowPitStripY: TrackMapLapGroups.RowPitStripY,
             RowSummaryY: TrackMapLapGroups.RowSummaryY,
             RingCenterX: TrackMapLapGroups.RingCenterX,
@@ -273,12 +272,8 @@ internal static class OverlayGeometryContractValues
             InnerRadius: TrackMapLapGroups.InnerRadius,
             RingStartDegrees: TrackMapLapGroups.RingStartDegrees,
             RingSweepDegrees: TrackMapLapGroups.RingSweepDegrees,
-            RingReferenceY: TrackMapLapGroups.RingReferenceY,
             RingLegendY: TrackMapLapGroups.RingLegendY,
             RingSummaryY: TrackMapLapGroups.RingSummaryY,
-            FocusRadius: TrackMapLapGroups.FocusRadius,
-            LeaderRadius: TrackMapLapGroups.LeaderRadius,
-            CarRadius: TrackMapLapGroups.CarRadius,
             LabelFontSize: TrackMapLapGroups.LabelFontSize,
             DetailFontSize: TrackMapLapGroups.DetailFontSize,
             LabelHeight: TrackMapLapGroups.LabelHeight,
@@ -547,6 +542,9 @@ internal static class OverlayGeometryContractValues
             StandingsHeight: OverlaySizes.StandingsHeight,
             StandingsChromeOnlyHeaderHeight: OverlaySizes.StandingsChromeOnlyHeaderHeight,
             StandingsChromeOnlyFooterHeight: OverlaySizes.StandingsChromeOnlyFooterHeight,
+            StandingsChromeOnlyMinimumWidth: OverlaySizes.StandingsChromeOnlyMinimumWidth,
+            StandingsChromeOnlyWidthReserve: OverlaySizes.StandingsChromeOnlyWidthReserve,
+            StandingsChromeOnlyCharacterWidth: OverlaySizes.StandingsChromeOnlyCharacterWidth,
             RelativeWidth: OverlaySizes.RelativeWidth,
             RelativeHeight: OverlaySizes.RelativeHeight,
             GapToLeaderWidth: OverlaySizes.GapToLeaderWidth,
@@ -887,7 +885,6 @@ internal static class OverlayGeometryContractValues
         internal const int RowRight = 325;
         internal const int LeadRowY = 128;
         internal const int LappedRowY = 198;
-        internal const int RowReferenceY = 43;
         internal const int RowPitStripY = 254;
         internal const int RowSummaryY = 301;
         internal const int RingCenterX = 180;
@@ -896,12 +893,8 @@ internal static class OverlayGeometryContractValues
         internal const int InnerRadius = 87;
         internal const int RingStartDegrees = 130;
         internal const int RingSweepDegrees = 280;
-        internal const int RingReferenceY = 24;
         internal const int RingLegendY = 45;
         internal const int RingSummaryY = 315;
-        internal const int FocusRadius = 7;
-        internal const int LeaderRadius = 6;
-        internal const int CarRadius = 4;
         internal const int LabelFontSize = 14;
         internal const int DetailFontSize = 12;
         internal const int LabelHeight = 20;
@@ -1176,6 +1169,9 @@ internal static class OverlayGeometryContractValues
         internal const int StandingsHeight = 313;
         internal const int StandingsChromeOnlyHeaderHeight = 40;
         internal const int StandingsChromeOnlyFooterHeight = 28;
+        internal const int StandingsChromeOnlyMinimumWidth = 256;
+        internal const int StandingsChromeOnlyWidthReserve = 48;
+        internal const int StandingsChromeOnlyCharacterWidth = 10;
         internal const int RelativeWidth = 360;
         internal const int RelativeHeight = 308;
         internal const int GapToLeaderWidth = 654;

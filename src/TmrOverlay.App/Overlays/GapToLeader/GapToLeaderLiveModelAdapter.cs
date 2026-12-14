@@ -31,7 +31,7 @@ internal static class GapToLeaderLiveModelAdapter
             focusRow,
             progress.ReferenceClassLeaderGapLaps);
         var classCars = BuildClassCars(timing, progress, reference.ReferenceCarClass ?? focusRow?.CarClass,
-            classGap.IsLeader).ToArray();
+            classGap).ToArray();
 
         return new LiveLeaderGapSnapshot(
             HasData: classGap.HasData
@@ -155,7 +155,7 @@ internal static class GapToLeaderLiveModelAdapter
         LiveTimingModel timing,
         LiveRaceProgressModel progress,
         int? focusClass,
-        bool focusIsClassLeader)
+        LiveGapValue focusGap)
     {
         var rows = timing.ClassRows.Count > 0
             ? timing.ClassRows
@@ -167,7 +167,7 @@ internal static class GapToLeaderLiveModelAdapter
                 || row.IsFocus
                 || row.GapEvidence.IsUsable
                 || row.DeltaSecondsToFocus is not null)
-            .Select(row => ToClassGapCar(row, progress, focusIsClassLeader))
+            .Select(row => ToClassGapCar(row, progress, focusGap))
             .Where(car => car.IsClassLeader || car.IsReferenceCar || HasChartGap(car) || car.DeltaSecondsToReference is not null)
             .GroupBy(car => car.CarIdx)
             .Select(group => group
@@ -183,7 +183,7 @@ internal static class GapToLeaderLiveModelAdapter
     }
 
     private static LiveClassGapCar ToClassGapCar(
-        LiveTimingRow row, LiveRaceProgressModel progress, bool focusIsClassLeader)
+        LiveTimingRow row, LiveRaceProgressModel progress, LiveGapValue focusGap)
     {
         var canUseRowGap = !IsPlaceholderPitGapRow(row);
         double? gapSeconds = row.IsClassLeader && canUseRowGap
@@ -202,9 +202,17 @@ internal static class GapToLeaderLiveModelAdapter
         }
 
         var deltaSeconds = canUseRowGap && row.GapEvidence.IsUsable ? row.DeltaSecondsToFocus : null;
-        if (deltaSeconds is null && focusIsClassLeader && gapSeconds is > 0d)
+        if (deltaSeconds is null && gapSeconds is { } carGapSeconds)
         {
-            deltaSeconds = gapSeconds;
+            if (focusGap.IsLeader && carGapSeconds > 0d)
+            {
+                deltaSeconds = carGapSeconds;
+            }
+            else if (!row.IsClassLeader && focusGap.Seconds is { } focusGapSeconds
+                && string.Equals(row.GapEvidence.Source, focusGap.Source, StringComparison.Ordinal))
+            {
+                deltaSeconds = carGapSeconds - focusGapSeconds;
+            }
         }
 
         return new LiveClassGapCar(

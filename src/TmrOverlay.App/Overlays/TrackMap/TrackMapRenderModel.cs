@@ -431,6 +431,11 @@ internal sealed record TrackMapRenderModel(
         var point = document?.RacingLine.Points is { Count: >= 3 } && transform is not null
             ? PointOnGeometry(document.RacingLine, transform, marker.LapDistPct) ?? PointOnEllipse(marker.LapDistPct)
             : PointOnEllipse(marker.LapDistPct);
+        return RenderMarkerAt(marker, point);
+    }
+
+    internal static TrackMapRenderMarker RenderMarkerAt(TrackMapOverlayMarker marker, TrackMapRenderPoint point)
+    {
         var label = marker.Position is > 0
             ? marker.Position.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)
             : null;

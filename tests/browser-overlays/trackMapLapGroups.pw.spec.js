@@ -25,7 +25,11 @@ test.describe('Track Map Rings and Rows browser renderer', () => {
       await page.goto(`${server.baseUrl}${route}${query}`);
       const svg = page.locator('.track svg');
       await expect(svg).toHaveAttribute('viewBox', '0 0 360 360');
-      await expect(svg.getByText('GT3 · Class leader #27')).toBeVisible();
+      await expect(svg.getByText(/Class leader/)).toHaveCount(0);
+      for (const marker of renderModel.markers) {
+        await expect(svg.locator('g').filter({ hasText: new RegExp('^' + marker.label + '$') }).locator('circle'))
+          .toHaveAttribute('r', String(marker.radius));
+      }
       await expect(svg.getByText('Lead lap')).toBeVisible();
       await expect(svg.getByText('1 lap down')).toBeVisible();
       await expect(svg.getByText('Pit road · 2 cars')).toBeVisible();

@@ -2219,9 +2219,8 @@ const sharedEffectiveSettingKeys = new Set([
 function reviewEffectiveBrowserSource(overlayId, overlayState, previewMode, model = null) {
   const sourceSize = settingsBrowserSourceSize(overlayId, overlayState, previewMode);
   if (overlayId === 'standings') {
-    const baseHeight = standingsBrowserSourceHeightForModel(model, sourceSize.baseHeight);
-    sourceSize.baseHeight = baseHeight;
-    sourceSize.height = Math.round(baseHeight * sourceSize.scale);
+    const { width, height } = standingsBrowserSourceSizeForModel(model, sourceSize.baseWidth, sourceSize.baseHeight);
+    applySourceSize(sourceSize, scaledSourceSize(sourceSize, width, height));
   } else if (overlayId === 'fuel-calculator') {
     const baseHeight = fuelBrowserSourceHeightForModel(model, sourceSize.baseHeight);
     sourceSize.baseHeight = baseHeight;
@@ -2253,23 +2252,32 @@ function reviewEffectiveBrowserSource(overlayId, overlayState, previewMode, mode
   };
 }
 
-function standingsBrowserSourceHeightForModel(model, fallbackHeight) {
-  if (!model || !Array.isArray(model.rows)) {
-    return fallbackHeight;
+function standingsBrowserSourceSizeForModel(model, fallbackWidth, fallbackHeight) {
+  const fallback = { width: fallbackWidth, height: fallbackHeight };
+  if (!model?.shouldRender || !Array.isArray(model.rows)) {
+    return fallback;
   }
 
-  const hasHeader = Array.isArray(model.headerItems)
-    && model.headerItems.some((item) => String(item?.value || '').trim());
-  const hasFooter = Array.isArray(model.footerItems)
-    && model.footerItems.some((item) => String(item?.value || '').trim());
-  if (model.rows.length <= 0) {
-    if (!hasHeader && !hasFooter) return fallbackHeight;
-    return (hasHeader ? overlaySizeNumber('standingsChromeOnlyHeaderHeight', 40) : 2)
-      + (hasFooter ? overlaySizeNumber('standingsChromeOnlyFooterHeight', 28) : 0);
+  const chromeText = (items, separator) => (items || []).map(item => String(item?.value || ''))
+    .filter(value => value.trim()).join(separator);
+  const header = chromeText(model.headerItems, ' | ');
+  const footer = chromeText(model.footerItems, '  |  ');
+  if (model.rows.length === 0) {
+    if (!header && !footer) return fallback;
+    const width = overlaySizeNumber('standingsChromeOnlyWidthReserve', 48)
+      + Math.max(header.length, footer.length) * overlaySizeNumber('standingsChromeOnlyCharacterWidth', 10);
+    return {
+      width: Math.min(fallbackWidth, Math.max(overlaySizeNumber('standingsChromeOnlyMinimumWidth', 256), width)),
+      height: (header ? overlaySizeNumber('standingsChromeOnlyHeaderHeight', 40) : 2)
+        + (footer ? overlaySizeNumber('standingsChromeOnlyFooterHeight', 28) : 0)
+    };
   }
 
-  const persistedHeight = 313 - (hasHeader ? 0 : 38);
-  return reviewStandingsHeightForRows(model.rows.length, Math.max(28, persistedHeight), hasHeader, hasFooter);
+  const persistedHeight = 313 - (header ? 0 : 38);
+  return {
+    width: fallbackWidth,
+    height: reviewStandingsHeightForRows(model.rows.length, Math.max(28, persistedHeight), Boolean(header), Boolean(footer))
+  };
 }
 
 function reviewStandingsHeightForRows(rowCount, persistedHeight, showHeader, showFooter) {

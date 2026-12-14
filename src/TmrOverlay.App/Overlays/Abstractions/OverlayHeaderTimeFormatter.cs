@@ -57,9 +57,9 @@ internal static class OverlayHeaderTimeFormatter
         }
 
         var value = seconds.GetValueOrDefault();
-        return IsRacePreGreenCountdown(sessionKind, sessionState)
+        return Math.Ceiling(value) < 3600d
             ? FormatMinutesSeconds(value)
-            : FormatHoursMinutes(value);
+            : FormatHoursMinutesSeconds(value);
     }
 
     private static bool ShouldShowTimeRemaining(
@@ -144,14 +144,6 @@ internal static class OverlayHeaderTimeFormatter
         var minutes = totalSeconds / 60;
         var remainingSeconds = totalSeconds % 60;
         return $"{minutes.ToString("00", CultureInfo.InvariantCulture)}:{remainingSeconds.ToString("00", CultureInfo.InvariantCulture)}";
-    }
-
-    private static string FormatHoursMinutes(double seconds)
-    {
-        var totalMinutes = (int)Math.Ceiling(Math.Max(0d, seconds) / 60d);
-        var hours = totalMinutes / 60;
-        var minutes = totalMinutes % 60;
-        return $"{hours.ToString("00", CultureInfo.InvariantCulture)}:{minutes.ToString("00", CultureInfo.InvariantCulture)}";
     }
 
     private static bool IsFinite(double value)

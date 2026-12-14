@@ -31,7 +31,9 @@ scored laps completed are separate from a configured lap limit. The optional
 **Laps remaining** header uses the SDK count for a lap-limited race. In a
 timed race, it labels the projection from the overall leader's progress as
 estimated. For spectators, Session / Weather uses the same overall leader
-for both its projected finish lap and remaining laps.
+for both its projected finish lap and remaining laps. Session / Weather and
+Pit Service show the SDK countdown with seconds. The display uses minutes and
+seconds below one hour and includes hours for longer sessions.
 
 ## Input State graph
 

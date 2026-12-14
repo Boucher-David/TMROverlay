@@ -18,7 +18,10 @@ The Track Map overlay is a transparent map-only surface. **Track** mode draws th
 
 The **Map type** selector offers **Track**, **Rings**, and **Rows**. The stored `track-map.mode` option is optional and defaults to Track. Map fill and sector boundaries apply to Track. All three modes keep the same window size policy and localhost/OBS route.
 
-Rings and Rows use the same normalized timing model. The focus car sets the class and its scored class leader anchors the lap groups. The lead lap includes cars less than one complete lap behind, even when the leader has just crossed start/finish and a following car has yet to cross. Cars one lap down go on the second row or arc. Cars two or more laps down are counted, and the summary identifies the watched car if it belongs to that group. Track distance places markers within each group. Practice and Qualifying use a single on-track group. A missing focus or missing leader progress produces a waiting label on a fresh feed, and stale or disconnected frames hide the layout.
+Rings and Rows use the same normalized timing model. The focus car sets the class and its scored class leader anchors the lap groups. The lead lap includes cars less than one complete lap behind, even when the leader has just crossed start/finish and a following car has yet to cross. Cars one lap down go on the second row or arc. Cars two or more laps down are counted, and the summary identifies the watched car if it belongs to that group. Track distance places markers within each group. The dots use the same class
+colors, focus styling, and scoring position labels as Track mode. The lap-group
+labels and pit strip identify each section; the class and reference leader
+remain available in diagnostic data. Practice and Qualifying use a single on-track group. A missing focus or missing leader progress produces a waiting label on a fresh feed, and stale or disconnected frames hide the layout.
 
 The live store detects transient mismatches between completed laps and lap distance. Cars with discontinuous or unresolved progress leave the groups while the feed settles. Pit-road membership comes from live per-car evidence and is counted independently of lap placement, so pit count can remain available while the lap groups wait. The strip displays a count or a waiting state. No within-pit positions are used.
 

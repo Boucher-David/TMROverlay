@@ -34,15 +34,15 @@ internal static class PitWallViewModel
         var teamCarId = playerId is >= 0 && player?.IsSpectator != true ? playerId : null;
         var hasLocalPitContext = teamCarId.HasValue && LiveLocalStrategyContext.ForPitService(snapshot, now).IsAvailable;
         var localCar = hasLocalPitContext ? LocalCar(teamCarId!.Value, models) : null;
-        var flagTelemetry = FlagsOverlayViewModel.From(snapshot, now, unitSystem);
+        var flags = FlagsOverlayViewModel.ForDisplay(snapshot, now, includeLocalDriverFlags: false);
         var sessionInfo = new PitWallSession(
             models.Session.SessionName ?? models.Session.SessionType,
             models.Session.TrackDisplayName,
             NonNegative(models.Session.SessionTimeSeconds),
             NonNegative(models.Session.SessionTimeRemainSeconds),
             models.Session.SessionLapsRemain is >= 0 and < 1000 ? models.Session.SessionLapsRemain : null,
-            flagTelemetry.Rows.FirstOrDefault(row => row.Label == "State")?.Value,
-            flagTelemetry.Rows.FirstOrDefault(row => row.Label == "Flags")?.Value,
+            FlagsOverlayViewModel.FormatSessionState(models.Session),
+            flags.IsWaiting || (flags.RawFlags is null && flags.Flags.Count == 0) ? null : flags.Status,
             models.Weather.TrackWetnessLabel);
         return new PitWallModel(
             sessionKey,

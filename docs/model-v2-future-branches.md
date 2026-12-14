@@ -1047,6 +1047,10 @@ Product implication: keep pit release and garage privacy in V1 because they solv
 
 Scenario layout profiles are the user-facing version of configurable overlay sets. A profile should save the combination of overlays and their scenario-specific options, not only window placement. For example, qualifying may show relative, inputs, and lap delta with one set of scale/opacity/session gates, while race may show standings, relative, flags, radar, and pit-service context with different rows and placement.
 
+The [configurable Pit Wall proposal](pit-wall-workspace-proposal.md#configurable-panels)
+makes Gap to Leader, Track/Rings/Rows, Session / Weather, and the compact and
+detailed Fuel views selectable, movable panels with saved workspace layouts.
+
 Treat layout profiles as V2.0 because they need stable overlay metadata, durable settings schemas, monitor-aware placement, and validation. The first pass should be manual profile selection; automatic switching should wait until model-v2 session type, in-car/spectator role, driver-control state, and support diagnostics can explain why a profile changed.
 
 ### Custom Overlay Settings Slideout

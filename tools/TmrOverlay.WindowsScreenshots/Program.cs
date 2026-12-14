@@ -1683,9 +1683,10 @@ internal static class Program
             form.ClientSize = slug.ToLowerInvariant() switch
             {
                 "no-content" => new Size(284, 28),
-                "content-off-chrome-on" => new Size(284, 40),
-                "no-results-chrome-on" => new Size(OverlayGeometryContracts.OverlaySizes.StandingsBrowserReviewWidth, StandingsOverlaySizing.ChromeOnlyClientHeight),
-                "header-footer-empty" => new Size(OverlayGeometryContracts.OverlaySizes.StandingsBrowserReviewWidth, StandingsOverlaySizing.ChromeOnlyHeight(showHeader: true, showFooter: true)),
+                "content-off-chrome-on" or "no-results-chrome-on" or "header-footer-empty" => new Size(
+                    StandingsOverlaySizing.ChromeOnlyWidth(form.ClientSize.Width, model.HeaderText,
+                        model.ShowFooter ? model.RenderedFooterText : null),
+                    StandingsOverlaySizing.ChromeOnlyHeight(model.ShowHeader, model.ShowFooter)),
                 "three-class" => new Size(form.ClientSize.Width, 386),
                 _ => form.ClientSize
             };
@@ -2402,9 +2403,16 @@ internal static class Program
         var scenarioFixture = fixture.RootElement.GetProperty("cases").GetProperty(scenario);
         var groups = scenarioFixture.GetProperty("lapGroups").Deserialize<LiveTrackMapLapGroups>(new JsonSerializerOptions(JsonSerializerDefaults.Web))
             ?? throw new InvalidDataException($"Missing {scenario} lap groups in the Track Map fixture.");
+        var positions = scenarioFixture.TryGetProperty("positions", out var fixturePositions)
+            ? fixturePositions.Deserialize<Dictionary<int, int>>() ?? []
+            : [];
         var view = TrackMapOverlayViewModel.Empty with
         {
             Mode = mode,
+            Markers = (groups.Cars ?? []).Select(car => new TrackMapOverlayMarker(
+                car.CarIdx, car.LapDistPct, car.IsFocus, car.ClassColorHex,
+                Position: positions.TryGetValue(car.CarIdx, out var position) ? position : null,
+                IsPlayerFocus: false)).ToArray(),
             IsAvailable = true,
             LapGroups = groups,
             Penalties = includePenalty ? ReviewMapPenalties() : null,
@@ -2414,13 +2422,14 @@ internal static class Program
         var model = TrackMapRenderModel.FromViewModel(view);
         var browserModel = scenarioFixture.GetProperty("renderModels").GetProperty(mode.ToLowerInvariant());
         var expectedLabels = browserModel.GetProperty("labels").EnumerateArray().Select(label => label.GetProperty("text").GetString());
-        var expectedMarkers = browserModel.GetProperty("markers").EnumerateArray().ToArray();
+        var expectedMarkers = browserModel.GetProperty("markers").Deserialize<TrackMapRenderMarker[]>(
+            new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? [];
         if (!expectedLabels.SequenceEqual((model.Labels ?? []).Select(label => label.Text))
             || expectedMarkers.Length != model.Markers.Count
             || !expectedMarkers.Zip(model.Markers).All(pair =>
-                pair.First.GetProperty("carIdx").GetInt32() == pair.Second.CarIdx
-                && Math.Abs(pair.First.GetProperty("x").GetDouble() - pair.Second.X) < 0.01d
-                && Math.Abs(pair.First.GetProperty("y").GetDouble() - pair.Second.Y) < 0.01d)
+                Math.Abs(pair.First.X - pair.Second.X) < 0.01d
+                && Math.Abs(pair.First.Y - pair.Second.Y) < 0.01d
+                && pair.First == pair.Second with { X = pair.First.X, Y = pair.First.Y, PenaltyBadge = null })
             || browserModel.GetProperty("primitives").GetArrayLength() != model.Primitives.Count)
         {
             throw new InvalidOperationException($"The browser drawing fixture for Track Map {mode} ({scenario}) has drifted from the production renderer.");

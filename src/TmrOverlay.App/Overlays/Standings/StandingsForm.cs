@@ -46,6 +46,7 @@ internal sealed class StandingsForm : PersistentOverlayForm
     private string? _lastSettingsSignature;
     private int _activeRowCapacity;
     private int? _chromeOnlyHeight;
+    private int? _chromeOnlyWidth;
     private Size? _appliedRegionSize;
     private string? _overlayError;
     private string? _lastLoggedError;
@@ -339,6 +340,8 @@ internal sealed class StandingsForm : PersistentOverlayForm
             var showTable = columns.Count > 0 && viewModel.Rows.Count > 0;
             _chromeOnlyHeight = showTable ? null : StandingsOverlaySizing.ChromeOnlyHeight(
                 !string.IsNullOrWhiteSpace(chrome.TimeRemaining), chrome.FooterMode == OverlayChromeFooterMode.Always);
+            _chromeOnlyWidth = showTable ? null : StandingsOverlaySizing.ChromeOnlyWidth(
+                ClientSize.Width, chrome.TimeRemaining, chrome.Source);
             changed |= ApplyColumns(columns);
             changed |= ApplyCompactRegion();
             changed |= ApplyLayoutSizes();
@@ -349,8 +352,9 @@ internal sealed class StandingsForm : PersistentOverlayForm
                 _statusLabel,
                 _sourceLabel,
                 chrome,
-                titleWidth: 160,
-                timeRemainingLabel: _timeRemainingLabel);
+                titleWidth: _chromeOnlyWidth.HasValue ? 128 : 160,
+                timeRemainingLabel: _timeRemainingLabel,
+                visibleWidth: _chromeOnlyWidth);
 
             var populatedRows = Math.Min(AllocatedRows, viewModel.Rows.Count);
             for (var row = 0; row < populatedRows; row++)
@@ -418,7 +422,7 @@ internal sealed class StandingsForm : PersistentOverlayForm
             OverlayChrome.TableSize(ClientSize.Width, ClientSize.Height, minimumWidth, MinimumTableHeight));
         changed |= OverlayChrome.SetSizeIfChanged(
             _sourceLabel,
-            OverlayChrome.SourceSize(ClientSize.Width, minimumWidth));
+            OverlayChrome.SourceSize(_chromeOnlyWidth ?? ClientSize.Width, minimumWidth));
         if (_table.Location != OverlayChrome.TableLocation())
         {
             _table.Location = OverlayChrome.TableLocation();
@@ -438,7 +442,7 @@ internal sealed class StandingsForm : PersistentOverlayForm
     private bool ApplyCompactRegion()
     {
         Size? size = _chromeOnlyHeight is { } height
-            ? new Size(ClientSize.Width, Math.Min(ClientSize.Height, height))
+            ? new Size(Math.Min(ClientSize.Width, _chromeOnlyWidth ?? ClientSize.Width), Math.Min(ClientSize.Height, height))
             : null;
         if (size == _appliedRegionSize)
         {

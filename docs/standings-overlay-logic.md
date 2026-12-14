@@ -45,6 +45,9 @@ Standings does not promote `PlayerCarIdx` to the reference when `CamCarIdx`/focu
 
 If iRacing is disconnected, live collection is stopped, or the latest snapshot is stale, the overlay no-renders instead of retaining old standings. When fresh telemetry exists but neither scoring nor timing rows are available, Standings shows any selected header and footer values supported by the current telemetry. The window contracts to those bands and excludes the empty table. Each band can appear independently. If all body content and header/footer chrome are disabled, the overlay remains hidden.
 
-The native Standings window keeps the configured height while live row counts change. When only chrome is available, the Windows window region and paint surface shrink to the shared clock-only height. The area below the clock passes input through. The full table region returns as soon as rows qualify.
+Standings preserves the configured table size. While only the header or footer
+is visible, the Windows paint and input region and the browser content size
+contract to fit the displayed bands. The area outside the bands passes input
+through on Windows. The full table width returns as soon as rows qualify.
 
 Row-swap animation is intentionally not part of the v0.13-core change. The current behavior updates at the scoring snapshot cadence; smooth row movement can be added later once the data contract is stable.

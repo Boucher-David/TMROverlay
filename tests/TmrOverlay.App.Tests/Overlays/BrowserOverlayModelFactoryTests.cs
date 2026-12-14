@@ -520,6 +520,8 @@ public sealed class BrowserOverlayModelFactoryTests
         Assert.Equal("chrome-only-placeholder", response.Model.EffectiveSettings!.Rendered.UnavailableContentPolicy);
         Assert.Empty(response.Model.EffectiveSettings.Rendered.ColumnKeys!);
         Assert.Equal(0, response.Model.EffectiveSettings.Rendered.TableStatus!.DataRowCount);
+        Assert.Equal(256, response.Model.EffectiveSettings.Rendered.BrowserSource.BaseWidth);
+        Assert.Equal(256, response.Model.EffectiveSettings.Rendered.BrowserSource.Width);
         Assert.Equal(StandingsOverlaySizing.ChromeOnlyHeight(header, footer), response.Model.EffectiveSettings.Rendered.BrowserSource.BaseHeight);
         Assert.Equal(StandingsOverlaySizing.ChromeOnlyHeight(header, footer), response.Model.EffectiveSettings.Rendered.BrowserSource.Height);
     }
@@ -1417,6 +1419,50 @@ SessionInfo:
         Assert.Contains(response.Model.Graph.Series, series => series.CarIdx == timedClassCar.CarIdx);
         Assert.DoesNotContain(response.Model.Graph.Series, series => series.CarIdx == focusWithoutTiming.CarIdx);
         Assert.All(response.Model.Graph.TrendMetrics, metric => Assert.Equal("unavailable", metric.State));
+    }
+
+    [Fact]
+    public void GapToLeaderGraph_PlotsFirstLapCarsWithComparableEstimatedGaps()
+    {
+        var factory = new BrowserOverlayModelFactory(new SessionHistoryQueryService(new SessionHistoryOptions
+        {
+            Enabled = false,
+            ResolvedUserHistoryRoot = Path.Combine(Path.GetTempPath(), "tmr-overlay-test-history"),
+            ResolvedBaselineHistoryRoot = Path.Combine(Path.GetTempPath(), "tmr-overlay-test-baseline-history")
+        }));
+        var settings = new ApplicationSettings();
+        EnableOverlay(settings, "gap-to-leader");
+        var now = DateTimeOffset.Parse("2026-12-14T03:00:00Z", System.Globalization.CultureInfo.InvariantCulture);
+        var snapshot = CompletedLapGapSnapshot(now, 1, 191d, 3.5d, 2d, 4.75d, lapCompleted: 0);
+        var estimated = LiveSignalEvidence.Inferred("CarIdxEstTime+CarIdxLapDistPct");
+        var rows = snapshot.Models.Timing.ClassRows.Select(row => row with
+        {
+            DeltaSecondsToFocus = null,
+            LastLapTimeSeconds = null,
+            GapEvidence = row.IsClassLeader ? row.GapEvidence : estimated
+        }).ToArray();
+        var otherSource = rows[^1] with
+        {
+            CarIdx = 24,
+            ClassPosition = 5,
+            GapSecondsToClassLeader = 5.5d,
+            GapEvidence = LiveSignalEvidence.Reliable("CarIdxF2Time")
+        };
+        snapshot = snapshot with
+        {
+            Models = snapshot.Models with
+            {
+                Session = snapshot.Models.Session with { SessionState = 4 },
+                Timing = snapshot.Models.Timing with
+                {
+                    FocusRow = Assert.Single(rows, row => row.IsFocus),
+                    ClassRows = [.. rows, otherSource]
+                }
+            }
+        };
+
+        Assert.True(factory.TryBuild("gap-to-leader", snapshot, settings, now, out var response));
+        Assert.Equal(new[] { 11, 21, 22, 23 }, response.Model.Graph!.Series.Select(series => series.CarIdx).ToArray());
     }
 
     [Fact]

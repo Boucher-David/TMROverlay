@@ -4,6 +4,9 @@ Open **Pit Wall** from its tab in Settings or from the Windows tray menu. The Se
 
 - **Watched car** defaults to the team or player car when that identity is available. Use **Pin car** to follow a different entry. The pin stays separate from the simulator camera and resets with the session. **Pinned class**, **Overall**, and **Nearby in order** filter the timing table. Nearby uses positions in the race order as its reference.
 - **Pit service** shows current local observed pit state, requested service, and available repair timers. Fuel and pit requests require a fresh local driver or pit context for the pinned car. A spectator or an unrelated pin still receives the timing rows their client sees.
+- **Race status** uses the same public flag labels as the Flags overlay. Driver
+  penalties stay with the applicable car, and internal start controls stay in
+  the raw diagnostics.
 - **Observed events** records changes seen by the open page. It can show pit entry and exit, active service, changes in the reported driver label, and session flag changes. The first observed pit exit supplies the elapsed-time baseline for the watched car. Timing outages interrupt that observation window, and session changes or a new pin clear the event list.
 - **OBS browser source** can use `http://localhost:8765/overlays/pit-wall?view=obs` at 1280 × 720. Use `&car=<CarIdx>` to preselect an observed car by its simulator index. The passive view omits controls and shows overall timing.
 

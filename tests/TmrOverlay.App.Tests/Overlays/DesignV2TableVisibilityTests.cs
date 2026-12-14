@@ -5,6 +5,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using TmrOverlay.App.History;
 using TmrOverlay.App.Overlays.DesignV2;
+using TmrOverlay.App.Overlays.GapToLeader;
 using TmrOverlay.App.Overlays.Relative;
 using TmrOverlay.App.Overlays.Standings;
 using TmrOverlay.App.Overlays.StreamChat;
@@ -31,12 +32,17 @@ public sealed class DesignV2TableVisibilityTests
         var source = new PreviewSource { ClockOnly = true };
         using var fixture = new TableFixture();
         using var form = fixture.Create(DesignV2LiveOverlayKind.Standings, definition, source, header, footer);
+        var fullWidth = form.ClientSize.Width;
         var fullHeight = form.ClientSize.Height;
         var tablePoint = new Point(form.ClientSize.Width / 2, fullHeight / 2);
         form.RefreshForDiagnostics();
 
         Assert.True(form.DiagnosticShouldRender);
+        Assert.Equal(fullWidth, form.ClientSize.Width);
         Assert.Equal(fullHeight, form.ClientSize.Height);
+        Assert.Equal(256, form.DiagnosticSurfaceWidth);
+        Assert.Equal(256, form.DiagnosticAppliedRegionWidth);
+        Assert.False(form.Region!.IsVisible(fullWidth - 20, 16));
         Assert.Equal(StandingsOverlaySizing.ChromeOnlyHeight(header, footer), form.DiagnosticSurfaceHeight);
         Assert.Equal(header, form.DiagnosticLayout.ShowHeader);
         Assert.Equal(footer, form.DiagnosticLayout.ShowFooter);
@@ -47,8 +53,24 @@ public sealed class DesignV2TableVisibilityTests
 
         Assert.True(form.DiagnosticShouldRender);
         Assert.NotEmpty(form.DiagnosticLayout.BodyLayout!.Rows!);
+        Assert.Equal(fullWidth, form.DiagnosticSurfaceWidth);
+        Assert.True(form.Region!.IsVisible(fullWidth - 20, 16));
         Assert.Equal(form.ClientSize.Height, form.DiagnosticSurfaceHeight);
         Assert.True(form.Region!.IsVisible(tablePoint));
+    });
+
+    [Fact]
+    public Task GapToLeader_DoesNotExposeEmptyWindowBeforeTheGraphIsReady() => RunOnUiThread(() =>
+    {
+        var source = new PreviewSource { Session = OverlaySessionKind.Practice };
+        using var fixture = new TableFixture();
+        using var form = fixture.Create(DesignV2LiveOverlayKind.GapToLeader, GapToLeaderOverlayDefinition.Definition, source);
+
+        Assert.True(form.OwnsTelemetryVisibility);
+        Assert.Equal(0d, form.Opacity);
+        form.RefreshForDiagnostics();
+        Assert.False(form.DiagnosticShouldRender);
+        Assert.Equal(0d, form.Opacity);
     });
 
     [Fact]

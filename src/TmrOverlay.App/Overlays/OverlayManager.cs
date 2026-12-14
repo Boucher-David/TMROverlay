@@ -1916,6 +1916,7 @@ internal sealed class OverlayManager : IDisposable
         var bounds = form.Bounds;
         if (form is DesignV2LiveOverlayForm overlay)
         {
+            bounds.Width = overlay.DiagnosticSurfaceWidth;
             bounds.Height = overlay.DiagnosticSurfaceHeight;
         }
 

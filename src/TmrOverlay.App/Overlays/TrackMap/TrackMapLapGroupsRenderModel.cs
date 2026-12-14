@@ -13,7 +13,6 @@ internal static class TrackMapLapGroupsRenderModel
     private static readonly TrackMapRenderColor LabelColor = new(239, 245, 253, 255);
     private static readonly TrackMapRenderColor PitTextColor = new(165, 220, 216, 255);
     private static readonly TrackMapRenderColor PitBackground = new(18, 35, 49, 210);
-    private static readonly TrackMapRenderColor MarkerStroke = new(8, 15, 23, 255);
 
     public static TrackMapRenderModel Build(TrackMapOverlayViewModel view)
     {
@@ -27,21 +26,14 @@ internal static class TrackMapLapGroupsRenderModel
         List<TrackMapRenderLabel> labels = [];
         List<TrackMapRenderPrimitive> primitives = [];
         List<TrackMapRenderMarker> markers = [];
-        var classLabel = groups.ClassName;
-        var referenceLabel = groups.ClassLeaderCarNumber is { Length: > 0 } leader
-            ? $"{classLabel ?? "Class"} · Class leader #{leader}"
-            : groups.ClassLeaderCarIdx is not null ? $"{classLabel ?? "Class"} · Class leader" : classLabel;
-        if (!string.IsNullOrWhiteSpace(referenceLabel))
-        {
-            labels.Add(Centered(referenceLabel, MidX, rings ? Geometry.RingReferenceY : Geometry.RowReferenceY, Width - 40d));
-        }
+        var trackMarkers = view.Markers.ToDictionary(marker => marker.CarIdx);
 
         if (groups.State == LiveTrackMapLapGroups.Ready)
         {
-            AddLapGroup(0, groups.IsRace ? "Lead lap" : "On track", rings, groups, primitives, markers, labels);
+            AddLapGroup(0, groups.IsRace ? "Lead lap" : "On track", rings, groups, trackMarkers, primitives, markers, labels);
             if (groups.Cars?.Any(car => car.LapsDown == 1) == true)
             {
-                AddLapGroup(1, "1 lap down", rings, groups, primitives, markers, labels);
+                AddLapGroup(1, "1 lap down", rings, groups, trackMarkers, primitives, markers, labels);
             }
         }
         else
@@ -75,6 +67,7 @@ internal static class TrackMapLapGroupsRenderModel
         string text,
         bool rings,
         LiveTrackMapLapGroups groups,
+        IReadOnlyDictionary<int, TrackMapOverlayMarker> trackMarkers,
         List<TrackMapRenderPrimitive> primitives,
         List<TrackMapRenderMarker> markers,
         List<TrackMapRenderLabel> labels)
@@ -110,7 +103,7 @@ internal static class TrackMapLapGroupsRenderModel
             }
         }
 
-        AddMarkers(groups.Cars ?? [], lap, Position, markers, labels);
+        AddMarkers(groups.Cars ?? [], lap, trackMarkers, Position, markers, labels);
 
         TrackMapRenderPoint Position(double pct) => rings
             ? RingPoint(pct, radius)
@@ -120,6 +113,7 @@ internal static class TrackMapLapGroupsRenderModel
     private static void AddMarkers(
         IReadOnlyList<LiveTrackMapLapCar> cars,
         int lap,
+        IReadOnlyDictionary<int, TrackMapOverlayMarker> trackMarkers,
         Func<double, TrackMapRenderPoint> position,
         List<TrackMapRenderMarker> markers,
         List<TrackMapRenderLabel> labels)
@@ -144,17 +138,11 @@ internal static class TrackMapLapGroupsRenderModel
         {
             var car = cluster.Car;
             var point = cluster.Point;
-            markers.Add(new TrackMapRenderMarker(
-                car.CarIdx, point.X, point.Y, car.IsFocus ? Geometry.FocusRadius : car.IsClassLeader ? Geometry.LeaderRadius : Geometry.CarRadius,
-                IsFocus: car.IsFocus, IsPlayerFocus: false,
-                Fill: TrackMapRenderModel.MarkerColor(car.ClassColorHex, car.IsFocus, false, TrackMapMarkerAlertKind.None),
-                Stroke: car.IsFocus || car.IsClassLeader ? LabelColor : MarkerStroke,
-                StrokeWidth: car.IsFocus ? 2.4d : 1.3d, Label: null, LabelColor: LabelColor, LabelFontSize: Geometry.DetailFontSize));
+            var trackMarker = trackMarkers.GetValueOrDefault(car.CarIdx)
+                ?? new TrackMapOverlayMarker(car.CarIdx, car.LapDistPct, car.IsFocus, car.ClassColorHex,
+                    Position: car.IsClassLeader ? 1 : null, IsPlayerFocus: false);
+            markers.Add(TrackMapRenderModel.RenderMarkerAt(trackMarker, point));
 
-            if ((car.IsFocus || car.IsClassLeader) && car.CarNumber is { Length: > 0 } carNumber)
-            {
-                labels.Add(Centered($"#{carNumber}", point.X, point.Y + (car.IsFocus ? 19d : -17d), 46d, detail: true));
-            }
             if (cluster.HiddenCount > 0)
             {
                 labels.Add(Centered($"+{cluster.HiddenCount}", point.X, point.Y + (car.IsFocus ? -15d : 16d), 32d, detail: true));

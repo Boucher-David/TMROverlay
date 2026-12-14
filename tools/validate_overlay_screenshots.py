@@ -684,10 +684,10 @@ WEB_OVERLAY_VARIANT_EXPECTED_SIZES = {
     ("standings", "focused-class-only"): (677, 240),
     ("standings", "starting-grid"): (677, 313),
     ("standings", "no-content"): (284, 28),
-    ("standings", "content-off-chrome-on"): (284, 40),
-    ("standings", "no-results-chrome-on"): (677, 40),
-    ("standings", "header-footer-empty"): (677, 68),
-    ("standings", "zero-default-timing"): (677, 40),
+    ("standings", "content-off-chrome-on"): (256, 40),
+    ("standings", "no-results-chrome-on"): (256, 40),
+    ("standings", "header-footer-empty"): (256, 68),
+    ("standings", "zero-default-timing"): (256, 40),
     ("standings", "min-scale"): (406, 188),
     ("relative", "chrome-off"): (392, 274),
     ("relative", "rightmost-evidence"): (440, 308),
@@ -747,9 +747,9 @@ WINDOWS_NATIVE_OVERLAY_VARIANT_EXPECTED_SIZES = {
     ("standings", "focused-class-only"): (677, 313),
     ("standings", "starting-grid"): (677, 313),
     ("standings", "no-content"): (284, 28),
-    ("standings", "content-off-chrome-on"): (284, 40),
-    ("standings", "no-results-chrome-on"): (677, 40),
-    ("standings", "header-footer-empty"): (677, 68),
+    ("standings", "content-off-chrome-on"): (256, 40),
+    ("standings", "no-results-chrome-on"): (256, 40),
+    ("standings", "header-footer-empty"): (256, 68),
     ("session-weather", "no-data"): (464, 496),
     ("relative", "chrome-off"): (392, 274),
     ("relative", "rightmost-evidence"): (440, 308),
@@ -7445,13 +7445,15 @@ def validate_track_map_lap_groups_variant(
     require_equal(path, "track-map lap grouping open arc count", primitive_kinds.count("arc"), 2 if slug == "rings" else 0, failures)
     require_equal(path, "track-map lap grouping straight line count", primitive_kinds.count("line"), {"rings": 10, "rows": 12, "rings-waiting": 0}[slug], failures)
     labels = [text_value(item, "text") for item in evidence_list(track_map, "labels")]
-    required = {"GT3 · Class leader #27", "Pit road · 2 cars"}
-    required.update({"Waiting for lap groups"} if waiting else {"Lead lap", "1 lap down", "2+ laps down · 3 cars", "+1", "#24", "#27"})
+    required = {"Pit road · 2 cars"}
+    required.update({"Waiting for lap groups"} if waiting else {"Lead lap", "1 lap down", "2+ laps down · 3 cars", "+1"})
+    if any("Class leader" in label for label in labels):
+        failures.append(f"{path}: lap grouping should omit the class-leader summary header")
     if missing := required.difference(labels):
         failures.append(f"{path}: track-map lap grouping missing labels {sorted(missing)!r}")
     require_equal(path, "track-map lap grouping start/finish labels", labels.count("S/F"), 0 if waiting else 2, failures)
-    markers = {typed_dict(item).get("id") for item in evidence_list(track_map, "items")}
-    require_equal(path, "track-map lap grouping visible car indexes", markers, set() if waiting else {24, 27, 42, 91}, failures)
+    markers = {typed_dict(item).get("id"): typed_dict(item).get("label") for item in evidence_list(track_map, "items")}
+    require_equal(path, "track-map lap grouping visible car positions", markers, {} if waiting else {24: "3", 27: "1", 42: "4", 91: "7"}, failures)
 
 
 def validate_flags_all_kinds_variant(path: str, values: dict[str, object], failures: list[str]) -> None:

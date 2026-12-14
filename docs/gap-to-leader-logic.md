@@ -13,7 +13,8 @@ Implementation files:
 
 The gap-to-leader overlay is a live in-class race trend graph. It shows how the currently focused car and nearby same-class cars relate to the nearest eligible same-lap reference over time. That reference is normally the class leader, but it can move down the order when the focused car is more than a lap behind the cars ahead.
 
-The overlay is race-only product UI. The settings tab omits ordinary display-in-session controls, and the shared overlay session-policy contract permits it only in race sessions.
+The overlay is race-only product UI. The settings tab omits ordinary display-in-session controls, and the shared overlay session-policy contract permits it only in race sessions. On Windows, the live model controls opacity from startup
+so the native window stays transparent until there is graph or trend content.
 
 It is separate from radar. Radar needs live proximity placement. The gap graph can use same-class timing rows even when lap-distance placement is unavailable.
 
@@ -109,7 +110,11 @@ For each candidate:
 2. Use second-based gap only when row `GapEvidence.IsUsable`.
 3. Use lap-based gap only when row `GapEvidence.IsUsable`.
 4. For the focused/reference row, fall back to `LiveRaceProgressModel.ReferenceClassLeaderGapLaps` when timing evidence is partial.
-5. Use delta to the focused car only when the row's gap evidence is usable. A positive qualified class gap can supply the trailing delta when the focus occupies the class-leader anchor.
+5. Prefer a usable delta to the focused car. When it is missing, subtract the
+   focused car's class-leader gap from the candidate's gap if both gaps use the
+   same timing source. This makes comparable first-lap estimates available to
+   the cars-ahead and cars-behind selector. A positive qualified gap suffices
+   when the focused car is the class leader.
 6. Skip rows that have no chartable gap and no focused-car delta, unless they are the class leader or reference row.
 
 Duplicate car ids are grouped. Focused/reference rows win, then class leader rows.

@@ -687,7 +687,7 @@
             "zero/default timing placeholders are filtered before browser replay/export rows become visible",
             "no-data state cannot flash between hidden and visible shells before accepted scoring source exists",
             "header/footer-only visibility is distinguished from all-content-disabled no-render",
-            "rowless chrome-on Standings hides the table/body section instead of rendering an empty body placeholder"
+            "rowless chrome-on Standings hides the table and shrinks the paint and input region on both axes while preserving the configured table width"
           ],
           "gaps": [
             "native screenshot generation must run on Windows to refresh the committed no-results chrome-on artifact"
@@ -1042,7 +1042,7 @@
           "artifacts": ["browser-overlays/session-weather/default.png", "browser-overlays/session-weather/no-data.png", "browser-overlays/session-weather/chrome-off.png"],
           "testFiles": ["tests/TmrOverlay.App.Tests/Overlays/SimpleTelemetryOverlayViewModelTests.cs", "tests/TmrOverlay.App.Tests/Overlays/OverlayHeaderTimeFormatterTests.cs", "tests/TmrOverlay.App.Tests/Overlays/OverlaySdkChromeTests.cs"],
           "validatorRules": ["tools/validate_overlay_screenshots.py:validate_hidden_no_render_manifest_contract", "tools/validate_overlay_screenshots.py:validate_hidden_no_render_png_evidence"],
-          "assertions": ["session and weather sections render", "true no-data is hidden/no-render", "chrome-off keeps populated content without header/footer chrome", "a timed race with unlimited-lap SDK sentinels displays the clock, and spectator lap estimates are aligned to the overall leader"]
+          "assertions": ["session and weather sections render", "true no-data is hidden/no-render", "chrome-off keeps populated content without header/footer chrome", "a timed race with unlimited-lap SDK sentinels displays the clock, and spectator lap estimates are aligned to the overall leader", "the clock preserves seconds in the remaining value, including an eight-minute qualifying capture with 59.18 seconds left"]
         },
         {
           "id": "weather-missing-data-placeholders",
@@ -1387,7 +1387,7 @@
           "surfaces": ["browserReview", "localhostObs", "windowsNative"],
           "artifacts": ["browser-overlays/gap-to-leader/race.png", "browser-overlays/gap-to-leader/no-cars.png", "browser-overlays/gap-to-leader/chrome-off.png"],
           "validatorRules": ["tools/validate_overlay_screenshots.py:validate_hidden_no_render_manifest_contract", "tools/validate_overlay_screenshots.py:validate_hidden_no_render_png_evidence"],
-          "assertions": ["graph and metric rows render", "no-cars is hidden/no-render", "race-only availability is explicit"]
+          "assertions": ["graph and metric rows render", "no-cars is hidden/no-render", "race-only availability is explicit", "the native window starts transparent until the graph model is renderable"]
         },
         {
           "id": "gap-dense-history-and-order",
@@ -1404,9 +1404,9 @@
           "tier": "tier2-capture-derived-replay",
           "status": "covered",
           "surfaces": ["compactReplay", "windowsNative", "localhostObs"],
-          "testFiles": ["tests/TmrOverlay.App.Tests/Overlays/GapToLeaderLiveModelAdapterTests.cs", "tests/TmrOverlay.App.Tests/Overlays/GapPlotSamplerTests.cs"],
+          "testFiles": ["tests/TmrOverlay.App.Tests/Overlays/GapToLeaderLiveModelAdapterTests.cs", "tests/TmrOverlay.App.Tests/Overlays/GapPlotSamplerTests.cs", "tests/TmrOverlay.App.Tests/Overlays/BrowserOverlayModelFactoryTests.cs:GapToLeaderGraph_PlotsFirstLapCarsWithComparableEstimatedGaps"],
           "validatorRules": ["tools/analysis/validate_live_debug_regressions.py:gap-focused-class-only", "tools/analysis/validate_live_debug_regressions.py:gap-conflict-is-not-zero"],
-          "assertions": ["graph input excludes cars outside the focus class", "progress ahead of the scored leader cannot become a zero gap", "the newest connected timing segment controls axis range while older disconnected history remains available"]
+          "assertions": ["graph input excludes cars outside the focus class", "same-source inferred leader gaps select nearby first-lap cars even before direct focused-car deltas arrive", "progress ahead of the scored leader cannot become a zero gap", "the newest connected timing segment controls axis range while older disconnected history remains available"]
         },
         {
           "id": "gap-content-variants",
@@ -1604,7 +1604,7 @@
           "artifacts": ["browser-overlays/track-map/rings.png", "localhost-overlays/track-map/rings.png", "native-overlays/track-map-rings.png"],
           "testFiles": ["tests/browser-overlays/trackMapLapGroups.pw.spec.js", "tools/TmrOverlay.WindowsScreenshots/Program.cs"],
           "validatorRules": ["tools/validate_overlay_screenshots.py:validate_track_map_lap_groups_variant"],
-          "assertions": ["Rings shows two class lap groups, clustered cars, and a high-index car."]
+          "assertions": ["Rings shows class lap groups and clustered cars with the Track mode marker style and no class-leader summary header."]
         },
         {
           "id": "track-map-rows",
@@ -1616,7 +1616,7 @@
           "artifacts": ["browser-overlays/track-map/rows.png", "localhost-overlays/track-map/rows.png", "native-overlays/track-map-rows.png"],
           "testFiles": ["tests/browser-overlays/trackMapLapGroups.pw.spec.js", "tools/TmrOverlay.WindowsScreenshots/Program.cs"],
           "validatorRules": ["tools/validate_overlay_screenshots.py:validate_track_map_lap_groups_variant"],
-          "assertions": ["Rows plots the same class lap groups on separate horizontal lines."]
+          "assertions": ["Rows plots the same class lap groups and scoring position dots on separate horizontal lines."]
         },
         {
           "id": "track-map-rings-waiting",
@@ -1754,7 +1754,7 @@
           "status": "covered",
           "surfaces": ["browserReview", "localhostObs"],
           "artifacts": ["browser-overlays/pit-wall/default.png", "localhost-overlays/pit-wall/default.png"],
-          "testFiles": ["tests/TmrOverlay.App.Tests/Overlays/PitWallViewModelTests.cs", "tests/browser-overlays/pitWall.pw.spec.js"],
+          "testFiles": ["tests/TmrOverlay.App.Tests/Overlays/PitWallViewModelTests.cs", "tests/TmrOverlay.App.Tests/Overlays/PitWallViewModelTests.cs:RaceStripDisplaysPublicFlagsAndOmitsStartHidden", "tests/browser-overlays/pitWall.pw.spec.js"],
           "validatorRules": ["tools/validate_overlay_screenshots.py:validate_pit_wall_manifest"],
           "assertions": ["team car, class position and gap use normalized timing", "local fuel and requests use the eligible pinned car", "second-screen results default to pinned class and the passive source displays overall timing"]
         },

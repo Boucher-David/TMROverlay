@@ -74,7 +74,19 @@ public sealed class OverlayHeaderTimeFormatterTests
         };
 
         Assert.Equal("00:08:30", OverlayHeaderTimeFormatter.FormatTimeRemaining(snapshot));
-        Assert.Equal("00:09", OverlayHeaderTimeFormatter.FormatCompactTimeRemaining(snapshot));
+        Assert.Equal("08:30", OverlayHeaderTimeFormatter.FormatCompactTimeRemaining(snapshot));
+    }
+
+    [Theory]
+    [InlineData(59.183334350649034d, "01:00")]
+    [InlineData(12.1d, "00:13")]
+    [InlineData(0d, "00:00")]
+    [InlineData(3599.5d, "01:00:00")]
+    [InlineData(3661.25d, "01:01:02")]
+    public void FormatCompactTimeRemaining_PreservesSeconds(double seconds, string expected)
+    {
+        Assert.Equal(expected, OverlayHeaderTimeFormatter.FormatCompactTimeRemaining(
+            seconds, 4, TmrOverlay.Core.Overlays.OverlaySessionKind.Practice));
     }
 
     private static LiveTelemetrySnapshot RaceSnapshot(

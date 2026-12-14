@@ -73,6 +73,7 @@ internal sealed record TrackMapOverlayViewModel(
                 Source = groups is null ? "source: waiting" : "source: live lap progress",
                 IsAvailable = hasFreshFrame,
                 LapGroups = groups,
+                Markers = groups?.State == LiveTrackMapLapGroups.Ready ? BuildMarkers(snapshot) : [],
                 Penalties = penalties
             };
         }

@@ -68,7 +68,8 @@ internal static class FlagsOverlayViewModel
 
     public static FlagOverlayDisplayViewModel ForDisplay(
         LiveTelemetrySnapshot snapshot,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        bool includeLocalDriverFlags = true)
     {
         if (!SimpleTelemetryOverlayViewModel.IsFresh(snapshot, now, out var waitingStatus))
         {
@@ -82,7 +83,7 @@ internal static class FlagsOverlayViewModel
         }
 
         var flags = session.SessionFlags;
-        var localDriverFlags = LocalDriverSessionFlags(snapshot);
+        var localDriverFlags = includeLocalDriverFlags ? LocalDriverSessionFlags(snapshot) : null;
         var displayFlags = BuildDisplayFlags(flags, session, localDriverFlags);
         return new FlagOverlayDisplayViewModel(
             IsWaiting: false,
@@ -135,7 +136,7 @@ internal static class FlagsOverlayViewModel
             Rows: rows);
     }
 
-    private static string FormatSessionState(LiveSessionModel session)
+    internal static string FormatSessionState(LiveSessionModel session)
     {
         if (IsRaceSession(session))
         {

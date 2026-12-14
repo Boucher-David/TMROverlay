@@ -3001,9 +3001,7 @@ internal sealed class BrowserOverlayModelFactory
         else if (string.Equals(overlayId, StandingsOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase)
             && model.ShouldRender)
         {
-            browserBaseSize = new System.Drawing.Size(
-                browserBaseSize.Width,
-                StandingsBrowserSourceHeight(model, browserBaseSize.Height));
+            browserBaseSize = StandingsBrowserSourceSize(model, browserBaseSize);
         }
         else if (IsSimpleTelemetryModelDrivenSizeOverlay(overlayId)
             && model.ShouldRender)
@@ -3420,27 +3418,27 @@ internal sealed class BrowserOverlayModelFactory
             && string.Equals(model.Status, "laps workbench", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static int StandingsBrowserSourceHeight(BrowserOverlayDisplayModel model, int fallbackHeight)
+    private static System.Drawing.Size StandingsBrowserSourceSize(
+        BrowserOverlayDisplayModel model,
+        System.Drawing.Size fallbackSize)
     {
-        if (!string.Equals(model.OverlayId, StandingsOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase))
+        var header = string.Join(" | ", model.HeaderItems.Select(item => item.Value).Where(value => !string.IsNullOrWhiteSpace(value)));
+        var footer = string.Join("  |  ", (model.FooterItems ?? []).Select(item => item.Value).Where(value => !string.IsNullOrWhiteSpace(value)));
+        var showHeader = header.Length > 0;
+        var showFooter = footer.Length > 0;
+        if (model.Rows.Count == 0)
         {
-            return fallbackHeight;
+            return showHeader || showFooter
+                ? new System.Drawing.Size(
+                    StandingsOverlaySizing.ChromeOnlyWidth(fallbackSize.Width, header, footer),
+                    StandingsOverlaySizing.ChromeOnlyHeight(showHeader, showFooter))
+                : fallbackSize;
         }
 
-        var hasVisibleHeader = model.HeaderItems.Any(item => !string.IsNullOrWhiteSpace(item.Value));
-        var hasVisibleFooter = model.FooterItems?.Count > 0;
-        if (model.Rows.Count <= 0)
-        {
-            return hasVisibleHeader || hasVisibleFooter
-                ? StandingsOverlaySizing.ChromeOnlyHeight(hasVisibleHeader, hasVisibleFooter)
-                : fallbackHeight;
-        }
-
-        return StandingsOverlaySizing.TargetClientHeightForRows(
-            model.Rows.Count,
-            fallbackHeight,
-            hasVisibleHeader,
-            showFooter: hasVisibleFooter);
+        return new System.Drawing.Size(
+            fallbackSize.Width,
+            StandingsOverlaySizing.TargetClientHeightForRows(
+                model.Rows.Count, fallbackSize.Height, showHeader, showFooter));
     }
 
     private static bool IsSimpleTelemetryModelDrivenSizeOverlay(string overlayId)

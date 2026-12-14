@@ -331,9 +331,13 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
 
     public bool DiagnosticShouldRender => _model.ShouldRender;
 
-    internal bool OwnsTelemetryVisibility => _kind == DesignV2LiveOverlayKind.Relative;
+    internal bool OwnsTelemetryVisibility => _kind is DesignV2LiveOverlayKind.Relative or DesignV2LiveOverlayKind.GapToLeader;
+
+    internal int DiagnosticSurfaceWidth => VisibleClientSize().Width;
 
     internal int DiagnosticSurfaceHeight => VisibleClientSize().Height;
+
+    internal int? DiagnosticAppliedRegionWidth => _appliedRegionSize.Width > 0 ? _appliedRegionSize.Width : null;
 
     internal int? DiagnosticAppliedRegionHeight => _appliedRegionSize.Height > 0 ? _appliedRegionSize.Height : null;
 
@@ -515,8 +519,13 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
 
     private Size VisibleClientSize() => _kind == DesignV2LiveOverlayKind.Standings
         && IsStandingsChromeOnly(_model)
-            ? new Size(ClientSize.Width, Math.Min(ClientSize.Height,
-                ScaleRenderLayoutDimension(StandingsOverlaySizing.ChromeOnlyHeight(_model.ShowHeader, _model.ShowFooter))))
+            ? new Size(
+                Math.Min(ClientSize.Width, ScaleRenderLayoutDimension(StandingsOverlaySizing.ChromeOnlyWidth(
+                    RenderLayoutDimension(ClientSize.Width),
+                    _model.ShowHeader ? _model.HeaderText : null,
+                    _model.ShowFooter ? _model.RenderedFooterText : null))),
+                Math.Min(ClientSize.Height, ScaleRenderLayoutDimension(
+                    StandingsOverlaySizing.ChromeOnlyHeight(_model.ShowHeader, _model.ShowFooter))))
             : ClientSize;
 
     private static bool IsStandingsChromeOnly(DesignV2OverlayModel? model) =>
@@ -525,7 +534,9 @@ internal sealed class DesignV2LiveOverlayForm : PersistentOverlayForm, IUnitSyst
     private Rectangle RenderSurfaceRectangle()
     {
         var bounds = RenderLayoutRectangle();
-        bounds.Height = Math.Min(bounds.Height, RenderLayoutDimension(VisibleClientSize().Height));
+        var visibleSize = VisibleClientSize();
+        bounds.Width = Math.Min(bounds.Width, RenderLayoutDimension(visibleSize.Width));
+        bounds.Height = Math.Min(bounds.Height, RenderLayoutDimension(visibleSize.Height));
         return bounds;
     }
 

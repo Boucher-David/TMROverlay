@@ -680,10 +680,30 @@ public sealed class TrackMapMarkerPolicyTests
 
         Assert.Equal(mapKind, render.MapKind);
         Assert.Equal(new[] { 1, 2 }, render.Markers.Select(marker => marker.CarIdx).Order());
+        Assert.DoesNotContain(render.Labels!, label => label.Text.Contains("Class leader", StringComparison.Ordinal));
         Assert.Contains(render.Labels!, label => label.Text == "Lead lap");
         Assert.Contains(render.Labels!, label => label.Text == "1 lap down");
         Assert.Contains(render.Labels!, label => label.Text == "Pit road · 2 cars");
         Assert.Contains(render.Labels!, label => label.Text == "2+ laps down · 1 car · Focus #71");
+    }
+
+    [Theory]
+    [InlineData(TrackMapModes.Rings)]
+    [InlineData(TrackMapModes.Rows)]
+    public void AlternateMapLayouts_UseTheSameCarDotAsTrackMode(string mode)
+    {
+        var snapshot = PenaltySnapshot(0x00100000);
+        var now = snapshot.LastUpdatedAtUtc!.Value;
+        var settings = new OverlaySettings { Id = "track-map" };
+        settings.SetBooleanOption(OverlayOptionKeys.TrackMapPenaltyBadgesEnabled, true);
+        var track = TrackMapRenderModel.FromViewModel(TrackMapOverlayViewModel.From(snapshot, now, settings, null));
+        TrackMapModes.Save(settings, mode);
+        var alternate = TrackMapRenderModel.FromViewModel(TrackMapOverlayViewModel.From(snapshot, now, settings, null));
+
+        var expected = Assert.Single(track.Markers, marker => marker.CarIdx == 10);
+        var actual = Assert.Single(alternate.Markers, marker => marker.CarIdx == 10);
+        Assert.Equal(expected with { X = actual.X, Y = actual.Y, PenaltyBadge = null }, actual with { PenaltyBadge = null });
+        Assert.Equal(expected.PenaltyBadge?.Penalty, actual.PenaltyBadge!.Penalty);
     }
 
     [Theory]

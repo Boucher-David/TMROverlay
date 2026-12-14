@@ -1147,6 +1147,8 @@ describe('browser review server validation contracts', () => {
       shouldRender: true,
       rowCount: 0,
       browserSource: expect.objectContaining({
+        baseWidth: overlayGeometry.overlaySizes.standingsChromeOnlyMinimumWidth,
+        width: overlayGeometry.overlaySizes.standingsChromeOnlyMinimumWidth,
         baseHeight: 40,
         height: 40
       })
@@ -1168,6 +1170,8 @@ describe('browser review server validation contracts', () => {
       shouldRender: true,
       rowCount: 0,
       browserSource: expect.objectContaining({
+        baseWidth: overlayGeometry.overlaySizes.standingsChromeOnlyMinimumWidth,
+        width: overlayGeometry.overlaySizes.standingsChromeOnlyMinimumWidth,
         baseHeight: 40,
         height: 40
       }),

@@ -44,6 +44,36 @@ The values above are synthetic. Keep these distinctions visible in the first scr
 
 The operator can pin the car, switch the timing scope, view the event history, and enter or correct a local plan or note. One teammate can cover timing and stop preparation. On a staffed team, the spotter can leave Traffic open while the engineer watches the stop facts. The existing iRacing controls remain the place where the driver or authorised crew chief applies pit changes. Shared editing, strategy recommendations, and simulator control each need a separate product decision.
 
+## Configurable panels
+
+Make Pit Wall the primary workspace for detailed race timing, maps, weather,
+and strategy. Let the operator choose the panels, drag them into place, resize
+them, and save named layouts. Give each panel a useful minimum size and let its
+content adapt to the space. A narrow map or clock still needs legible markers
+and numbers. A wide fuel panel can show the full stint table. Use an edit mode
+with size and position controls so the live display stays easy to operate.
+
+| Panel | What it offers |
+| --- | --- |
+| Gap to Leader | Same-class comparison, selected cars, lap traces, and race events |
+| Track Map | The generated track or circle fallback, Rings, or Rows. Each map instance can choose its layout so an operator can compare views side by side. |
+| Session / Weather | Time and lap limits, conditions, and trends from the same session model |
+| Fuel Calculator | A compact view of burn, range, required fuel, and confidence |
+| Fuel V2 Strategy | Detailed stints, stop windows, expected refuel, and the assumptions behind each option |
+
+Use the workspace pin as the default reference. The app should use the same
+race clock and model evidence for all visible panels. A fuel panel follows the
+pinned car's available fuel source, including a qualified history estimate when
+available, and shows the source and age. Multiple views of the same map or
+strategy should reuse the underlying data for that frame.
+
+Start with a manual Endurance layout and a blank layout. Save workspace
+placement and panel options with the profile. Validate resizing, narrow
+viewports, saved-layout reload, and switching from driver to spectator. Test
+the same saved layouts against the live bridge and capture replay. Once the
+workspace can represent the existing analysis views and their saved options,
+decide which ones to retire as individual overlays.
+
 ## Data and ownership
 
 | Panel | Reuse now | Evidence to collect or qualify |

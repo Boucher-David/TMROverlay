@@ -27,6 +27,27 @@ public sealed class PitWallViewModelTests
         Assert.Equal(2, local.RequestedTires);
     }
 
+    [Theory]
+    [InlineData(0x10000000, "none")]
+    [InlineData(0x10000000 | 0x00000008, "Yellow")]
+    [InlineData(null, null)]
+    public void RaceStripDisplaysPublicFlagsAndOmitsStartHidden(int? sessionFlags, string? expected)
+    {
+        var snapshot = CurrentSnapshot();
+        snapshot = snapshot with
+        {
+            Models = snapshot.Models with
+            {
+                Session = snapshot.Models.Session with { SessionState = 4, SessionFlags = sessionFlags }
+            }
+        };
+
+        var model = PitWallViewModel.From(snapshot, Now, "Metric");
+
+        Assert.Equal("racing (4)", model.Session?.Phase);
+        Assert.Equal(expected, model.Session?.Flags);
+    }
+
     [Fact]
     public void MovingTheCameraDoesNotChangeTheTeamCarOrTransferLocalStrategy()
     {

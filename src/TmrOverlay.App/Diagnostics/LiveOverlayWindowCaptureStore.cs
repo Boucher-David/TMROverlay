@@ -71,6 +71,7 @@ internal sealed class LiveOverlayWindowCaptureStore
         var overlay = form as DesignV2LiveOverlayForm;
         if (overlay is not null)
         {
+            surfaceBounds.Width = overlay.DiagnosticSurfaceWidth;
             surfaceBounds.Height = overlay.DiagnosticSurfaceHeight;
         }
 
@@ -175,12 +176,14 @@ internal sealed class LiveOverlayWindowCaptureStore
                 ScreenshotRepresentsCurrentState: screenshotRepresentsCurrentState,
                 ScreenshotSignature: screenshotSignature)
             {
+                SurfaceWidth = surfaceBounds.Width,
                 SurfaceHeight = surfaceBounds.Height,
                 ModelShouldRender = overlay?.DiagnosticShouldRender,
                 ModelStatus = overlay?.DiagnosticStatus,
                 ModelTelemetrySequence = overlay?.DiagnosticModelTelemetrySequence,
                 ModelSourceId = overlay?.DiagnosticModelSourceId,
                 ModelBuiltAtUtc = overlay?.DiagnosticModelBuiltAtUtc,
+                AppliedRegionWidth = overlay?.DiagnosticAppliedRegionWidth,
                 AppliedRegionHeight = overlay?.DiagnosticAppliedRegionHeight,
                 StandingsHeaderOnlyHeight = overlay?.DiagnosticStandingsHeaderOnlyHeight,
                 RadarPaint = overlay?.DiagnosticRadarPaint,
@@ -570,6 +573,8 @@ internal sealed record LiveOverlayWindowState(
     [property: JsonIgnore]
     string? ScreenshotSignature)
 {
+    public int? SurfaceWidth { get; init; }
+
     public int? SurfaceHeight { get; init; }
 
     public bool? ModelShouldRender { get; init; }
@@ -581,6 +586,8 @@ internal sealed record LiveOverlayWindowState(
     public string? ModelSourceId { get; init; }
 
     public DateTimeOffset? ModelBuiltAtUtc { get; init; }
+
+    public int? AppliedRegionWidth { get; init; }
 
     public int? AppliedRegionHeight { get; init; }
 

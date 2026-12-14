@@ -470,6 +470,36 @@ public sealed class SimpleTelemetryOverlayViewModelTests
     }
 
     [Fact]
+    public void SessionWeather_QualifyingClockShowsSecondsForEachDuration()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var snapshot = Snapshot(now, LiveRaceModels.Empty with
+        {
+            Session = LiveSessionModel.Empty with
+            {
+                HasData = true,
+                SessionType = "Lone Qualify",
+                SessionState = 4,
+                SessionTimeSeconds = 420.8333323160176d,
+                SessionTimeRemainSeconds = 59.183334350649034d,
+                SessionTimeTotalSeconds = 480d
+            }
+        });
+
+        var viewModel = SessionWeatherOverlayViewModel.From(snapshot, now, "Metric");
+        var clock = Assert.Single(viewModel.Rows, row => row.Label == "Clock");
+
+        Assert.Collection(clock.Segments,
+            segment => Assert.Equal("7:01", segment.Value),
+            segment =>
+            {
+                Assert.Equal("Left", segment.Label);
+                Assert.Equal("01:00", segment.Value);
+            },
+            segment => Assert.Equal("8:00", segment.Value));
+    }
+
+    [Fact]
     public void SessionWeather_SpectatedTimedRaceKeepsClockAndUsesOneLeaderLapEstimate()
     {
         var now = DateTimeOffset.UtcNow;
@@ -510,7 +540,7 @@ public sealed class SimpleTelemetryOverlayViewModelTests
 
         var viewModel = SessionWeatherOverlayViewModel.From(snapshot, now, "Metric");
         var clock = Assert.Single(viewModel.Rows, row => row.Label == "Clock");
-        Assert.Contains(clock.Segments, segment => segment.Label == "Left" && segment.Value == "00:09");
+        Assert.Contains(clock.Segments, segment => segment.Label == "Left" && segment.Value == "08:30");
         Assert.Contains(clock.Segments, segment => segment.Label == "Total" && segment.Value == "10:00");
         Assert.Contains(viewModel.Rows, row => row.Label == "Laps" && row.Value == "9 est left | 10 est total");
     }

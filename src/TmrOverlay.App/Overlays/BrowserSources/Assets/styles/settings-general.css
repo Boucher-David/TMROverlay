@@ -159,12 +159,12 @@
 
     .sidebar-list {
       display: grid;
-      gap: calc(var(--tmr-settings-sidebar-tab-stride, 32px) - var(--tmr-settings-sidebar-tab-height, 27px));
+      gap: calc(var(--tmr-settings-sidebar-tab-stride, 30px) - var(--tmr-settings-sidebar-tab-height, 26px));
     }
 
     .sidebar-tab {
       position: relative;
-      height: var(--tmr-settings-sidebar-tab-height, 27px);
+      height: var(--tmr-settings-sidebar-tab-height, 26px);
       display: flex;
       align-items: center;
       border: 1px solid transparent;

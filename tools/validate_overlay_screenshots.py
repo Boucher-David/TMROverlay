@@ -6259,11 +6259,12 @@ def validate_penalty_variant(
         track_map = typed_dict(model.get("trackMap"))
         map_kind = "generated" if slug.startswith("track-") else slug.split("-")[0]
         require_equal(path, "penalty fixture Track Map kind", track_map.get("mapKind"), map_kind, failures)
-        markers = evidence_list(track_map, "items")
+        markers = [typed_dict(item) for item in evidence_list(track_map, "items")]
         marked = [item for item in markers if get_manifest_value(item, "penalty") is not None]
-        require_equal(path, "map marker penalty source", [item["penalty"] for item in marked], expected, failures)
-        for item in marked:
-            require_equal(path, "penalty badge car identity", item.get("id"), item["penalty"]["carIdx"], failures)
+        sources = [get_manifest_value(item, "penalty") for item in marked]
+        require_equal(path, "map marker penalty source", sources, expected, failures)
+        for item, source in zip(marked, sources):
+            require_equal(path, "penalty badge car identity", typed_dict(source).get("carIdx"), item.get("id"), failures)
             badge_bounds = typed_dict(item.get("penaltyBadgeBounds"))
             require_rect(path, badge_bounds, "penalty badge bounds", failures)
             marker_bounds = typed_dict(item.get("bounds"))
@@ -6280,12 +6281,13 @@ def validate_penalty_variant(
     if "penalty" not in column_keys:
         return
     index = column_keys.index("penalty")
-    rows = [row for row in evidence_list(model, "rows") if get_manifest_value(row, "isClassHeader") is not True]
-    sources = [row["penalty"] for row in rows if get_manifest_value(row, "penalty") is not None]
-    require_equal(path, "table row penalty source", sources, expected, failures)
-    for row in rows:
+    rows = [typed_dict(item) for item in evidence_list(model, "rows")]
+    data_rows = [row for row in rows if get_manifest_value(row, "isClassHeader") is not True]
+    sources = [get_manifest_value(row, "penalty") for row in data_rows]
+    require_equal(path, "table row penalty source", [source for source in sources if source is not None], expected, failures)
+    for row, source in zip(data_rows, sources):
         cells = evidence_list(row, "cells")
-        label = "Meatball" if row.get("penalty") else ""
+        label = "Meatball" if source is not None else ""
         actual = cells[index] if index < len(cells) else ""
         require_equal(path, "penalty cell text", actual or "", label, failures)
         if label:
@@ -10764,6 +10766,19 @@ def validate_validator_mutations(failures: list[str], include_source_contracts: 
         failures=failures,
     )
     expect_mutation_failure(
+        name="native track-map penalty evidence uses a PascalCase car identity",
+        path="native-overlays/track-map-track-penalties.png",
+        base=mutation_track_map_penalty_screenshot(),
+        mutate=lambda screenshot: set_nested_value(
+            screenshot,
+            ("modelEvidence", "trackMap", "items", 0, "penalty"),
+            {"CarIdx": 42}),
+        validate=lambda path, screenshot, local_failures: validate_penalty_variant(
+            path, screenshot, "track-map", "track-penalties", local_failures),
+        expected_tokens=("map marker penalty source", "penalty badge car identity"),
+        failures=failures,
+    )
+    expect_mutation_failure(
         name="flags all-kinds row count regression",
         path="browser-overlays/flags-all-kinds.png",
         base=mutation_flags_all_kinds_screenshot(),
@@ -12199,6 +12214,29 @@ def mutation_track_map_variant_screenshot() -> dict[str, object]:
                     {"kind": "ellipse", "bounds": {"x": 110, "y": 110, "width": 140, "height": 140}},
                     {"kind": "arc", "bounds": {"x": 30, "y": 30, "width": 300, "height": 300}},
                 ],
+            },
+        },
+    }
+
+
+def mutation_track_map_penalty_screenshot() -> dict[str, object]:
+    return {
+        "shouldRender": True,
+        "effectiveSettings": {
+            "settings": [{"key": "track-map.penalty-badges.enabled", "value": True, "session": "race"}],
+        },
+        "modelEvidence": {
+            "trackMap": {
+                "mapKind": "generated",
+                "items": [{
+                    "id": 42,
+                    "bounds": {"x": 30, "y": 30, "width": 8, "height": 8},
+                    "penaltyBadgeBounds": {"x": 40, "y": 30, "width": 13, "height": 13},
+                    "penalty": {
+                        "carIdx": 42, "kind": "repair", "label": "Meatball",
+                        "symbol": "R", "sessionFlags": 0x00100000, "source": "CarIdxSessionFlags",
+                    },
+                }],
             },
         },
     }

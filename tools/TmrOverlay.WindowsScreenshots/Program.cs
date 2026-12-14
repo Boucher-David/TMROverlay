@@ -5877,9 +5877,10 @@ internal static class Program
             }
             else if (metadata.OverlayId == "car-radar" && metadata.Region == "preview")
             {
-                AddCapturedElement(elements, "settings-preview-stage", index++, null,
-                    Offset(DesignV2SettingsLayout.GaragePreviewStageBounds(), offset), capture, null, null,
-                    new Dictionary<string, object?> { ["evidenceKey"] = "car-radar.preview.stage" });
+                var stage = Offset(DesignV2SettingsLayout.GaragePreviewStageBounds(), offset);
+                var stageEvidence = new Dictionary<string, object?> { ["evidenceKey"] = "car-radar.preview.stage" };
+                AddCapturedElement(elements, "settings-panel", index++, null, stage, capture, null, null, stageEvidence);
+                AddCapturedElement(elements, "settings-preview-stage", index++, null, stage, capture, null, null, stageEvidence);
                 AddCapturedElement(elements, "settings-preview-image", index++, null,
                     Offset(DesignV2SettingsLayout.RadarPreviewBounds(), offset), capture, null, null,
                     new Dictionary<string, object?> { ["evidenceKey"] = "car-radar.preview.image" });
@@ -7498,7 +7499,9 @@ internal static class Program
         {
             return overlayId switch
             {
-                "standings" => [("Content Display", SettingsTablePanelBounds(ColumnLabels(OverlayContentColumnSettings.Standings).Count))],
+                "standings" or "track-map" => SettingsContentMatrixSpecs(overlayId)
+                    .Select(matrix => ("Content Display", matrix.Bounds))
+                    .ToArray(),
                 "relative" => [("Content Display", SettingsTablePanelBounds(ColumnLabels(OverlayContentColumnSettings.Relative).Count))],
                 "gap-to-leader" => [("Content Display", SettingsTablePanelBounds(BlockLabels(OverlayContentColumnSettings.GapToLeader).Count))],
                 "input-state" => [("Content Display", SettingsTablePanelBounds(BlockLabels(OverlayContentColumnSettings.InputState).Count))],
@@ -7507,7 +7510,6 @@ internal static class Program
                 "stream-chat" => [("Chat Source", DesignV2SettingsLayout.StreamChatContentPanelBounds())],
                 "flags" => [("Content Display", SettingsTablePanelBounds(5))],
                 "fuel-calculator" => [("Content Display", SettingsTablePanelBounds(BlockLabels(OverlayContentColumnSettings.FuelCalculator).Count))],
-                "track-map" => [("Content Display", SettingsTablePanelBounds(1))],
                 _ => [("Content Display", SettingsTablePanelBounds(1))]
             };
         }
@@ -8368,7 +8370,6 @@ internal static class Program
         if (string.Equals(overlayId, StandingsOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase))
         {
             AddEffectiveContentSetting(values, settings, OverlayOptionKeys.StandingsClassSeparatorsEnabled, defaultEnabled: true, sessionKind, session);
-            AddEffectiveContentSetting(values, settings, OverlayOptionKeys.StandingsClassStrengthOfFieldEnabled, defaultEnabled: false, sessionKind, session);
             AddEffectiveSetting(
                 values,
                 "carsInClass",
@@ -8511,6 +8512,7 @@ internal static class Program
             {
                 AddEffectiveContentSetting(values, settings, column.EnabledKey(overlayId), column.DefaultEnabled, sessionKind, session);
             }
+            AddEffectiveContentSetting(values, settings, OverlayOptionKeys.StandingsClassStrengthOfFieldEnabled, defaultEnabled: false, sessionKind, session);
             return;
         }
 
@@ -8525,8 +8527,8 @@ internal static class Program
 
         if (string.Equals(overlayId, TrackMapOverlayDefinition.Definition.Id, StringComparison.OrdinalIgnoreCase))
         {
-            AddEffectiveContentSetting(values, settings, OverlayOptionKeys.TrackMapPenaltyBadgesEnabled, defaultEnabled: false, sessionKind, session);
             AddEffectiveContentSetting(values, settings, OverlayOptionKeys.TrackMapSectorBoundariesEnabled, defaultEnabled: true, sessionKind, session);
+            AddEffectiveContentSetting(values, settings, OverlayOptionKeys.TrackMapPenaltyBadgesEnabled, defaultEnabled: false, sessionKind, session);
             return;
         }
 
@@ -9126,7 +9128,7 @@ internal static class Program
             headerDetail = isClassHeader ? row.Detail : null,
             classColorHex = row.ClassColorHex,
             relativeLapDelta = row.RelativeLapDelta,
-            penalty = row.Penalty,
+            penalty = PenaltyEvidence(row.Penalty),
             evidence = row.Evidence,
             text = row.Text,
             detail = row.Detail,
@@ -9136,6 +9138,21 @@ internal static class Program
             cells = row.Cells.Select(cell => cell.Text).ToArray(),
             renderedCells
         };
+    }
+
+    private static object? PenaltyEvidence(CarRaceControlPenalty? penalty)
+    {
+        return penalty is null
+            ? null
+            : new
+            {
+                carIdx = penalty.CarIdx,
+                kind = penalty.Kind,
+                label = penalty.Label,
+                symbol = penalty.Symbol,
+                sessionFlags = penalty.SessionFlags,
+                source = penalty.Source
+            };
     }
 
     private static object[] ClassHeaderCellEvidence(DesignV2LayoutRow row)
@@ -9813,7 +9830,7 @@ internal static class Program
             label = item.Label,
             labelColor = item.LabelColor,
             alertKind = item.AlertKind,
-            penalty = item.Penalty,
+            penalty = PenaltyEvidence(item.Penalty),
             penaltyBadgeBounds = item.PenaltyBadgeBounds is { } penaltyBadgeBounds
                 ? RectEvidence(penaltyBadgeBounds)
                 : null,
